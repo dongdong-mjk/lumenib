@@ -51,6 +51,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         updateWindowControlsInset()
+        blockScribble() // 웹 화면을 새로 불러오면 글자 판(WKContentView)이 바뀔 수 있어서 다시 확인
     }
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
@@ -604,6 +605,22 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         inkOverlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         web.addSubview(inkOverlay)
         inkOverlay.onHold = { [weak self] pts in self?.handleHold(pts) }
+        blockScribble()
+    }
+
+    // iPad '손글씨 입력(Scribble)'을 이 앱 화면에서 꺼요 (69~, 11/29).
+    // 켜져 있으면 펜슬로 글자 칸(설교 제목·설교자) 근처에 쓴 글씨를 iPad가 가로채서, 썼다가 바로 사라졌어요 (테스터 제보)
+    private let scribbleBlocker = ScribbleBlocker()
+    private func blockScribble() {
+        guard let web = webView else { return }
+        func walk(_ v: UIView) {
+            if !v.interactions.contains(where: { ($0 as? UIScribbleInteraction)?.delegate === scribbleBlocker }) && String(describing: type(of: v)).contains("WKContentView") {
+                v.addInteraction(UIScribbleInteraction(delegate: scribbleBlocker))
+            }
+            v.subviews.forEach(walk)
+        }
+        walk(web)
+        if !web.interactions.contains(where: { $0 is UIScribbleInteraction }) { web.addInteraction(UIScribbleInteraction(delegate: scribbleBlocker)) }
     }
 
     func inkEnd() {
@@ -1506,4 +1523,8 @@ final class StyledMenuButton: UIButton {
     }
     override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration) -> UITargetedPreview? { whole() }
     override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, previewForDismissingMenuWithConfiguration configuration: UIContextMenuConfiguration) -> UITargetedPreview? { whole() }
+}
+
+final class ScribbleBlocker: NSObject, UIScribbleInteractionDelegate {
+    func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool { false }
 }
