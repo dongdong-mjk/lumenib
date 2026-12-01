@@ -1028,11 +1028,55 @@ final class NativeTopBar: UIView {
     private let pill: UIView
     private var tabs: [(act: String, icon: String, btn: UIButton)] = []
     private var iconBtns: [String: UIButton] = [:] // 오른쪽 아이콘 버튼 (노트 쓰기 · 검색 · 설정)
-    // 붙은 유리 단추 묶음 (12/1 피그마 Top Bar: 휴지통 오른쪽 ⋯·× 한 알약). 단추는 유리 없이, 뒤에 알약 하나
-    private var groupPills: [String: UIView] = [:]
-    private var groupRects: [String: CGRect] = [:]
+    // 붙은 단추 묶음 (12/1 피그마 Top Bar: 휴지통 오른쪽 ⋯·×): 사진 앱처럼 iPad 시스템 내비게이션 바에 넣어요.
+    // 시스템이 한 유리 알약으로 묶고, ⋯를 누르면 알약이 통째로 메뉴로 바뀌고, 액션시트도 그 단추에서 펼쳐져요
+    private var groupBars: [String: UINavigationBar] = [:]
+    private var groupBarItems: [String: [String: UIBarButtonItem]] = [:]
+    private var groupHit: [String: CGRect] = [:]
     /// 액션시트를 띄울 기준 단추 (웹이 보낸 메뉴 이름)
     func anchorView(_ act: String) -> UIView? { iconBtns["styled:" + act] ?? iconBtns[act] }
+    func anchorItem(_ act: String) -> UIBarButtonItem? { for d in groupBarItems.values { if let i = d[act] { return i } }; return nil }
+
+    private func showGroupBar(_ g: String, _ list: [[String: Any]], _ r: CGRect) {
+        let bar: UINavigationBar
+        if let b = groupBars[g] { bar = b } else {
+            bar = UINavigationBar()
+            let ap = UINavigationBarAppearance(); ap.configureWithTransparentBackground()
+            bar.standardAppearance = ap; bar.compactAppearance = ap; bar.scrollEdgeAppearance = ap
+            bar.items = [UINavigationItem(title: "")]
+            addSubview(bar)
+            groupBars[g] = bar
+        }
+        bar.tintColor = iconColor
+        bar.overrideUserInterfaceStyle = overrideUserInterfaceStyle
+        // 묶음 자리부터 오른쪽 끝까지: 단추는 시스템이 오른쪽 끝에 놓아요 (사진 앱과 같은 자리·간격)
+        let x = max(0, r.minX - 24)
+        bar.frame = CGRect(x: x, y: round(r.midY - 25), width: bounds.width - x, height: 50)
+        groupHit[g] = r.insetBy(dx: -12, dy: -8)
+        var items = groupBarItems[g] ?? [:]
+        var ordered: [UIBarButtonItem] = []
+        for it in list.reversed() { // 오른쪽 끝부터
+            let act = it["act"] as? String ?? ""
+            let item = items[act] ?? UIBarButtonItem()
+            items[act] = item
+            if (it["kind"] as? String) == "menu" {
+                let st = it["style"] as? [String: Any]
+                item.primaryAction = nil
+                item.image = UIImage(systemName: (st?["icon"] as? String) ?? "ellipsis")
+                item.menu = lumenibMenu((it["items"] as? [[String: Any]]) ?? []) { [weak self] id in self?.onMenu?(id) }
+            } else {
+                let icon = it["icon"] as? String ?? ""
+                let img = icon == "close" ? UIImage(systemName: "xmark") : Self.icon(icon, 24)
+                item.menu = nil
+                item.primaryAction = UIAction(image: img) { [weak self] _ in self?.onTap?(act) }
+            }
+            item.accessibilityLabel = it["label"] as? String
+            item.isEnabled = (it["disabled"] as? Bool) != true
+            ordered.append(item)
+        }
+        groupBarItems[g] = items
+        if bar.topItem?.rightBarButtonItems ?? [] != ordered { bar.topItem?.rightBarButtonItems = ordered }
+    }
     private var active = ""
     private var primary = UIColor.label, secondary = UIColor.secondaryLabel, iconColor = UIColor.label
     private var lastKey = ""
@@ -1093,6 +1137,7 @@ final class NativeTopBar: UIView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let v = super.hitTest(point, with: event)
         if v === self || v === tabsBox { return nil }
+        if let v, let (g, _) = groupBars.first(where: { v.isDescendant(of: $0.value) }) { return (groupHit[g]?.contains(point) ?? false) ? v : nil }
         if let v, ctls.values.contains(where: { $0.box === v }) { return nil } // 컨트롤 밖 빈 곳은 웹이 받아요
         return v
     }
@@ -1180,9 +1225,13 @@ final class NativeTopBar: UIView {
         if icons.isEmpty, let g = b["gear"] { icons = [["act": "settings", "icon": "settings", "rect": g, "label": "설정"]] } // 예전 웹
         var seen = Set<String>()
         var hasField = false
-        groupRects = [:]
+        var groups: [String: (rect: CGRect, list: [[String: Any]])] = [:]
         for it in icons {
-            if let g = it["group"] as? String, let r = Self.rect(it["rect"]) { groupRects[g] = groupRects[g].map { $0.union(r) } ?? r }
+            if let g = it["group"] as? String, let r = Self.rect(it["rect"]) {
+                let cur = groups[g]
+                groups[g] = (cur.map { $0.rect.union(r) } ?? r, (cur?.list ?? []) + [it])
+                continue
+            }
             guard let act = it["act"] as? String, let r = Self.rect(it["rect"]) else { continue }
             if (it["kind"] as? String) == "field" { hasField = true; showSearchField(it, r); continue }
             seen.insert(act)
@@ -1218,23 +1267,8 @@ final class NativeTopBar: UIView {
             btn.configuration = cfg
         }
         for (act, btn) in iconBtns where !seen.contains(act) { btn.isHidden = true }
-        for (g, v) in groupPills where groupRects[g] == nil { v.removeFromSuperview(); groupPills[g] = nil }
-        for (g, r) in groupRects {
-            let pill: UIView
-            if let v = groupPills[g] { pill = v } else {
-                if #available(iOS 26.0, *) {
-                    let ge = UIGlassEffect(style: .regular); ge.isInteractive = true
-                    let v = UIVisualEffectView(effect: ge); v.cornerConfiguration = .capsule(); pill = v
-                } else {
-                    let v = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial)); v.clipsToBounds = true; pill = v
-                }
-                pill.isUserInteractionEnabled = false
-                groupPills[g] = pill
-            }
-            if pill.superview !== self { insertSubview(pill, aboveSubview: tabsBox) }
-            pill.frame = r
-            if #unavailable(iOS 26.0) { pill.layer.cornerRadius = r.height / 2 }
-        }
+        for (g, bar) in groupBars where groups[g] == nil { bar.removeFromSuperview(); groupBars[g] = nil; groupBarItems[g] = nil; groupHit[g] = nil }
+        for (g, v) in groups { showGroupBar(g, v.list, v.rect) }
         for (act, e) in ctls where !seen.contains(act) { e.box.removeFromSuperview(); ctls[act] = nil }
         if !hasField { searchField?.resignFirstResponder(); searchBox?.removeFromSuperview(); searchBox = nil; searchField = nil }
         let was = isHidden
@@ -1474,7 +1508,9 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         ac.addAction(UIAlertAction(title: "취소", style: .cancel) { [weak self] _ in self?.js("window.lumenibSheetPick && window.lumenibSheetPick('')") })
         if let pop = ac.popoverPresentationController {
             // 사진 앱처럼: 누른 앱 단추에서 바로 펼쳐져요 (화살표 없이). 단추를 못 찾으면 웹 자리에서
-            if let id = b["anchor"] as? String, !id.isEmpty, let v = topBar.anchorView(id), !v.isHidden {
+            if let id = b["anchor"] as? String, !id.isEmpty, let item = topBar.anchorItem(id) {
+                pop.sourceItem = item // 사진 앱처럼 시스템 바 단추에서 펼쳐져요
+            } else if let id = b["anchor"] as? String, !id.isEmpty, let v = topBar.anchorView(id), !v.isHidden {
                 pop.sourceItem = v
             } else {
                 pop.sourceView = web
