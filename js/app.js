@@ -665,7 +665,7 @@ function NotesScreen() {
       const ids = [...st.tsel], k = ids.length, anchor = $('[data-act="tr-more"]');
       if (!anchor) return;
       if (id === 'tr:delete') {
-        actionSheet(anchor, { message: `선택한 노트 ${k}개가 완전히 삭제돼요. 삭제하면 되돌릴 수 없어요.`, buttons: [{ id: 'yes', title: `노트 ${k}개 삭제`, danger: true }] }, () => {
+        actionSheet(anchor, { message: `선택한 노트 ${k}개가 완전히 삭제돼요. 삭제한 노트는 다시 복구할 수 없어요.`, buttons: [{ id: 'yes', title: `노트 ${k}개 삭제`, danger: true }] }, () => {
           S.eraseNotes(ids); track('notes_trash_erase'); st.tsel = null; render(); toast(`노트 ${k}개를 완전히 삭제했어요`);
         });
       } else if (id === 'tr:restore') {
