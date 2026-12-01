@@ -652,7 +652,7 @@ function NotesScreen() {
     curAll = list;
     app.innerHTML = `<div class="home notes trash"><div class="nl-wrap">
       <header class="tr-head">
-        <button class="tr-ib" data-act="tr-back" aria-label="노트 목록으로" data-glass="tr-back" data-glass-icon="cl" data-glass-text="" data-glass-iw="9" data-glass-ih="18">${SVG.back}</button>
+        <button class="tr-ib" data-act="tr-back" aria-label="뒤로" data-glass="tr-back" data-glass-icon="back" data-glass-text="">${icon.back}</button>
         <h1 class="tr-title">${st.tsel ? `${n}개 선택됨` : '휴지통'}</h1>
         <div class="tr-right">${st.tsel
           ? `<button class="tr-ib" data-act="tr-more" aria-label="더보기" data-glass-group="tr-right" ${n ? '' : 'disabled'}${menuAttr('trmore', trItems, { icon: 'ellipsis', glass: true })}>${SVG.more}</button>
