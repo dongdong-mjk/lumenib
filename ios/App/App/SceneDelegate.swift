@@ -1066,8 +1066,7 @@ final class NativeTopBar: UIView {
                 item.menu = lumenibMenu(list) { [weak self] id in
                     if var sheet = list.first(where: { ($0["id"] as? String) == id })?["sheet"] as? [String: Any] {
                         sheet["anchor"] = act; sheet["confirm"] = id + "!" // '삭제'를 누르면 웹에 id! 로 알려요
-                        // 메뉴가 알약으로 다 접힌 뒤에 띄워요. 접히는 중에 띄우면 iPad가 두 움직임을 이어 붙이느라 1초쯤 손을 안 받았어요 (12/1)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.onSheet?(sheet) }
+                        self?.onSheet?(sheet) // 고르는 즉시 (0.3초 기다리면 너무 늦게 뜬다는 피드백, 77 → 78)
                     } else { self?.onMenu?(id) }
                 }
             } else {
