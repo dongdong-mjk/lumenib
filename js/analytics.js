@@ -39,6 +39,8 @@ export function track(name) { c('event', name); }
 export function tag(k, v) { c('set', k, String(v).slice(0, 120)); }
 // 어느 iPadOS에서 생기는지 바로 거를 수 있게 OS 버전을 태그로 (예: ios=18.6)
 try { const m = navigator.userAgent.match(/OS (\d+)[_.](\d+)/); if (m) tag('ios', m[1] + '.' + m[2]); } catch {}
+// iPad 앱은 주소창 정보가 맥처럼 나와서 위 번호가 안 잡혀요: 웹 엔진이 26 이상인지로 나눠 봐요 (webkit26 = yes/no)
+try { tag('webkit26', CSS.supports('anchor-name: --a') ? 'yes' : 'no'); } catch {}
 // 웹 오류를 녹화에 남겨요: 필터 '사용자 지정 이벤트 → js_error', 태그 js_error에 내용
 window.addEventListener('error', (e) => { c('event', 'js_error'); tag('js_error', (e.message || '') + ' @' + (e.filename || '').split('/').pop() + ':' + (e.lineno || '')); });
 window.addEventListener('unhandledrejection', (e) => { c('event', 'js_error'); tag('js_error', 'promise: ' + (e.reason?.message || e.reason || '')); });

@@ -53,13 +53,17 @@ export const PEN_OPT_FOR = { ball: ['stab'], fountain: ['sharp', 'pressure', 'fl
 
 export const tool = { type: 'pen', penColor: 0, penSize: 1, hlColor: 0, hlSize: 1, eraserSize: 1, eraserMode: 'stroke' };
 
+// iPadOS 26 이상의 웹 엔진인지 (iPad 앱은 주소창 정보(UA)가 맥처럼 나와서 OS 번호를 못 읽어요. 26에 새로 생긴 CSS 기능으로 가려요)
+export const MODERN_WEBKIT = (() => { try { return CSS.supports('anchor-name: --a'); } catch { return false; } })();
+
 export class Paper {
   constructor(scrollEl, note, opts = {}) {
     this.scrollEl = scrollEl;
     this.note = note;
     this.readonly = !!opts.readonly;
     // 아이패드 앱: 글씨는 앱이 처음부터 끝까지 그려요 (쓸 때와 뗄 때 똑같게, 11/24). 웹은 저장·지우개·올가미 계산만
-    this.nativeCanvas = !this.readonly && !!window.webkit?.messageHandlers?.lumenibCanvas; // 이 통로는 글씨 판을 가진 새 앱에만 있어요
+    // iPadOS 18 이하(웹 엔진이 옛것)에서는 앱 글씨 판에 획이 안 보이고 사라졌어요 (12/1 테스터 제보, 26·27은 정상). 그 기기는 예전처럼 웹이 그려요
+    this.nativeCanvas = !this.readonly && !!window.webkit?.messageHandlers?.lumenibCanvas && MODERN_WEBKIT; // 이 통로는 글씨 판을 가진 새 앱에만 있어요
     // 인용을 끌 때 같이 가는 글씨를 앱이 직접 옮기는 새 앱(11/25~). 옛 빌드는 웹이 따로 그린 판으로 옮겨요
     this.nativeCarry = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibCarry;
     // 두 손가락 확대 동안 종이(웹 화면)까지 앱이 직접 키우는 새 앱(11/25~). 웹이 키우면 한두 화면 늦게 따라왔어요
