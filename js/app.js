@@ -240,6 +240,7 @@ function openMenu(anchor, items, onPick) {
 }
 // 액션시트 (피그마 Action Sheet): 안내 문장 + 큰 단추. 앱(72~)은 iPad 기본 액션시트(단추에서 뜨는 창)
 let sheetPick = null;
+window.lumenibPerf = (k, ms) => { tag('perf_' + k, Math.round(ms)); track('perf_' + k); }; // 앱이 잰 시간 (예: 확인 창이 뜨는 데 걸린 ms)
 window.lumenibSheetPick = (id) => { const f = sheetPick; sheetPick = null; if (id) f?.(id); };
 function actionSheet(anchor, { message = '', buttons }, onPick) {
   if (nativeSheet()) {

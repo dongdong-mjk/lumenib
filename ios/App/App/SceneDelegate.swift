@@ -1066,7 +1066,8 @@ final class NativeTopBar: UIView {
                 item.menu = lumenibMenu(list) { [weak self] id in
                     if var sheet = list.first(where: { ($0["id"] as? String) == id })?["sheet"] as? [String: Any] {
                         sheet["anchor"] = act; sheet["confirm"] = id + "!" // '삭제'를 누르면 웹에 id! 로 알려요
-                        self?.onSheet?(sheet)
+                        // 메뉴가 알약으로 다 접힌 뒤에 띄워요. 접히는 중에 띄우면 iPad가 두 움직임을 이어 붙이느라 1초쯤 손을 안 받았어요 (12/1)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.onSheet?(sheet) }
                     } else { self?.onMenu?(id) }
                 }
             } else {
@@ -1531,7 +1532,11 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
             }
             pop.permittedArrowDirections = []
         }
-        present(ac, animated: true)
+        let t0 = CACurrentMediaTime()
+        present(ac, animated: true) { [weak self] in
+            // 창이 다 떠서 손을 받기 시작한 때까지 걸린 시간 (Clarity 태그 perf_sheet, 12/1)
+            self?.js("window.lumenibPerf && window.lumenibPerf('sheet', \(Int((CACurrentMediaTime() - t0) * 1000)))")
+        }
     }
 
     func menuPicked(_ id: String) {
