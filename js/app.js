@@ -649,7 +649,7 @@ function NotesScreen() {
     const delTitle = all ? '모두 삭제' : '삭제', resTitle = all ? '모두 복구' : '복구';
     const trItems = [
       ...(nativeSheet() ? [] : [{ id: 'tr:delete', title: delTitle, icon: 'trash', danger: true, sf: 'trash' }]),
-      { id: 'tr:restore', title: resTitle, icon: 'restore', sf: 'arrow.up.trash', sheet: sheetOf('tr:restore') }, // iPad 기호 = 사진 앱 '복구'와 같은 것
+      { id: 'tr:restore', title: resTitle, icon: 'restore', sf: 'arrow.up.bin', sheet: sheetOf('tr:restore') }, // iPad 기호 = 사진 앱 '복구'와 같은 것 (상자에서 위 화살표)
       ...(nativeSheet() ? [{ id: 'tr:delete', title: delTitle, danger: true, sf: 'trash', sheet: sheetOf('tr:delete') }] : []), // iPad는 위험 항목을 맨 아래에 (피그마 iPad 시안)
     ];
     curAll = list;

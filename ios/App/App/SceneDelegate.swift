@@ -51,7 +51,6 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         updateWindowControlsInset()
-        blockScribble() // 웹 화면을 새로 불러오면 글자 판(WKContentView)이 바뀔 수 있어서 다시 확인
     }
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
@@ -606,7 +605,6 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         inkOverlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         web.addSubview(inkOverlay)
         inkOverlay.onHold = { [weak self] pts in self?.handleHold(pts) }
-        blockScribble()
     }
 
     // iPad '손글씨 입력(Scribble)'을 이 앱 화면에서 꺼요 (69~, 11/29).
@@ -1073,7 +1071,7 @@ final class NativeTopBar: UIView {
                 }
             } else {
                 let icon = it["icon"] as? String ?? ""
-                let img = icon == "close" ? UIImage(systemName: "xmark") : Self.icon(icon, 24)
+                let img = Self.icon(icon, 24) // 피그마 아이콘 그대로 (× = 피그마 close, 12/1)
                 item.menu = nil
                 item.primaryAction = UIAction(image: img) { [weak self] _ in self?.onTap?(act) }
             }
