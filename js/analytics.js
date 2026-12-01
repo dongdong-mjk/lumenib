@@ -35,3 +35,10 @@ const c = (...a) => { if (on && window.clarity) window.clarity(...a); };
 export function screen(name) { c('set', 'screen', name); c('event', 'screen_' + name); }
 // 과제 이벤트: 필터의 '사용자 지정 이벤트'에서 골라 봐요
 export function track(name) { c('event', name); }
+// 녹화에 붙는 태그 (필터의 '사용자 지정 태그'): 문제 난 기기를 골라 볼 때 써요 (12/1)
+export function tag(k, v) { c('set', k, String(v).slice(0, 120)); }
+// 어느 iPadOS에서 생기는지 바로 거를 수 있게 OS 버전을 태그로 (예: ios=18.6)
+try { const m = navigator.userAgent.match(/OS (\d+)[_.](\d+)/); if (m) tag('ios', m[1] + '.' + m[2]); } catch {}
+// 웹 오류를 녹화에 남겨요: 필터 '사용자 지정 이벤트 → js_error', 태그 js_error에 내용
+window.addEventListener('error', (e) => { c('event', 'js_error'); tag('js_error', (e.message || '') + ' @' + (e.filename || '').split('/').pop() + ':' + (e.lineno || '')); });
+window.addEventListener('unhandledrejection', (e) => { c('event', 'js_error'); tag('js_error', 'promise: ' + (e.reason?.message || e.reason || '')); });

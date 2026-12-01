@@ -5,7 +5,7 @@ import * as B from './bible.js';
 import * as S from './store.js';
 import { Paper, tool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE } from './ink.js';
 import { BiblePanel } from './biblepanel.js';
-import { screen as trackScreen, track, isTracking, trackingPref, setTrackingPref } from './analytics.js';
+import { screen as trackScreen, track, tag, isTracking, trackingPref, setTrackingPref } from './analytics.js';
 import * as L from './legal.js';
 import * as C from './cloud.js';
 
@@ -2378,8 +2378,14 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     const post = () => nativeInk?.postMessage({ action: 'inkDrawn' });
     const hl = tool.type === 'hl';
     // 형광펜: 웹 획이 서서히 나타나기 시작할 때 네이티브도 서서히 지워요 (겹쳐 진해지거나 비어 깜빡이지 않게)
-    const ok = !!ns.paper?.addExternalStroke(pts, { ...(hl ? { fadeIn: post } : {}), shape: !!extra?.shape });
+    let ok = false;
+    try { ok = !!ns.paper?.addExternalStroke(pts, { ...(hl ? { fadeIn: post } : {}), shape: !!extra?.shape }); }
+    catch (e) { track('ink_err'); tag('ink_err', (e?.message || e) + ' ' + (e?.stack || '').split('\n')[1]); } // 일부 iPadOS에서 글씨가 사라지던 것 추적 (12/1)
     if (ok) track('native_ink_stroke');
+    else { // 웹이 획을 못 받은 까닭을 남겨요 (앱은 받지 못한 획을 지워요)
+      const p = ns.paper;
+      track('ink_reject'); tag('ink_reject', !p ? 'no-paper' : p.readonly ? 'readonly' : (tool.type !== 'pen' && tool.type !== 'hl') ? 'tool-' + tool.type : !pts?.length ? 'no-pts' : 'miss ' + pts[0].slice(0, 2).map(Math.round).join(','));
+    }
     // 펜: 웹이 새 획을 실제로 화면에 그린 다음(두 프레임 뒤)에 네이티브가 임시 선을 지워요. 바로 지우면 한 번 깜빡였어요
     if (ok && !hl) requestAnimationFrame(() => requestAnimationFrame(post));
     return ok;
