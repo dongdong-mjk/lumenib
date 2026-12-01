@@ -100,8 +100,8 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         webView?.configuration.userContentController.add(self, name: "lumenibMenuButton") // 메뉴 단추 자체를 앱이 그려요 (55~)
         // 설정 화면에 보이는 버전: 앱이 실제 버전·빌드 번호를 알려줘요 (예전엔 웹에 1.0 (40)으로 고정, 56~)
         let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") + " (" + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") + ")"
-        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true;", completionHandler: nil)
+        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true;", completionHandler: nil)
         if let web = webView {
             topBar.frame = web.bounds
             topBar.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -785,6 +785,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             if winLeft > 0, (body["winLeft"] as? NSNumber)?.doubleValue != Double(Int(winLeft.rounded())) { js("document.documentElement.style.setProperty('--win-left', '\(Int(winLeft.rounded()))px'); window.lumenibWinInset && window.lumenibWinInset()") }
             return
         }
+        if action == "actionSheet" { presentActionSheet(body); return } // 피그마 Action Sheet → iPad 기본 액션시트 (72~)
         if action == "keepAwake" { UIApplication.shared.isIdleTimerDisabled = (body["value"] as? Bool) ?? false; return } // 노트 쓰는 동안 화면 켜 두기 (설정, 11/26)
         if action == "penSettings" { presentPenSettings(body); return }
         if action == "sizeSlider" { presentSizeSlider(body); return }
@@ -1308,17 +1309,10 @@ final class NativeTopBar: UIView {
         btn.frame = r
         btn.accessibilityLabel = it["label"] as? String
         let items = (it["items"] as? [[String: Any]]) ?? []
-        btn.menu = UIMenu(children: items.map { m in
-            let id = m["id"] as? String ?? ""
-            let img = (m["sf"] as? String).flatMap { UIImage(systemName: $0) }
-            let a = UIAction(title: m["title"] as? String ?? "", image: img) { [weak self, weak btn] _ in
-                if id.hasPrefix("sort:") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self?.onMenu?(id) } } // 메뉴가 단추로 접히는 동안 글자가 바뀌지 않게 (54)
-                else { self?.onMenu?(id) } // 사진 고르기 등은 바로 (53에선 메뉴가 완전히 끝날 때까지 기다려 느렸어요)
-                _ = btn
-            }
-            if (m["on"] as? Bool) == true { a.state = .on } // 지금 고른 항목 체크 (51~)
-            return a
-        })
+        btn.menu = lumenibMenu(items) { [weak self] id in
+            if id.hasPrefix("sort:") || id.hasPrefix("tr:") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self?.onMenu?(id) } } // 메뉴가 단추로 접히는 동안 글자가 바뀌지 않게 (54)
+            else { self?.onMenu?(id) } // 사진 고르기 등은 바로 (53에선 메뉴가 완전히 끝날 때까지 기다려 느렸어요)
+        }
     }
 
     // 메뉴 단추를 앱이 직접 그려요 (55~): 웹 단추와 같은 글자·색·모양으로. 웹 단추는 숨겨 두고(늘), 덮어씌우거나 찍지 않아요.
@@ -1337,15 +1331,25 @@ final class NativeTopBar: UIView {
         btn.accessibilityLabel = it["label"] as? String
         let num = { (k: String, d: Double) -> CGFloat in CGFloat((st[k] as? NSNumber)?.doubleValue ?? d) }
         let fg = Self.cssColor(st["fg"] as? String) ?? primary
-        var cfg = UIButton.Configuration.plain()
-        cfg.title = st["text"] as? String
+        let iconName = st["icon"] as? String // 아이콘 단추(⋯, 12/1~)
+        let glass = (st["glass"] as? Bool) == true
+        var cfg: UIButton.Configuration
+        if glass, #available(iOS 26.0, *) { cfg = .glass(); cfg.cornerStyle = .capsule } else { cfg = .plain() }
+        cfg.title = (st["text"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         cfg.baseForegroundColor = fg
-        let bg = Self.cssColor(st["bg"] as? String)
-        var bgc = UIBackgroundConfiguration.clear()
-        if let bg, bg.cgColor.alpha > 0.01 { bgc.backgroundColor = bg }
-        bgc.cornerRadius = min(num("radius", 0), r.height / 2)
-        (btn as? StyledMenuButton)?.radius = bgc.cornerRadius
-        cfg.background = bgc
+        if let iconName {
+            cfg.image = UIImage(systemName: iconName, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))
+            cfg.baseForegroundColor = Self.cssColor(st["iconColor"] as? String) ?? fg
+        }
+        (btn as? StyledMenuButton)?.radius = min(num("radius", 0), r.height / 2)
+        if !glass {
+            let bg = Self.cssColor(st["bg"] as? String)
+            var bgc = UIBackgroundConfiguration.clear()
+            if let bg, bg.cgColor.alpha > 0.01 { bgc.backgroundColor = bg }
+            if let bc = Self.cssColor(st["border"] as? String) { bgc.strokeColor = bc; bgc.strokeWidth = 1 } // 테두리 원 (⋯ 단추)
+            bgc.cornerRadius = min(num("radius", 0), r.height / 2)
+            cfg.background = bgc
+        }
         cfg.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: num("pl", 8), bottom: 0, trailing: num("pr", 8))
         let fs = num("fs", 15), fw = num("fw", 600)
         let weight: UIFont.Weight = fw >= 700 ? .bold : fw >= 600 ? .semibold : fw >= 500 ? .medium : .regular
@@ -1357,20 +1361,14 @@ final class NativeTopBar: UIView {
         }
         btn.configuration = cfg
         // 글꼴 폭이 웹과 조금 달라서, 글자가 잘리지 않게 앱이 잰 폭을 쓰고 웹 단추 가운데에 맞춰요
-        let w = max(r.width, ceil(btn.sizeThatFits(CGSize(width: 600, height: r.height)).width))
+        let w = iconName != nil ? r.width : max(r.width, ceil(btn.sizeThatFits(CGSize(width: 600, height: r.height)).width))
         btn.frame = CGRect(x: round(r.midX - w / 2), y: r.minY, width: w, height: r.height)
         let items = (it["items"] as? [[String: Any]]) ?? []
-        btn.menu = UIMenu(children: items.map { m in
-            let id = m["id"] as? String ?? ""
-            let img = (m["sf"] as? String).flatMap { UIImage(systemName: $0) }
-            let a = UIAction(title: m["title"] as? String ?? "", image: img) { [weak self, weak btn] _ in
-                // 사진 창은 메뉴가 단추로 다 돌아온 뒤에 띄워요. 바로 띄우면 단추가 메뉴로 떠오른 상태(글자 숨김)로 멈춰 있었어요 (57)
-                if id.hasPrefix("photo-"), let sb = btn as? StyledMenuButton { sb.afterClose { self?.onMenu?(id) } }
-                else { self?.onMenu?(id) }
-            }
-            if (m["on"] as? Bool) == true { a.state = .on }
-            return a
-        })
+        btn.menu = lumenibMenu(items) { [weak self, weak btn] id in
+            // 사진 창·액션시트는 메뉴가 단추로 다 돌아온 뒤에 띄워요. 바로 띄우면 단추가 메뉴로 떠오른 상태(글자 숨김)로 멈춰 있었어요 (57)
+            if id.hasPrefix("photo-") || id.hasPrefix("tr:"), let sb = btn as? StyledMenuButton { sb.afterClose { self?.onMenu?(id) } }
+            else { self?.onMenu?(id) }
+        }
     }
 
     // 검색 줄 (피그마 Top Bar · 검색 iOS, 11/26): 유리 캡슐 안에 iPad 기본 글자 칸. 글자는 웹에 넘겨 결과를 그려요
@@ -1435,6 +1433,29 @@ final class NativeTopBar: UIView {
 // MARK: - iPad 기본 메뉴에서 고른 것 · 사진 고르기 (11/27)
 // 사진 바꾸기: 보관함은 iPad 기본 사진 고르기 창(PHPicker), 사진 찍기는 기본 카메라. 고른 사진은 정사각형 512 JPEG로 웹에 넘겨요
 extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+    // 웹 단추 자리에서 뜨는 iPad 기본 액션시트 (12/1 피그마 Action Sheet: 안내 문장 + 단추). 고르면 웹에 알려요
+    private func presentActionSheet(_ b: [String: Any]) {
+        guard let web = webView else { return }
+        let msg = (b["message"] as? String) ?? ""
+        let ac = UIAlertController(title: nil, message: msg.isEmpty ? nil : msg, preferredStyle: .actionSheet)
+        for btn in (b["buttons"] as? [[String: Any]]) ?? [] {
+            let id = btn["id"] as? String ?? ""
+            let style: UIAlertAction.Style = (btn["danger"] as? Bool) == true ? .destructive : .default
+            ac.addAction(UIAlertAction(title: btn["title"] as? String ?? "", style: style) { [weak self] _ in self?.js("window.lumenibSheetPick && window.lumenibSheetPick('\(id)')") })
+        }
+        // iPad 창 바깥을 눌러 닫으면 '취소' (창에는 안 보여요)
+        ac.addAction(UIAlertAction(title: "취소", style: .cancel) { [weak self] _ in self?.js("window.lumenibSheetPick && window.lumenibSheetPick('')") })
+        if let pop = ac.popoverPresentationController {
+            pop.sourceView = web
+            if let a = b["rect"] as? [Any], a.count == 4 {
+                let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
+                pop.sourceRect = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+            }
+            pop.permittedArrowDirections = [.up, .down]
+        }
+        present(ac, animated: true)
+    }
+
     func menuPicked(_ id: String) {
         switch id {
         case "photo-lib":
@@ -1502,6 +1523,23 @@ final class MenuButton: UIButton {
 
 // 앱이 그리는 메뉴 단추 (56~): 메뉴가 열릴 때 단추 전체(바탕 포함)가 메뉴로 떠오르고, 닫히면 다시 단추로 돌아와요.
 // 기본은 글자만 떠올라서, 검은 바탕 단추(사진 바꾸기)는 바탕만 남고 글자가 사라져 보였어요 (11/27)
+// 웹이 보낸 메뉴 항목으로 iPad 기본 메뉴를 만들어요 (12/1): { divider } 사이를 한 묶음으로(구분선), danger = 빨강, sf = 기호, on = 체크
+func lumenibMenu(_ items: [[String: Any]], _ pick: @escaping (String) -> Void) -> UIMenu {
+    var groups: [[UIMenuElement]] = [[]]
+    for m in items {
+        if (m["divider"] as? Bool) == true { groups.append([]); continue }
+        let id = m["id"] as? String ?? ""
+        let img = (m["sf"] as? String).flatMap { UIImage(systemName: $0) }
+        let a = UIAction(title: m["title"] as? String ?? "", image: img) { _ in pick(id) }
+        if (m["danger"] as? Bool) == true { a.attributes = .destructive }
+        if (m["on"] as? Bool) == true { a.state = .on }
+        groups[groups.count - 1].append(a)
+    }
+    groups = groups.filter { !$0.isEmpty }
+    if groups.count <= 1 { return UIMenu(children: groups.first ?? []) }
+    return UIMenu(children: groups.map { UIMenu(title: "", options: .displayInline, children: $0) })
+}
+
 final class StyledMenuButton: UIButton {
     var radius: CGFloat = 0
     private var pendingClose: (() -> Void)?

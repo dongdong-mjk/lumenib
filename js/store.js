@@ -89,8 +89,33 @@ export const hooks = { changed: () => {} }; // cloud.js 가 채워요
 // 예시 노트도 노트 목록에서 지울 수 있어요 (지운 예시는 설정에 번호만 기억, 11/25)
 // 예시 노트는 앱에서 뺐어요 (11/25 민정님: 테스트로 만든 노트 없애기). 다시 보이게 하려면 true
 const SHOW_EXAMPLES = false;
-const seedShown = (n) => SHOW_EXAMPLES && !(settings.hiddenSeeds || []).includes(n.id);
-export const allNotes = () => [...userNotes.filter(visible), ...SEED.filter(seedShown)].sort((a, b) => (b.date + (b.updatedAt || '')).localeCompare(a.date + (a.updatedAt || '')));
+const seedShown = (n) => SHOW_EXAMPLES && !(settings.hiddenSeeds || []).includes(n.id) && !(settings.trashedSeeds || {})[n.id];
+const byRecent = (a, b) => (b.date + (b.updatedAt || '')).localeCompare(a.date + (a.updatedAt || ''));
+export const allNotes = () => { purgeTrash(); return [...userNotes.filter((n) => visible(n) && !n.trashedAt), ...SEED.filter(seedShown)].sort(byRecent); };
+
+// ---------- 휴지통 (12/1 피그마 T8.노트 목록 · 휴지통) ----------
+// 지운 노트는 30일 동안 휴지통에 있다가 저절로 완전히 지워져요. 휴지통에서 복구하거나 바로 완전히 지울 수 있어요
+export const TRASH_DAYS = 30;
+const DAY = 86400000;
+// 휴지통에 들어간 시각 (예시 노트는 설정에 따로 적어 둬요)
+export const trashedAt = (n) => n.trashedAt || (settings.trashedSeeds || {})[n.id] || 0;
+export const trashLeftDays = (n) => Math.max(1, Math.ceil((trashedAt(n) + TRASH_DAYS * DAY - Date.now()) / DAY));
+export const trashedNotes = () => {
+  purgeTrash();
+  const seeds = SHOW_EXAMPLES ? SEED.filter((n) => !(settings.hiddenSeeds || []).includes(n.id) && (settings.trashedSeeds || {})[n.id]) : [];
+  return [...userNotes.filter((n) => visible(n) && n.trashedAt), ...seeds].sort((a, b) => trashedAt(b) - trashedAt(a));
+};
+let purging = false;
+function purgeTrash() {
+  if (purging) return;
+  purging = true;
+  try {
+    const old = Date.now() - TRASH_DAYS * DAY;
+    const ids = userNotes.filter((n) => visible(n) && n.trashedAt && n.trashedAt < old).map((n) => n.id);
+    const seeds = Object.entries(settings.trashedSeeds || {}).filter(([, t]) => t < old).map(([id]) => id);
+    if (ids.length || seeds.length) eraseNotes([...ids, ...seeds]);
+  } finally { purging = false; }
+}
 export const getNote = (id) => userNotes.find((n) => n.id === id && (owner ? n.owner === owner : !n.owner)) || (SHOW_EXAMPLES ? SEED.find((n) => n.id === id) : undefined);
 
 export function newNote({ date, title, preacher, passages, paper }) {
@@ -145,25 +170,53 @@ export function deleteNote(id) {
   saveNotes(true);
 }
 
-// 노트 목록에서 여러 개를 지우고, 되돌리기로 살려요 (11/25). 지우기 전 모습을 돌려줘요
+// 노트 목록에서 지우면 휴지통으로 가요 (12/1). 되돌리기는 그대로 다시 꺼내요 (restoreNotes에 이 값을 넘겨요)
 export function trashNotes(ids) {
-  const snap = [];
+  const now = Date.now(), snap = [];
   for (const id of ids) {
     if (SEED.some((x) => x.id === id)) {
-      settings.hiddenSeeds = [...new Set([...(settings.hiddenSeeds || []), id])];
-      snap.push({ seed: id });
+      settings.trashedSeeds = { ...(settings.trashedSeeds || {}), [id]: now };
+      snap.push({ seed: id, trash: true });
       continue;
     }
     const n = userNotes.find((x) => x.id === id && visible(x));
-    if (!n) continue;
-    snap.push({ note: JSON.parse(JSON.stringify(n)) });
+    if (!n || n.trashedAt) continue;
+    n.trashedAt = now; n.updatedAt = String(now);
+    if (n.owner) { n._dirty = 1; hooks.changed(n); }
+    snap.push({ id, trash: true });
+  }
+  saveSettings(); saveNotes(true);
+  return snap;
+}
+// 휴지통에서 꺼내요 (휴지통 '복구'와 지운 직후 '되돌리기')
+export function untrashNotes(ids) {
+  const now = Date.now();
+  for (const id of ids) {
+    if ((settings.trashedSeeds || {})[id]) { const t = { ...settings.trashedSeeds }; delete t[id]; settings.trashedSeeds = t; continue; }
+    const n = userNotes.find((x) => x.id === id && visible(x));
+    if (!n || !n.trashedAt) continue;
+    delete n.trashedAt; n.updatedAt = String(now);
+    if (n.owner) { n._dirty = 1; hooks.changed(n); }
+  }
+  saveSettings(); saveNotes(true);
+}
+// 휴지통에서 완전히 지워요 (되돌릴 수 없어요)
+export function eraseNotes(ids) {
+  for (const id of ids) {
+    if (SEED.some((x) => x.id === id)) {
+      const t = { ...(settings.trashedSeeds || {}) }; delete t[id]; settings.trashedSeeds = t;
+      settings.hiddenSeeds = [...new Set([...(settings.hiddenSeeds || []), id])];
+      continue;
+    }
     deleteNote(id);
   }
   saveSettings();
-  return snap;
 }
 export function restoreNotes(snap) {
+  const back = (snap || []).filter((it) => it.trash).map((it) => it.seed || it.id);
+  if (back.length) untrashNotes(back);
   for (const it of snap || []) {
+    if (it.trash) continue;
     if (it.seed) { settings.hiddenSeeds = (settings.hiddenSeeds || []).filter((x) => x !== it.seed); continue; }
     const copy = it.note;
     delete copy.deleted;

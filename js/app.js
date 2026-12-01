@@ -158,9 +158,11 @@ function sendTopBar() {
         if (b.dataset.nativeMenu) { // 웹 단추 위 iPad 기본 메뉴 (50~)
           let items = []; try { items = JSON.parse(b.dataset.nativeMenu); } catch {}
           const m = { act: b.dataset.menuId || 'menu', kind: 'menu', label: b.textContent.trim(), items, rect: R(b) };
+          if (b.dataset.menuIcon && !window.__lumenibSheet) return m; // 아이콘 단추(⋯)는 72~ 앱만 앱이 그려요
           if (nativeMenuButton) { // 55~: 단추 자체를 앱이 같은 모양으로 그려요 (웹 단추는 숨김)
             const c = getComputedStyle(b);
-            m.style = { text: b.textContent.trim(), fg: c.color, bg: c.backgroundColor, fs: parseFloat(c.fontSize), fw: parseFloat(c.fontWeight) || 400, radius: parseFloat(c.borderTopLeftRadius) || 0, pl: parseFloat(c.paddingLeft) || 0, pr: parseFloat(c.paddingRight) || 0, chevron: !!b.querySelector('.nl-ico') };
+            m.style = { text: b.textContent.trim(), fg: c.color, bg: c.backgroundColor, fs: parseFloat(c.fontSize), fw: parseFloat(c.fontWeight) || 400, radius: parseFloat(c.borderTopLeftRadius) || 0, pl: parseFloat(c.paddingLeft) || 0, pr: parseFloat(c.paddingRight) || 0, chevron: !!b.querySelector('.nl-ico'),
+              ...(b.dataset.menuIcon ? { text: '', chevron: false, icon: b.dataset.menuIcon, glass: !!b.dataset.menuGlass, border: c.borderTopWidth !== '0px' ? c.borderTopColor : '', iconColor: c.color } : {}) };
           }
           return m;
         }
@@ -187,6 +189,68 @@ window.lumenibMenuShown = (id, open) => { const b = app.querySelector(`[data-men
 const nativeMenuOn = () => nativeGlass && !!window.webkit?.messageHandlers?.lumenibMenu;
 const nativeMenuButton = !!window.webkit?.messageHandlers?.lumenibMenuButton; // 메뉴 단추를 앱이 그리는 빌드 (55~)
 document.documentElement.classList.toggle('native-menubtn', nativeMenuButton);
+// ---------- 메뉴 · 액션시트 (12/1 피그마 Menu · 그룹 / Action Sheet) ----------
+// 72~: 메뉴 묶음(구분선)·위험 항목(빨강)·액션시트를 앱이 iPad 기본 모양으로 그려요. 그 전 앱은 구분선 없이 한 줄로
+const nativeSheet = () => nativeMenuOn() && !!window.__lumenibSheet;
+document.documentElement.classList.toggle('native-sheet', !!window.__lumenibSheet && nativeGlass);
+// 피그마 아이콘 (더보기 ⋯ · 휴지통 · 복구 ↵ · 닫기 ×)
+const SVG = {
+  more: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm6 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z"/></svg>',
+  trash: '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M11.747 2.9c.786 0 1.456.571 1.58 1.347l.185 1.153H16.5a.6.6 0 0 1 0 1.2h-.9v8.734a2.267 2.267 0 0 1-2.267 2.266H6.667A2.267 2.267 0 0 1 4.4 15.334V6.6h-.9a.6.6 0 0 1 0-1.2h2.988l.185-1.153A1.6 1.6 0 0 1 8.253 2.9h3.494ZM5.6 6.6v8.734c0 .589.478 1.066 1.067 1.066h6.666c.59 0 1.067-.477 1.067-1.066V6.6H5.6Zm2.9 1.8a.6.6 0 0 1 .6.6v5a.6.6 0 0 1-1.2 0V9a.6.6 0 0 1 .6-.6Zm3 0a.6.6 0 0 1 .6.6v5a.6.6 0 0 1-1.2 0V9a.6.6 0 0 1 .6-.6ZM8.253 4.1a.4.4 0 0 0-.395.337L7.704 5.4h4.592l-.154-.963a.4.4 0 0 0-.395-.337H8.253Z"/></svg>',
+  restore: '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M16.25 4.098a.75.75 0 0 1 .75.75v4.167a4.083 4.083 0 0 1-4.083 4.083H5.562l2.052 2.053a.75.75 0 0 1-1.061 1.06l-3.333-3.333a.75.75 0 0 1 0-1.06l3.333-3.334a.75.75 0 0 1 1.061 1.061L5.562 11.598h7.355a2.583 2.583 0 0 0 2.583-2.583V4.848a.75.75 0 0 1 .75-.75Z"/></svg>',
+  close: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  back: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+// 메뉴 항목: { id, title, on(체크), icon(웹 아이콘 이름), sf(iPad 기호), danger(빨강) } 또는 { divider: true }
+const menuItemsHTML = (items) => items.map((m) => m.divider ? '<i class="nl-mdiv" aria-hidden="true"></i>'
+  : `<button class="nl-mi${m.on ? ' on' : ''}${m.danger ? ' danger' : ''}" data-mi="${esc(m.id)}"><span>${esc(m.title)}</span>${m.on ? NOTE_ICON('tick') : m.icon ? `<span class="nl-mic">${SVG[m.icon] || ''}</span>` : ''}</button>`).join('');
+// 앱이면 같은 항목을 iPad 기본 메뉴로 (data-native-menu)
+function menuAttr(menuId, items, opt = {}) {
+  if (!nativeMenuOn()) return '';
+  const full = nativeSheet();
+  const list = items.filter((m) => full || !m.divider).map((m) => m.divider ? { divider: true } : { id: m.id, title: m.title, on: !!m.on, ...(m.sf ? { sf: m.sf } : {}), ...(full && m.danger ? { danger: true } : {}) });
+  return ` data-menu-id="${menuId}" data-native-menu="${esc(JSON.stringify(list))}"${opt.icon ? ` data-menu-icon="${opt.icon}"` : ''}${opt.glass ? ' data-menu-glass="1"' : ''}`;
+}
+// 웹 메뉴·액션시트: 누른 단추 바로 아래, 오른쪽 끝을 맞춰 떠요. 바깥을 누르면 닫혀요
+let popEl = null, popOff = null;
+function closePop() {
+  popEl?.remove(); popEl = null;
+  if (popOff) { document.removeEventListener('pointerdown', popOff, true); popOff = null; }
+  document.querySelectorAll('[data-pop-open]').forEach((b) => b.removeAttribute('data-pop-open'));
+}
+window.addEventListener('resize', () => closePop());
+function openPop(anchor, cls, html, bind) {
+  closePop();
+  const r = anchor.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'pop ' + cls;
+  el.innerHTML = html;
+  el.style.top = Math.round(r.bottom + 6) + 'px';
+  el.style.right = Math.round(Math.max(12, innerWidth - r.right)) + 'px';
+  document.body.appendChild(el);
+  anchor.setAttribute('data-pop-open', '');
+  popEl = el;
+  bind?.(el);
+  popOff = (e) => { if (!el.contains(e.target) && !anchor.contains(e.target)) { e.stopPropagation(); e.preventDefault(); closePop(); } };
+  document.addEventListener('pointerdown', popOff, true);
+}
+function openMenu(anchor, items, onPick) {
+  if (anchor.hasAttribute('data-pop-open')) { closePop(); return; } // 한 번 더 누르면 닫혀요
+  openPop(anchor, 'nl-menu', menuItemsHTML(items), (el) => el.querySelectorAll('[data-mi]').forEach((b) => b.addEventListener('click', () => { closePop(); onPick(b.dataset.mi); })));
+}
+// 액션시트 (피그마 Action Sheet): 안내 문장 + 큰 단추. 앱(72~)은 iPad 기본 액션시트(단추에서 뜨는 창)
+let sheetPick = null;
+window.lumenibSheetPick = (id) => { const f = sheetPick; sheetPick = null; if (id) f?.(id); };
+function actionSheet(anchor, { message = '', buttons }, onPick) {
+  if (nativeSheet()) {
+    const r = anchor.getBoundingClientRect();
+    sheetPick = onPick;
+    window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'actionSheet', message, buttons, rect: [r.left, r.top, r.width, r.height] });
+    return;
+  }
+  openPop(anchor, 'act-sheet', `${message ? `<p class="as-msg">${esc(message)}</p>` : ''}${buttons.map((b) => `<button class="as-btn${b.danger ? ' danger' : ''}" data-ab="${esc(b.id)}">${esc(b.title)}</button>`).join('')}`,
+    (el) => el.querySelectorAll('[data-ab]').forEach((b) => b.addEventListener('click', () => { closePop(); onPick(b.dataset.ab); })));
+}
 // 정렬 버튼: 앱이면 같은 항목을 iPad 기본 메뉴로 (지금 고른 것엔 체크, 51~)
 function sortMenuAttr(sorts, curKey) {
   if (!nativeMenuOn()) return '';
@@ -229,6 +293,7 @@ function loadScript(src) {
 }
 
 function go(screen, arg) {
+  closePop();
   // 떠 있던 토스트(예: "노트가 저장됐어요")는 다른 화면으로 가면 그 자리에서 사라져요
   const t = document.getElementById('toast');
   if (t) t.style.left = ''; // 성경 탭은 토스트를 읽기 칸 가운데에 띄워요. 다른 화면에선 원래대로
@@ -360,7 +425,7 @@ function listSearch({ recentKey, placeholder, q, setQ, results, bindResults, onC
   app.innerHTML = `<div class="home notes searching"><div class="nl-wrap">
     <div class="ns-bar">
       <label class="nl-search"${nativeField ? ' data-glass="search-field" data-glass-kind="field"' : ''}>${NOTE_ICON('search')}<input type="search" placeholder="${esc(placeholder)}" value="${esc(cur)}" autocomplete="off" enterkeyhint="search"><button type="button" class="bp-search-clear" aria-label="검색어 지우기" ${cur ? '' : 'hidden'}>${icon.x}</button></label>
-      <button class="ns-cancel" data-act="search-cancel"${nativeField ? ' data-glass="search-cancel" data-glass-icon="close" data-glass-text="" aria-label="닫기"' : ''}>취소</button>
+      <button class="ns-cancel" data-act="search-cancel" aria-label="닫기"${nativeField ? ' data-glass="search-cancel" data-glass-icon="close" data-glass-text=""' : ''}>${SVG.close}</button>
     </div>
     <div class="nl-list ns-list"></div>
   </div></div>`;
@@ -471,6 +536,7 @@ function NotesScreen() {
     view: S.settings.notesView === 'passage' ? 'passage' : 'date',
     sort: { date: 'new', passage: 'bible', ...(S.settings.notesSort || {}) },
     q: '', selecting: false, sel: new Set(), menu: false, searching: false,
+    trash: false, tsel: null, // 휴지통 (12/1): tsel = 고르는 중이면 Set
   };
   const remember = () => { S.settings.notesView = st.view; S.settings.notesSort = st.sort; S.saveSettings(); };
   const chapName = (p) => `${B.book(p.book).name} ${p.ch}${p.book === 19 ? '편' : '장'}`;
@@ -517,13 +583,15 @@ function NotesScreen() {
 
   function card(n) {
     // 같은 본문 개수: 그리는 동안 노트 목록을 한 번만 받아 써요 (카드마다 전체 노트를 다시 정렬하던 것, 11/25)
-    const same = st.view === 'date' && n.passages.length ? curAll.filter((m) => m.id !== n.id && m.passages.some((p) => n.passages.some((q) => B.overlaps(p, q)))).length : 0;
-    const on = st.sel.has(n.id);
+    const inTrash = st.trash;
+    const same = !inTrash && st.view === 'date' && n.passages.length ? curAll.filter((m) => m.id !== n.id && m.passages.some((p) => n.passages.some((q) => B.overlaps(p, q)))).length : 0;
+    const on = inTrash ? !!st.tsel?.has(n.id) : st.sel.has(n.id);
+    const picking = inTrash ? !!st.tsel : st.selecting;
     const ref = n.passages.length ? esc(refList(n)) : '본문 없음';
     return `<button class="nl-card${on ? ' on' : ''}" data-id="${n.id}">
       <span class="nl-top"><span class="nl-ref">${ref}</span><span class="nl-ttl">${esc(n.title || '제목 없음')}</span></span>
-      <span class="nl-meta"><span class="nl-dp"><span>${st.view === 'date' ? fmtMD(n.date) : fmtShort(n.date)}</span>${n.preacher ? `<i class="nl-dot"></i><span>${esc(n.preacher)}</span>` : ''}</span>${same ? `<span class="nl-same">같은 본문 ${same}</span>` : ''}</span>
-      ${st.selecting ? `<span class="nl-check">${NOTE_ICON(on ? 'cb-on' : 'cb-off')}</span>` : ''}
+      <span class="nl-meta"><span class="nl-dp"><span>${inTrash || st.view === 'date' ? fmtMD(n.date) : fmtShort(n.date)}</span>${n.preacher ? `<i class="nl-dot"></i><span>${esc(n.preacher)}</span>` : ''}</span>${inTrash ? `<span class="nl-same">${S.trashLeftDays(n)}일 뒤 삭제</span>` : same ? `<span class="nl-same">같은 본문 ${same}</span>` : ''}</span>
+      ${picking ? `<span class="nl-check">${NOTE_ICON(on ? 'cb-on' : 'cb-off')}</span>` : ''}
     </button>`;
   }
 
@@ -554,7 +622,71 @@ function NotesScreen() {
     });
   }
 
+  // 더보기(⋯) 메뉴 (피그마 Menu · 그룹): 정렬 + 구분선 + 휴지통
+  const moreItems = () => {
+    const sorts = SORTS[st.view], cur = sorts.find((x) => x[0] === st.sort[st.view]) || sorts[0];
+    return [...sorts.map(([k, l]) => ({ id: 'sort:' + k, title: l, on: k === cur[0] })), { divider: true }, { id: 'trash', title: '휴지통', icon: 'trash', sf: 'trash' }];
+  };
+  const pickMore = (id) => {
+    if (curScreen !== 'notes') return;
+    if (id === 'trash') { track('notes_trash_open'); st.trash = true; st.tsel = null; render(); return; }
+    if (id.startsWith('sort:')) { st.sort[st.view] = id.slice(5); remember(); track('notes_sort_' + id.slice(5)); render(); }
+  };
+
+  // ---------- 휴지통 (12/1 피그마 T8.노트 목록 · 휴지통) ----------
+  function renderTrash() {
+    const list = S.trashedNotes();
+    if (st.tsel) for (const id of [...st.tsel]) if (!list.some((n) => n.id === id)) st.tsel.delete(id);
+    const n = st.tsel?.size || 0;
+    const trItems = [
+      ...(nativeSheet() ? [] : [{ id: 'tr:delete', title: '삭제', icon: 'trash', danger: true, sf: 'trash' }]),
+      { id: 'tr:restore', title: '복구', icon: 'restore', sf: 'arrow.turn.down.left' },
+      ...(nativeSheet() ? [{ id: 'tr:delete', title: '삭제', danger: true, sf: 'trash' }] : []), // iPad는 위험 항목을 맨 아래에 (피그마 iPad 시안)
+    ];
+    curAll = list;
+    app.innerHTML = `<div class="home notes trash"><div class="nl-wrap">
+      <header class="tr-head">
+        <button class="tr-ib" data-act="tr-back" aria-label="노트 목록으로" data-glass="tr-back" data-glass-icon="cl" data-glass-text="" data-glass-iw="9" data-glass-ih="18">${SVG.back}</button>
+        <h1 class="tr-title">${st.tsel ? `${n}개 선택됨` : '휴지통'}</h1>
+        <div class="tr-right">${st.tsel
+          ? `<button class="tr-ib" data-act="tr-more" aria-label="더보기" ${n ? '' : 'disabled'}${n ? menuAttr('trmore', trItems, { icon: 'ellipsis', glass: true }) : ''}>${SVG.more}</button>
+             <button class="tr-ib" data-act="tr-cancel" aria-label="선택 끝내기" data-glass="tr-cancel" data-glass-icon="close" data-glass-text="">${SVG.close}</button>`
+          : `<button class="nl-btn outline" data-act="tr-select" ${list.length ? '' : 'disabled'}${list.length ? ' data-glass="tr-select"' : ''}>선택</button>`}</div>
+      </header>
+      <div class="nl-list tr-list">${list.length ? `<div class="nl-grid">${list.map(card).join('')}</div>` : `<p class="nl-empty">휴지통이 비어 있어요<br><small>지운 노트는 ${S.TRASH_DAYS}일 동안 여기에 있다가 완전히 삭제돼요</small></p>`}</div>
+    </div></div>`;
+    const $ = (q) => app.querySelector(q);
+    $('[data-act="tr-back"]').addEventListener('click', () => { st.trash = false; st.tsel = null; render(); });
+    $('[data-act="tr-select"]')?.addEventListener('click', () => { st.tsel = new Set(); render(); });
+    $('[data-act="tr-cancel"]')?.addEventListener('click', () => { st.tsel = null; render(); });
+    const more = $('[data-act="tr-more"]');
+    const pickTr = (id) => {
+      if (curScreen !== 'notes' || !st.trash || !st.tsel?.size) return;
+      const ids = [...st.tsel], k = ids.length, anchor = $('[data-act="tr-more"]');
+      if (!anchor) return;
+      if (id === 'tr:delete') {
+        actionSheet(anchor, { message: `선택한 노트 ${k}개가 완전히 삭제돼요. 삭제하면 되돌릴 수 없어요.`, buttons: [{ id: 'yes', title: `노트 ${k}개 삭제`, danger: true }] }, () => {
+          S.eraseNotes(ids); track('notes_trash_erase'); st.tsel = null; render(); toast(`노트 ${k}개를 완전히 삭제했어요`);
+        });
+      } else if (id === 'tr:restore') {
+        actionSheet(anchor, { buttons: [{ id: 'yes', title: `노트 ${k}개 복구` }] }, () => {
+          S.untrashNotes(ids); track('notes_trash_restore'); st.tsel = null; render(); toast(`노트 ${k}개를 복구했어요`);
+        });
+      }
+    };
+    menuPick.tr = (id) => pickTr(id); // iPad는 메뉴가 단추로 다 접힌 뒤에 알려 줘요 (앱이 기다려요)
+    more?.addEventListener('click', () => { if (!more.hasAttribute('data-native-menu')) openMenu(more, trItems, pickTr); });
+    app.querySelectorAll('.nl-card').forEach((c) => c.addEventListener('click', () => {
+      const id = c.dataset.id;
+      if (!st.tsel) st.tsel = new Set(); // 고르는 중이 아니어도 누르면 그 노트를 골라요
+      if (st.tsel.has(id)) st.tsel.delete(id); else st.tsel.add(id);
+      render();
+    }));
+  }
+
   function render() {
+    closePop();
+    if (st.trash) { renderTrash(); return; }
     if (st.searching) { renderSearch(); return; }
     const all = S.allNotes();
     const sorts = SORTS[st.view], cur = sorts.find((x) => x[0] === st.sort[st.view]) || sorts[0];
@@ -574,8 +706,7 @@ function NotesScreen() {
           <button class="nl-btn outline" data-act="cancel">취소</button>
           <button class="nl-btn primary" data-act="del" ${n ? '' : 'disabled'}>삭제</button>
         </div>` : `<div class="nl-right">
-          <div class="nl-sort"><button class="nl-dd" data-act="sort"${sortMenuAttr(sorts, cur[0])}>${cur[1]}${NOTE_ICON(st.menu ? 'up' : 'down')}</button>
-          ${st.menu ? `<div class="nl-menu">${sorts.map(([k, l]) => `<button class="nl-mi${k === cur[0] ? ' on' : ''}" data-sort="${k}">${l}${k === cur[0] ? NOTE_ICON('tick') : ''}</button>`).join('')}</div>` : ''}</div>
+          <button class="nl-btn outline nl-more" data-act="more" aria-label="더보기"${menuAttr('more', moreItems(), { icon: 'ellipsis' })}>${SVG.more}</button>
           <button class="nl-btn outline" data-act="select" ${all.length ? '' : 'disabled'}>선택</button>
         </div>`}
       </div>
@@ -609,11 +740,10 @@ function NotesScreen() {
       if (st.selecting || st.view === b.dataset.view) return;
       st.view = b.dataset.view; st.menu = false; remember(); track('notes_view_' + st.view); render();
     }));
-    app.querySelector('[data-act="sort"]')?.addEventListener('click', (e) => { e.stopPropagation(); st.menu = !st.menu; render(); });
-    app.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('click', (e) => {
-      e.stopPropagation(); st.sort[st.view] = b.dataset.sort; st.menu = false; remember(); track('notes_sort_' + b.dataset.sort); render();
-    }));
-    menuPick.sort = (id) => { if (curScreen !== 'notes') return; st.sort[st.view] = id.slice(5); st.menu = false; remember(); track('notes_sort_' + id.slice(5)); render(); };
+    const moreBtn = app.querySelector('[data-act="more"]');
+    moreBtn?.addEventListener('click', () => { if (!moreBtn.hasAttribute('data-native-menu')) openMenu(moreBtn, moreItems(), pickMore); });
+    menuPick.sort = (id) => pickMore(id);
+    menuPick.trash = (id) => pickMore(id);
     app.querySelector('[data-act="select"]')?.addEventListener('click', () => { st.selecting = true; st.menu = false; st.sel.clear(); render(); });
     app.querySelector('[data-act="cancel"]')?.addEventListener('click', () => { st.selecting = false; st.sel.clear(); render(); });
     app.querySelector('[data-act="all"]')?.addEventListener('click', () => {
@@ -627,7 +757,7 @@ function NotesScreen() {
       const snap = S.trashNotes(ids);
       track('notes_delete');
       st.selecting = false; st.sel.clear(); render();
-      toastAction(`노트 ${ids.length}개를 삭제했어요`, '되돌리기', () => { S.restoreNotes(snap); track('notes_delete_undo'); if (curScreen === 'notes') render(); });
+      toastAction(`노트 ${ids.length}개를 삭제했어요`, '되돌리기', () => { S.restoreNotes(snap); track('notes_delete_undo'); if (curScreen === 'notes') render(); }); // 휴지통으로 가요 (30일 뒤 완전히 삭제)
     });
     bindCards();
   }
@@ -640,10 +770,8 @@ function NotesScreen() {
   }
 
   // 메뉴 밖을 누르면 정렬 메뉴를 닫아요
-  const outside = (e) => { if (st.menu && !e.target.closest('.nl-sort')) { st.menu = false; render(); } };
-  document.addEventListener('pointerdown', outside, true);
-  const off = C.on((w) => { if ((w === 'notes' || w === 'user') && curScreen === 'notes' && !st.selecting && !st.searching) render(); });
-  cleanup = () => { document.removeEventListener('pointerdown', outside, true); off?.(); };
+  const off = C.on((w) => { if ((w === 'notes' || w === 'user') && curScreen === 'notes' && !st.selecting && !st.searching && !st.tsel) render(); });
+  cleanup = () => { off?.(); };
   render();
 }
 
@@ -665,6 +793,7 @@ function BookmarksScreen() {
     view: S.settings.bmView === 'passage' ? 'passage' : 'date',
     sort: { date: 'new', passage: 'bible', ...(S.settings.bmSort || {}) },
     q: '', selecting: false, sel: new Set(), menu: false, searching: false,
+    trash: false, tsel: null, // 휴지통 (12/1): tsel = 고르는 중이면 Set
   };
   const remember = () => { S.settings.bmView = st.view; S.settings.bmSort = st.sort; S.saveSettings(); };
   const keyOf = (b) => bmTextKey(b) + ':' + (b.t || 0);
@@ -742,7 +871,9 @@ function BookmarksScreen() {
       onCancel: () => { st.searching = false; st.q = ''; render(); },
     });
   }
+  const bmMore = () => { const sorts = BM_SORTS[st.view], cur = sorts.find((x) => x[0] === st.sort[st.view]) || sorts[0]; return sorts.map(([k, l]) => ({ id: 'sort:' + k, title: l, on: k === cur[0] })); };
   function render() {
+    closePop();
     if (st.searching) { renderSearch(); return; }
     const list = all();
     const sorts = BM_SORTS[st.view], cur = sorts.find((x) => x[0] === st.sort[st.view]) || sorts[0];
@@ -762,8 +893,7 @@ function BookmarksScreen() {
           <button class="nl-btn outline" data-act="cancel">취소</button>
           <button class="nl-btn primary" data-act="del" ${n ? '' : 'disabled'}>삭제</button>
         </div>` : `<div class="nl-right">
-          <div class="nl-sort"><button class="nl-dd" data-act="sort"${sortMenuAttr(sorts, cur[0])}>${cur[1]}${NOTE_ICON(st.menu ? 'up' : 'down')}</button>
-          ${st.menu ? `<div class="nl-menu">${sorts.map(([k, l]) => `<button class="nl-mi${k === cur[0] ? ' on' : ''}" data-sort="${k}">${l}${k === cur[0] ? NOTE_ICON('tick') : ''}</button>`).join('')}</div>` : ''}</div>
+          <button class="nl-btn outline nl-more" data-act="more" aria-label="더보기"${menuAttr('more', bmMore(), { icon: 'ellipsis' })}>${SVG.more}</button>
           <button class="nl-btn outline" data-act="select" ${list.length ? '' : 'disabled'}>선택</button>
         </div>`}
       </div>
@@ -796,10 +926,8 @@ function BookmarksScreen() {
       if (st.selecting || st.view === b.dataset.view) return;
       st.view = b.dataset.view; st.menu = false; remember(); track('bm_view_' + st.view); render();
     }));
-    app.querySelector('[data-act="sort"]')?.addEventListener('click', (e) => { e.stopPropagation(); st.menu = !st.menu; render(); });
-    app.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('click', (e) => {
-      e.stopPropagation(); st.sort[st.view] = b.dataset.sort; st.menu = false; remember(); render();
-    }));
+    const moreBtn = app.querySelector('[data-act="more"]');
+    moreBtn?.addEventListener('click', () => { if (!moreBtn.hasAttribute('data-native-menu')) openMenu(moreBtn, bmMore(), (id) => menuPick.sort(id)); });
     menuPick.sort = (id) => { if (curScreen !== 'bookmarks') return; st.sort[st.view] = id.slice(5); st.menu = false; remember(); render(); };
     app.querySelector('[data-act="select"]')?.addEventListener('click', () => { st.selecting = true; st.menu = false; st.sel.clear(); render(); });
     app.querySelector('[data-act="cancel"]')?.addEventListener('click', () => { st.selecting = false; st.sel.clear(); render(); });

@@ -753,9 +753,11 @@ export async function run() {
     if (!/^\d{4}년 \d{1,2}월\d+$/.test($('.nl-gh')?.textContent || '')) return '날짜별 묶음 제목이 달라요 ' + $('.nl-gh')?.textContent;
     $('[data-view="passage"]').click(); await wait(200);
     if (!$$('.nl-gh').some((h) => /장|편/.test(h.textContent))) return '본문별 묶음이 안 보여요';
-    $('[data-act="sort"]').click(); await wait(150);
-    if ($$('.nl-mi').length !== 3) return '본문별 정렬 메뉴가 3개가 아니에요';
-    $$('.nl-mi')[2].click(); await wait(150);
+    // 정렬은 더보기(⋯) 메뉴 안 (12/1 피그마 Menu · 그룹): 정렬 3 + 구분선 + 휴지통
+    $('[data-act="more"]').click(); await wait(150);
+    if ($$('.pop .nl-mi').length !== 4 || !$('.pop .nl-mdiv') || $$('.pop .nl-mi')[3].textContent !== '휴지통') return '더보기 메뉴(정렬 3 · 구분선 · 휴지통)가 달라요';
+    $$('.pop .nl-mi')[2].click(); await wait(150);
+    if ($('.pop')) return '고르면 메뉴가 안 닫혀요';
     const heads = $$('.nl-gh').filter((h) => !h.textContent.startsWith('본문 없음'));
     const counts = heads.map((h) => +h.querySelector('span').textContent);
     if (counts.some((c, i) => i && c > counts[i - 1])) return '노트 많은 순이 아니에요 ' + counts;
@@ -801,7 +803,36 @@ export async function run() {
     const undoBtn = $('#toast button'); if (!undoBtn) return '되돌리기 토스트가 없어요';
     undoBtn.click(); await wait(200);
     if (S.allNotes().length !== total) return '되돌리기가 안 됐어요';
-    return $$('.nl-card').length === total || '되돌린 뒤 카드 수가 달라요';
+    if ($$('.nl-card').length !== total) return '되돌린 뒤 카드 수가 달라요';
+    // 휴지통 (12/1 피그마 T8.노트 목록 · 휴지통): 지우면 휴지통으로 → 복구 / 완전히 삭제 (액션시트)
+    const tr0 = S.trashedNotes().length;
+    $('[data-act="select"]').click(); await wait(150);
+    $$('.nl-card')[0].click(); $$('.nl-card')[1].click(); await wait(100);
+    $('[data-act="del"]').click(); await wait(200);
+    if (S.trashedNotes().length !== tr0 + 2) return '지운 노트가 휴지통에 안 들어가요';
+    $('[data-act="more"]').click(); await wait(150);
+    $$('.pop .nl-mi').find((x) => x.textContent === '휴지통').click(); await wait(250);
+    if ($('.tr-title')?.textContent !== '휴지통' || $$('.tr-list .nl-card').length !== tr0 + 2) return '휴지통 화면이 달라요';
+    if (!/^\d+일 뒤 삭제$/.test($('.tr-list .nl-same')?.textContent || '')) return '휴지통 카드에 남은 날이 없어요';
+    $('[data-act="tr-select"]').click(); await wait(120);
+    $$('.tr-list .nl-card')[0].click(); await wait(120);
+    if ($('.tr-title').textContent !== '1개 선택됨') return '휴지통 선택 제목이 달라요';
+    $('[data-act="tr-more"]').click(); await wait(150);
+    $$('.pop .nl-mi').find((x) => x.textContent === '복구').click(); await wait(150);
+    if ($('.pop .as-btn')?.textContent !== '노트 1개 복구') return '복구 액션시트가 달라요';
+    $('.pop .as-btn').click(); await wait(200);
+    if (S.trashedNotes().length !== tr0 + 1 || S.allNotes().length !== total - 1) return '복구가 안 돼요';
+    $('[data-act="tr-select"]').click(); await wait(120);
+    $$('.tr-list .nl-card')[0].click(); await wait(120);
+    $('[data-act="tr-more"]').click(); await wait(150);
+    const er = $$('.pop .nl-mi').find((x) => x.textContent === '삭제');
+    if (!er?.classList.contains('danger')) return '삭제 항목이 빨강이 아니에요';
+    er.click(); await wait(150);
+    if (!/완전히 삭제돼요/.test($('.pop .as-msg')?.textContent || '') || !$('.pop .as-btn.danger')) return '삭제 액션시트가 달라요';
+    $('.pop .as-btn').click(); await wait(200);
+    if (S.trashedNotes().length !== tr0) return '완전히 삭제가 안 돼요';
+    $('[data-act="tr-back"]').click(); await wait(200);
+    return !!$('.nl-head') || '휴지통에서 노트 목록으로 안 돌아가요';
   });
 
   await check('성경 탭(T9): 장 열기 · 다 읽었어요/되돌리기 · 권 완독 · 이전/다음 끝 장 · 구절 선택 · 권 목록 · 읽기 기록 초기화', async () => {
