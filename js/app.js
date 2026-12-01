@@ -157,7 +157,7 @@ function sendTopBar() {
         const text = b.dataset.glassText ?? (b.querySelector('.nav-ico, svg') && !b.dataset.glassIcon?.startsWith('cl') ? '' : b.textContent.trim());
         if (b.dataset.nativeMenu) { // 웹 단추 위 iPad 기본 메뉴 (50~)
           let items = []; try { items = JSON.parse(b.dataset.nativeMenu); } catch {}
-          const m = { act: b.dataset.menuId || 'menu', kind: 'menu', label: b.textContent.trim(), items, rect: R(b) };
+          const m = { act: b.dataset.menuId || 'menu', kind: 'menu', label: b.textContent.trim(), items, rect: R(b), ...(b.dataset.glassGroup ? { group: b.dataset.glassGroup } : {}), ...(b.disabled ? { disabled: true } : {}) };
           if (b.dataset.menuIcon && !window.__lumenibSheet) return m; // 아이콘 단추(⋯)는 72~ 앱만 앱이 그려요
           if (nativeMenuButton) { // 55~: 단추 자체를 앱이 같은 모양으로 그려요 (웹 단추는 숨김)
             const c = getComputedStyle(b);
@@ -170,7 +170,7 @@ function sendTopBar() {
           const inp = b.querySelector('input'), cs2 = getComputedStyle(document.documentElement);
           return { act: b.dataset.glass, kind: 'field', placeholder: inp.placeholder, value: inp.value, focus: !inp.value, phColor: cs2.getPropertyValue('--text-tertiary').trim(), iconColor: cs2.getPropertyValue('--icon-secondary').trim(), rect: R(b) };
         }
-        return { act: b.dataset.glass, label: b.getAttribute('aria-label') || text, icon: b.dataset.glassIcon || (b.querySelector('.nav-ico')?.className.match(/ni-([a-z]+)/) || [])[1] || '', text, iw: +b.dataset.glassIw || undefined, ih: +b.dataset.glassIh || undefined, rect: R(b) };
+        return { ...(b.dataset.glassGroup ? { group: b.dataset.glassGroup } : {}), act: b.dataset.glass, label: b.getAttribute('aria-label') || text, icon: b.dataset.glassIcon || (b.querySelector('.nav-ico')?.className.match(/ni-([a-z]+)/) || [])[1] || '', text, iw: +b.dataset.glassIw || undefined, ih: +b.dataset.glassIh || undefined, rect: R(b) };
       }).concat(nativeCtlList(R)) : [...(nav?.querySelectorAll('.gear[data-act]') || [])].map((b) => ({ act: b.dataset.act, label: b.getAttribute('aria-label') || '', icon: (b.querySelector('.nav-ico')?.className.match(/ni-([a-z]+)/) || [])[1] || '', rect: R(b) })),
       colors: { primary: v('--text-primary'), secondary: v('--text-secondary'), icon: v('--icon-primary'), pill: v('--bg-tab-active') },
       tabs: [...(tabs?.querySelectorAll('.home-tab') || [])].map((b) => ({ act: b.dataset.act, label: b.textContent.trim(), icon: (b.querySelector('.nav-ico')?.className.match(/ni-([a-z]+)/) || [])[1] || '', on: b.classList.contains('on'), rect: R(b) })),
@@ -245,7 +245,7 @@ function actionSheet(anchor, { message = '', buttons }, onPick) {
   if (nativeSheet()) {
     const r = anchor.getBoundingClientRect();
     sheetPick = onPick;
-    window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'actionSheet', message, buttons, rect: [r.left, r.top, r.width, r.height] });
+    window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'actionSheet', message, buttons, rect: [r.left, r.top, r.width, r.height], anchor: anchor.dataset.menuId || '' });
     return;
   }
   openPop(anchor, 'act-sheet', `${message ? `<p class="as-msg">${esc(message)}</p>` : ''}${buttons.map((b) => `<button class="as-btn${b.danger ? ' danger' : ''}" data-ab="${esc(b.id)}">${esc(b.title)}</button>`).join('')}`,
@@ -649,8 +649,8 @@ function NotesScreen() {
         <button class="tr-ib" data-act="tr-back" aria-label="노트 목록으로" data-glass="tr-back" data-glass-icon="cl" data-glass-text="" data-glass-iw="9" data-glass-ih="18">${SVG.back}</button>
         <h1 class="tr-title">${st.tsel ? `${n}개 선택됨` : '휴지통'}</h1>
         <div class="tr-right">${st.tsel
-          ? `<button class="tr-ib" data-act="tr-more" aria-label="더보기" ${n ? '' : 'disabled'}${n ? menuAttr('trmore', trItems, { icon: 'ellipsis', glass: true }) : ''}>${SVG.more}</button>
-             <button class="tr-ib" data-act="tr-cancel" aria-label="선택 끝내기" data-glass="tr-cancel" data-glass-icon="close" data-glass-text="">${SVG.close}</button>`
+          ? `<button class="tr-ib" data-act="tr-more" aria-label="더보기" data-glass-group="tr-right" ${n ? '' : 'disabled'}${menuAttr('trmore', trItems, { icon: 'ellipsis', glass: true })}>${SVG.more}</button>
+             <button class="tr-ib" data-act="tr-cancel" aria-label="선택 끝내기" data-glass="tr-cancel" data-glass-icon="close" data-glass-text="" data-glass-group="tr-right">${SVG.close}</button>`
           : `<button class="nl-btn outline" data-act="tr-select" ${list.length ? '' : 'disabled'}${list.length ? ' data-glass="tr-select"' : ''}>선택</button>`}</div>
       </header>
       <div class="nl-list tr-list">${list.length ? `<div class="nl-grid">${list.map(card).join('')}</div>` : `<p class="nl-empty">휴지통이 비어 있어요<br><small>지운 노트는 ${S.TRASH_DAYS}일 동안 여기에 있다가 완전히 삭제돼요</small></p>`}</div>
@@ -675,7 +675,7 @@ function NotesScreen() {
       }
     };
     menuPick.tr = (id) => pickTr(id); // iPad는 메뉴가 단추로 다 접힌 뒤에 알려 줘요 (앱이 기다려요)
-    more?.addEventListener('click', () => { if (!more.hasAttribute('data-native-menu')) openMenu(more, trItems, pickTr); });
+    more?.addEventListener('click', () => { if (!more.hasAttribute('data-native-menu') && st.tsel?.size) openMenu(more, trItems, pickTr); });
     app.querySelectorAll('.nl-card').forEach((c) => c.addEventListener('click', () => {
       const id = c.dataset.id;
       if (!st.tsel) st.tsel = new Set(); // 고르는 중이 아니어도 누르면 그 노트를 골라요

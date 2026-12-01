@@ -1028,6 +1028,11 @@ final class NativeTopBar: UIView {
     private let pill: UIView
     private var tabs: [(act: String, icon: String, btn: UIButton)] = []
     private var iconBtns: [String: UIButton] = [:] // 오른쪽 아이콘 버튼 (노트 쓰기 · 검색 · 설정)
+    // 붙은 유리 단추 묶음 (12/1 피그마 Top Bar: 휴지통 오른쪽 ⋯·× 한 알약). 단추는 유리 없이, 뒤에 알약 하나
+    private var groupPills: [String: UIView] = [:]
+    private var groupRects: [String: CGRect] = [:]
+    /// 액션시트를 띄울 기준 단추 (웹이 보낸 메뉴 이름)
+    func anchorView(_ act: String) -> UIView? { iconBtns["styled:" + act] ?? iconBtns[act] }
     private var active = ""
     private var primary = UIColor.label, secondary = UIColor.secondaryLabel, iconColor = UIColor.label
     private var lastKey = ""
@@ -1175,7 +1180,9 @@ final class NativeTopBar: UIView {
         if icons.isEmpty, let g = b["gear"] { icons = [["act": "settings", "icon": "settings", "rect": g, "label": "설정"]] } // 예전 웹
         var seen = Set<String>()
         var hasField = false
+        groupRects = [:]
         for it in icons {
+            if let g = it["group"] as? String, let r = Self.rect(it["rect"]) { groupRects[g] = groupRects[g].map { $0.union(r) } ?? r }
             guard let act = it["act"] as? String, let r = Self.rect(it["rect"]) else { continue }
             if (it["kind"] as? String) == "field" { hasField = true; showSearchField(it, r); continue }
             seen.insert(act)
@@ -1195,7 +1202,7 @@ final class NativeTopBar: UIView {
             let iw = CGFloat((it["iw"] as? NSNumber)?.doubleValue ?? 24), ih = CGFloat((it["ih"] as? NSNumber)?.doubleValue ?? iw)
             let img = iconName.isEmpty ? nil : Self.icon(iconName, CGSize(width: iw, height: ih))
             var cfg: UIButton.Configuration
-            if #available(iOS 26.0, *) { cfg = .glass(); cfg.cornerStyle = .capsule } else { cfg = .plain() }
+            if #available(iOS 26.0, *), it["group"] == nil { cfg = .glass(); cfg.cornerStyle = .capsule } else { cfg = .plain() }
             cfg.image = img
             cfg.baseForegroundColor = text.isEmpty ? iconColor : primary
             if !text.isEmpty { // 글자 유리 버튼 (완료 · 〈 홈)
@@ -1211,6 +1218,23 @@ final class NativeTopBar: UIView {
             btn.configuration = cfg
         }
         for (act, btn) in iconBtns where !seen.contains(act) { btn.isHidden = true }
+        for (g, v) in groupPills where groupRects[g] == nil { v.removeFromSuperview(); groupPills[g] = nil }
+        for (g, r) in groupRects {
+            let pill: UIView
+            if let v = groupPills[g] { pill = v } else {
+                if #available(iOS 26.0, *) {
+                    let ge = UIGlassEffect(style: .regular); ge.isInteractive = true
+                    let v = UIVisualEffectView(effect: ge); v.cornerConfiguration = .capsule(); pill = v
+                } else {
+                    let v = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial)); v.clipsToBounds = true; pill = v
+                }
+                pill.isUserInteractionEnabled = false
+                groupPills[g] = pill
+            }
+            if pill.superview !== self { insertSubview(pill, aboveSubview: tabsBox) }
+            pill.frame = r
+            if #unavailable(iOS 26.0) { pill.layer.cornerRadius = r.height / 2 }
+        }
         for (act, e) in ctls where !seen.contains(act) { e.box.removeFromSuperview(); ctls[act] = nil }
         if !hasField { searchField?.resignFirstResponder(); searchBox?.removeFromSuperview(); searchBox = nil; searchField = nil }
         let was = isHidden
@@ -1310,7 +1334,7 @@ final class NativeTopBar: UIView {
         btn.accessibilityLabel = it["label"] as? String
         let items = (it["items"] as? [[String: Any]]) ?? []
         btn.menu = lumenibMenu(items) { [weak self] id in
-            if id.hasPrefix("sort:") || id.hasPrefix("tr:") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self?.onMenu?(id) } } // 메뉴가 단추로 접히는 동안 글자가 바뀌지 않게 (54)
+            if id.hasPrefix("sort:") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self?.onMenu?(id) } } // 메뉴가 단추로 접히는 동안 글자가 바뀌지 않게 (54)
             else { self?.onMenu?(id) } // 사진 고르기 등은 바로 (53에선 메뉴가 완전히 끝날 때까지 기다려 느렸어요)
         }
     }
@@ -1329,20 +1353,23 @@ final class NativeTopBar: UIView {
         btn.isHidden = false
         btn.frame = r
         btn.accessibilityLabel = it["label"] as? String
+        let disabled = (it["disabled"] as? Bool) == true
+        btn.isEnabled = !disabled
+        btn.alpha = disabled ? 0.4 : 1
         let num = { (k: String, d: Double) -> CGFloat in CGFloat((st[k] as? NSNumber)?.doubleValue ?? d) }
         let fg = Self.cssColor(st["fg"] as? String) ?? primary
         let iconName = st["icon"] as? String // 아이콘 단추(⋯, 12/1~)
-        let glass = (st["glass"] as? Bool) == true
+        let glass = (st["glass"] as? Bool) == true && it["group"] == nil // 묶음이면 뒤 알약이 유리
         var cfg: UIButton.Configuration
         if glass, #available(iOS 26.0, *) { cfg = .glass(); cfg.cornerStyle = .capsule } else { cfg = .plain() }
         cfg.title = (st["text"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         cfg.baseForegroundColor = fg
         if let iconName {
-            cfg.image = UIImage(systemName: iconName, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))
+            cfg.image = UIImage(systemName: iconName, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .regular))
             cfg.baseForegroundColor = Self.cssColor(st["iconColor"] as? String) ?? fg
         }
         (btn as? StyledMenuButton)?.radius = min(num("radius", 0), r.height / 2)
-        if !glass {
+        if !glass && it["group"] == nil {
             let bg = Self.cssColor(st["bg"] as? String)
             var bgc = UIBackgroundConfiguration.clear()
             if let bg, bg.cgColor.alpha > 0.01 { bgc.backgroundColor = bg }
@@ -1366,7 +1393,7 @@ final class NativeTopBar: UIView {
         let items = (it["items"] as? [[String: Any]]) ?? []
         btn.menu = lumenibMenu(items) { [weak self, weak btn] id in
             // 사진 창·액션시트는 메뉴가 단추로 다 돌아온 뒤에 띄워요. 바로 띄우면 단추가 메뉴로 떠오른 상태(글자 숨김)로 멈춰 있었어요 (57)
-            if id.hasPrefix("photo-") || id.hasPrefix("tr:"), let sb = btn as? StyledMenuButton { sb.afterClose { self?.onMenu?(id) } }
+            if id.hasPrefix("photo-"), let sb = btn as? StyledMenuButton { sb.afterClose { self?.onMenu?(id) } }
             else { self?.onMenu?(id) }
         }
     }
@@ -1446,12 +1473,17 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         // iPad 창 바깥을 눌러 닫으면 '취소' (창에는 안 보여요)
         ac.addAction(UIAlertAction(title: "취소", style: .cancel) { [weak self] _ in self?.js("window.lumenibSheetPick && window.lumenibSheetPick('')") })
         if let pop = ac.popoverPresentationController {
-            pop.sourceView = web
-            if let a = b["rect"] as? [Any], a.count == 4 {
-                let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
-                pop.sourceRect = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+            // 사진 앱처럼: 누른 앱 단추에서 바로 펼쳐져요 (화살표 없이). 단추를 못 찾으면 웹 자리에서
+            if let id = b["anchor"] as? String, !id.isEmpty, let v = topBar.anchorView(id), !v.isHidden {
+                pop.sourceItem = v
+            } else {
+                pop.sourceView = web
+                if let a = b["rect"] as? [Any], a.count == 4 {
+                    let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
+                    pop.sourceRect = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+                }
             }
-            pop.permittedArrowDirections = [.up, .down]
+            pop.permittedArrowDirections = []
         }
         present(ac, animated: true)
     }
