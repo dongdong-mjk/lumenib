@@ -815,6 +815,10 @@ export async function run() {
     if ($('.tr-title')?.textContent !== '휴지통' || $$('.tr-list .nl-card').length !== tr0 + 2) return '휴지통 화면이 달라요';
     if (!/^\d+일 뒤 삭제$/.test($('.tr-list .nl-same')?.textContent || '')) return '휴지통 카드에 남은 날이 없어요';
     $('[data-act="tr-select"]').click(); await wait(120);
+    // 아무것도 안 골랐을 때 ⋯ = 사진 앱처럼 모두 복구 / 모두 삭제
+    $('[data-act="tr-more"]').click(); await wait(150);
+    if (!['모두 삭제', '모두 복구'].every((t) => $$('.pop .nl-mi').some((x) => x.textContent === t))) return '고른 게 없을 때 모두 복구/모두 삭제가 안 나와요';
+    $('[data-act="tr-more"]').click(); await wait(100);
     $$('.tr-list .nl-card')[0].click(); await wait(120);
     if ($('.tr-title').textContent !== '1개 선택됨') return '휴지통 선택 제목이 달라요';
     $('[data-act="tr-more"]').click(); await wait(150);
@@ -1072,7 +1076,7 @@ export async function run() {
     const pe = (type, yy) => sh.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: yy, pointerId: 77, pointerType: 'touch', bubbles: true, button: 0, buttons: type === 'pointerup' ? 0 : 1 }));
     pe('pointerdown', y);
     for (let i = 1; i <= 10; i++) { pe('pointermove', y + i * 20); await W(16); }
-    pe('pointerup', y + 200); await W(500);
+    pe('pointerup', y + 200); await W(800); // 내려가는 0.2초 + 흐려지며 닫히는 0.15초 (가끔 늦게 끝나요)
     const closed = !$('.bsheet');
     window.__lumenibGo?.('home'); await W(300);
     return closed || '아래로 밀어도 안 닫혀요';

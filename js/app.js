@@ -639,15 +639,18 @@ function NotesScreen() {
     if (st.tsel) for (const id of [...st.tsel]) if (!list.some((n) => n.id === id)) st.tsel.delete(id);
     const n = st.tsel?.size || 0;
     // 확인 창(액션시트) 내용: 앱(75~)은 메뉴와 함께 받아 두었다가 고르는 즉시 띄워요 (웹을 한 번 거치면 늦게 떴어요, 12/1)
+    // 아무것도 안 골랐으면 사진 앱처럼 '모두 복구 / 모두 삭제' (휴지통 전체)
+    const all = !n, k0 = n || list.length;
     const sheets = {
-      'tr:delete': (k) => ({ message: `선택한 노트 ${k}개가 완전히 삭제돼요. 삭제한 노트는 다시 복구할 수 없어요.`, buttons: [{ id: 'yes', title: `노트 ${k}개 삭제`, danger: true }] }),
+      'tr:delete': (k) => ({ message: `${all ? '휴지통의' : '선택한'} 노트 ${k}개가 완전히 삭제돼요. 삭제한 노트는 다시 복구할 수 없어요.`, buttons: [{ id: 'yes', title: `노트 ${k}개 삭제`, danger: true }] }),
       'tr:restore': (k) => ({ buttons: [{ id: 'yes', title: `노트 ${k}개 복구` }] }),
     };
-    const sheetOf = (id) => (n ? sheets[id](n) : undefined);
+    const sheetOf = (id) => (k0 ? sheets[id](k0) : undefined);
+    const delTitle = all ? '모두 삭제' : '삭제', resTitle = all ? '모두 복구' : '복구';
     const trItems = [
-      ...(nativeSheet() ? [] : [{ id: 'tr:delete', title: '삭제', icon: 'trash', danger: true, sf: 'trash' }]),
-      { id: 'tr:restore', title: '복구', icon: 'restore', sf: 'arrow.turn.down.left', sheet: sheetOf('tr:restore') },
-      ...(nativeSheet() ? [{ id: 'tr:delete', title: '삭제', danger: true, sf: 'trash', sheet: sheetOf('tr:delete') }] : []), // iPad는 위험 항목을 맨 아래에 (피그마 iPad 시안)
+      ...(nativeSheet() ? [] : [{ id: 'tr:delete', title: delTitle, icon: 'trash', danger: true, sf: 'trash' }]),
+      { id: 'tr:restore', title: resTitle, icon: 'restore', sf: 'arrow.up.trash', sheet: sheetOf('tr:restore') }, // iPad 기호 = 사진 앱 '복구'와 같은 것
+      ...(nativeSheet() ? [{ id: 'tr:delete', title: delTitle, danger: true, sf: 'trash', sheet: sheetOf('tr:delete') }] : []), // iPad는 위험 항목을 맨 아래에 (피그마 iPad 시안)
     ];
     curAll = list;
     app.innerHTML = `<div class="home notes trash"><div class="nl-wrap">
@@ -655,7 +658,7 @@ function NotesScreen() {
         <button class="tr-ib" data-act="tr-back" aria-label="뒤로" data-glass="tr-back" data-glass-icon="back" data-glass-text="">${icon.back}</button>
         <h1 class="tr-title">${st.tsel ? `${n}개 선택됨` : '휴지통'}</h1>
         <div class="tr-right">${st.tsel
-          ? `<button class="tr-ib" data-act="tr-more" aria-label="더보기" data-glass-group="tr-right" ${n ? '' : 'disabled'}${menuAttr('trmore', trItems, { icon: 'ellipsis', glass: true })}>${SVG.more}</button>
+          ? `<button class="tr-ib" data-act="tr-more" aria-label="더보기" data-glass-group="tr-right" ${list.length ? '' : 'disabled'}${menuAttr('trmore', trItems, { icon: 'ellipsis', glass: true })}>${SVG.more}</button>
              <button class="tr-ib" data-act="tr-cancel" aria-label="선택 끝내기" data-glass="tr-cancel" data-glass-icon="close" data-glass-text="" data-glass-group="tr-right">${SVG.close}</button>`
           : `<button class="nl-btn outline" data-act="tr-select" ${list.length ? '' : 'disabled'}${list.length ? ' data-glass="tr-select"' : ''}>선택</button>`}</div>
       </header>
@@ -667,8 +670,9 @@ function NotesScreen() {
     $('[data-act="tr-cancel"]')?.addEventListener('click', () => { st.tsel = null; render(); });
     const more = $('[data-act="tr-more"]');
     const pickTr = (id) => {
-      if (curScreen !== 'notes' || !st.trash || !st.tsel?.size) return;
-      const ids = [...st.tsel], k = ids.length, anchor = $('[data-act="tr-more"]');
+      if (curScreen !== 'notes' || !st.trash || !st.tsel) return;
+      const ids = st.tsel.size ? [...st.tsel] : S.trashedNotes().map((x) => x.id), k = ids.length, anchor = $('[data-act="tr-more"]');
+      if (!k) return;
       const confirmed = id.endsWith('!'); // 앱이 확인 창을 직접 띄우고 '삭제'를 누른 뒤 알려 준 것 (75~)
       id = id.replace(/!$/, '');
       const run = {
@@ -680,7 +684,7 @@ function NotesScreen() {
       if (anchor) actionSheet(anchor, sheets[id](k), run);
     };
     menuPick.tr = (id) => pickTr(id); // iPad는 메뉴가 단추로 다 접힌 뒤에 알려 줘요 (앱이 기다려요)
-    more?.addEventListener('click', () => { if (!more.hasAttribute('data-native-menu') && st.tsel?.size) openMenu(more, trItems, pickTr); });
+    more?.addEventListener('click', () => { if (!more.hasAttribute('data-native-menu') && list.length) openMenu(more, trItems, pickTr); });
     app.querySelectorAll('.nl-card').forEach((c) => c.addEventListener('click', () => {
       const id = c.dataset.id;
       if (!st.tsel) st.tsel = new Set(); // 고르는 중이 아니어도 누르면 그 노트를 골라요
