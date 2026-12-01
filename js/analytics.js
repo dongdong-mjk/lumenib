@@ -44,3 +44,5 @@ try { tag('webkit26', CSS.supports('anchor-name: --a') ? 'yes' : 'no'); } catch 
 // 웹 오류를 녹화에 남겨요: 필터 '사용자 지정 이벤트 → js_error', 태그 js_error에 내용
 window.addEventListener('error', (e) => { c('event', 'js_error'); tag('js_error', (e.message || '') + ' @' + (e.filename || '').split('/').pop() + ':' + (e.lineno || '')); });
 window.addEventListener('unhandledrejection', (e) => { c('event', 'js_error'); tag('js_error', 'promise: ' + (e.reason?.message || e.reason || '')); });
+// 아이패드 앱에서 쓴 건지, 웹(사파리 등)에서 쓴 건지 + 앱 빌드 (필터: 사용자 지정 태그 → app / build)
+try { tag('app', window.webkit?.messageHandlers?.lumenibNative ? 'ipad-app' : 'web'); if (window.__lumenibVersion) tag('build', window.__lumenibVersion); } catch {}
