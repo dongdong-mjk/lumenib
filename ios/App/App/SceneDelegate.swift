@@ -109,6 +109,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
                 let id = act.hasPrefix("ctl:") ? String(act.dropFirst(4)) : act
                 self?.js("window.lumenibCtl && window.lumenibCtl('\(id)', \(val))")
             }
+            topBar.onSheet = { [weak self] b in self?.presentActionSheet(b) }
             topBar.onDimTap = { [weak self] in self?.js("window.lumenibDimTap && window.lumenibDimTap()") }
             topBar.onTap = { [weak self] act in self?.js("window.lumenibTopBar && window.lumenibTopBar('\(act)')") }
             topBar.onMenu = { [weak self] id in self?.menuPicked(id) }
@@ -1063,7 +1064,13 @@ final class NativeTopBar: UIView {
                 let st = it["style"] as? [String: Any]
                 item.primaryAction = nil
                 item.image = UIImage(systemName: (st?["icon"] as? String) ?? "ellipsis")
-                item.menu = lumenibMenu((it["items"] as? [[String: Any]]) ?? []) { [weak self] id in self?.onMenu?(id) }
+                let list = (it["items"] as? [[String: Any]]) ?? []
+                item.menu = lumenibMenu(list) { [weak self] id in
+                    if var sheet = list.first(where: { ($0["id"] as? String) == id })?["sheet"] as? [String: Any] {
+                        sheet["anchor"] = act; sheet["confirm"] = id + "!" // '삭제'를 누르면 웹에 id! 로 알려요
+                        self?.onSheet?(sheet)
+                    } else { self?.onMenu?(id) }
+                }
             } else {
                 let icon = it["icon"] as? String ?? ""
                 let img = icon == "close" ? UIImage(systemName: "xmark") : Self.icon(icon, 24)
@@ -1082,6 +1089,7 @@ final class NativeTopBar: UIView {
     private var lastKey = ""
     var onDimTap: (() -> Void)?
     var onCtl: ((String, Int) -> Void)? // 토글·세그먼트를 바꿨을 때 (68~)
+    var onSheet: (([String: Any]) -> Void)? // 메뉴에서 고르면 바로 띄울 확인 창 (75~)
     // 설정 토글 · 노트/북마크 세그먼트: iPad 기본 컨트롤 (box = 스크롤 칸 크기로 자르는 틀, cap = 어두운 막이 뜰 때 컨트롤 위 같은 막)
     private var ctls: [String: (box: UIView, ctl: UIControl, cap: UIView)] = [:]
     private var dimColor: UIColor?
@@ -1502,7 +1510,11 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         for btn in (b["buttons"] as? [[String: Any]]) ?? [] {
             let id = btn["id"] as? String ?? ""
             let style: UIAlertAction.Style = (btn["danger"] as? Bool) == true ? .destructive : .default
-            ac.addAction(UIAlertAction(title: btn["title"] as? String ?? "", style: style) { [weak self] _ in self?.js("window.lumenibSheetPick && window.lumenibSheetPick('\(id)')") })
+            let confirm = b["confirm"] as? String
+            ac.addAction(UIAlertAction(title: btn["title"] as? String ?? "", style: style) { [weak self] _ in
+                if let confirm { self?.js("window.lumenibMenuPick && window.lumenibMenuPick('\(confirm)')") }
+                else { self?.js("window.lumenibSheetPick && window.lumenibSheetPick('\(id)')") }
+            })
         }
         // iPad 창 바깥을 눌러 닫으면 '취소' (창에는 안 보여요)
         ac.addAction(UIAlertAction(title: "취소", style: .cancel) { [weak self] _ in self?.js("window.lumenibSheetPick && window.lumenibSheetPick('')") })

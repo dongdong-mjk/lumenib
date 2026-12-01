@@ -208,7 +208,7 @@ const menuItemsHTML = (items) => items.map((m) => m.divider ? '<i class="nl-mdiv
 function menuAttr(menuId, items, opt = {}) {
   if (!nativeMenuOn()) return '';
   const full = nativeSheet();
-  const list = items.filter((m) => full || !m.divider).map((m) => m.divider ? { divider: true } : { id: m.id, title: m.title, on: !!m.on, ...(m.sf ? { sf: m.sf } : {}), ...(full && m.danger ? { danger: true } : {}) });
+  const list = items.filter((m) => full || !m.divider).map((m) => m.divider ? { divider: true } : { id: m.id, title: m.title, on: !!m.on, ...(m.sf ? { sf: m.sf } : {}), ...(full && m.danger ? { danger: true } : {}), ...(full && m.sheet ? { sheet: m.sheet } : {}) });
   return ` data-menu-id="${menuId}" data-native-menu="${esc(JSON.stringify(list))}"${opt.icon ? ` data-menu-icon="${opt.icon}"` : ''}${opt.glass ? ' data-menu-glass="1"' : ''}`;
 }
 // 웹 메뉴·액션시트: 누른 단추 바로 아래, 오른쪽 끝을 맞춰 떠요. 바깥을 누르면 닫혀요
@@ -638,10 +638,16 @@ function NotesScreen() {
     const list = S.trashedNotes();
     if (st.tsel) for (const id of [...st.tsel]) if (!list.some((n) => n.id === id)) st.tsel.delete(id);
     const n = st.tsel?.size || 0;
+    // 확인 창(액션시트) 내용: 앱(75~)은 메뉴와 함께 받아 두었다가 고르는 즉시 띄워요 (웹을 한 번 거치면 늦게 떴어요, 12/1)
+    const sheets = {
+      'tr:delete': (k) => ({ message: `선택한 노트 ${k}개가 완전히 삭제돼요. 삭제한 노트는 다시 복구할 수 없어요.`, buttons: [{ id: 'yes', title: `노트 ${k}개 삭제`, danger: true }] }),
+      'tr:restore': (k) => ({ buttons: [{ id: 'yes', title: `노트 ${k}개 복구` }] }),
+    };
+    const sheetOf = (id) => (n ? sheets[id](n) : undefined);
     const trItems = [
       ...(nativeSheet() ? [] : [{ id: 'tr:delete', title: '삭제', icon: 'trash', danger: true, sf: 'trash' }]),
-      { id: 'tr:restore', title: '복구', icon: 'restore', sf: 'arrow.turn.down.left' },
-      ...(nativeSheet() ? [{ id: 'tr:delete', title: '삭제', danger: true, sf: 'trash' }] : []), // iPad는 위험 항목을 맨 아래에 (피그마 iPad 시안)
+      { id: 'tr:restore', title: '복구', icon: 'restore', sf: 'arrow.turn.down.left', sheet: sheetOf('tr:restore') },
+      ...(nativeSheet() ? [{ id: 'tr:delete', title: '삭제', danger: true, sf: 'trash', sheet: sheetOf('tr:delete') }] : []), // iPad는 위험 항목을 맨 아래에 (피그마 iPad 시안)
     ];
     curAll = list;
     app.innerHTML = `<div class="home notes trash"><div class="nl-wrap">
@@ -663,16 +669,15 @@ function NotesScreen() {
     const pickTr = (id) => {
       if (curScreen !== 'notes' || !st.trash || !st.tsel?.size) return;
       const ids = [...st.tsel], k = ids.length, anchor = $('[data-act="tr-more"]');
-      if (!anchor) return;
-      if (id === 'tr:delete') {
-        actionSheet(anchor, { message: `선택한 노트 ${k}개가 완전히 삭제돼요. 삭제한 노트는 다시 복구할 수 없어요.`, buttons: [{ id: 'yes', title: `노트 ${k}개 삭제`, danger: true }] }, () => {
-          S.eraseNotes(ids); track('notes_trash_erase'); st.tsel = null; render(); toast(`노트 ${k}개를 완전히 삭제했어요`);
-        });
-      } else if (id === 'tr:restore') {
-        actionSheet(anchor, { buttons: [{ id: 'yes', title: `노트 ${k}개 복구` }] }, () => {
-          S.untrashNotes(ids); track('notes_trash_restore'); st.tsel = null; render(); toast(`노트 ${k}개를 복구했어요`);
-        });
-      }
+      const confirmed = id.endsWith('!'); // 앱이 확인 창을 직접 띄우고 '삭제'를 누른 뒤 알려 준 것 (75~)
+      id = id.replace(/!$/, '');
+      const run = {
+        'tr:delete': () => { S.eraseNotes(ids); track('notes_trash_erase'); st.tsel = null; render(); toast(`노트 ${k}개를 완전히 삭제했어요`); },
+        'tr:restore': () => { S.untrashNotes(ids); track('notes_trash_restore'); st.tsel = null; render(); toast(`노트 ${k}개를 복구했어요`); },
+      }[id];
+      if (!run) return;
+      if (confirmed) { run(); return; }
+      if (anchor) actionSheet(anchor, sheets[id](k), run);
     };
     menuPick.tr = (id) => pickTr(id); // iPad는 메뉴가 단추로 다 접힌 뒤에 알려 줘요 (앱이 기다려요)
     more?.addEventListener('click', () => { if (!more.hasAttribute('data-native-menu') && st.tsel?.size) openMenu(more, trItems, pickTr); });
