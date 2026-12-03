@@ -2732,7 +2732,10 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       onRemove: (i) => {
         if (i < pe.list.length) { pe.list.splice(i, 1); drawPE(); bp.render({ keepScroll: true }); } else bp.clearSel();
       },
-      onAdd: () => { if (!pend) return; pe.list.push(pend); bp.clearSel(); toast('왼쪽에서 다음 본문을 골라주세요'); },
+      onAdd: () => {
+        if (!pend) { toast('왼쪽에서 넣을 구절을 골라주세요'); return; } // 처음 편집에 들어왔을 때도 단추는 보여요 (12/3 민정님)
+        pe.list.push(pend); bp.clearSel(); toast('왼쪽에서 다음 본문을 골라주세요');
+      },
       onDone: () => endPassageEdit(true),
     });
   }
