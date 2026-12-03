@@ -69,6 +69,8 @@ export class Paper {
     // 두 손가락 확대 동안 종이(웹 화면)까지 앱이 직접 키우는 새 앱(11/25~). 웹이 키우면 한두 화면 늦게 따라왔어요
     this.nativeZoom = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibPinch;
     this.onChange = opts.onChange || (() => {});
+    this.onPassageEdit = opts.onPassageEdit; // 본문 편집 단추 (12/3 피그마 T4.노트 쓰기-본문 바꾸기)
+    this.onCiteOpen = opts.onCiteOpen; // 인용 제목을 누르면 왼쪽 성경을 그 구절로 (12/3 피그마 T5.인용구 누르면 이동)
     this.onHistory = opts.onHistory || (() => {});
     this.onLayout = opts.onLayout;
     this.fingerDraw = !!opts.fingerDraw;
@@ -293,6 +295,52 @@ export class Paper {
     page.inner.appendChild(box);
     const h = box.offsetHeight || 120;
     page.linesTop = Math.max(140.3, 11.2 + h + 9);
+    // 본문 편집 단추: 본문 제목 줄 오른쪽 (종이 위 단추라 글씨 판 위 층에 둬요)
+    page.ui.querySelector('.pb-edit')?.remove();
+    if (!this.readonly && n.passages.length && this.onPassageEdit) {
+      const b = document.createElement('button');
+      b.className = 'pb-edit';
+      b.textContent = '본문 편집';
+      b.addEventListener('pointerdown', (e) => e.stopPropagation());
+      b.addEventListener('click', () => this.onPassageEdit());
+      if (this.passageEditing) b.hidden = true;
+      page.ui.appendChild(b);
+    }
+  }
+
+  // 본문 바꾸기 (12/3 피그마): 종이 위 본문 칸이 고르기 전 모양(본문마다 ×, + 본문 추가, 완료)으로 바뀌어요. null이면 끝
+  // st = { list: [{book,ch,from,to,text}], onRemove(i), onAdd(), onDone() }
+  passageEditor(st) {
+    const page = this.pages[0];
+    if (!page) return;
+    page.ui.querySelector('.pb-editor')?.remove();
+    const box = page.inner.querySelector('.passage-block');
+    this.passageEditing = !!st;
+    this.scrollEl.classList.toggle('pe-editing', !!st);
+    const eb = page.ui.querySelector('.pb-edit'); if (eb) eb.hidden = !!st;
+    if (box) box.style.visibility = st ? 'hidden' : '';
+    if (!st) return;
+    const ed = document.createElement('div');
+    ed.className = 'pb-editor';
+    ed.innerHTML = (st.list.length ? st.list.map((p, i) => `<div class="pbe-item">
+        <div class="pbe-row"><h4>${esc(refText(p))}</h4><button class="pbe-x" data-i="${i}" aria-label="${esc(refText(p))} 빼기"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>${i === 0 ? '<button class="pbe-done">완료</button>' : ''}</div>
+        <div class="pbe-verses">${(p.text || []).map((v) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}</div></div>`).join('')
+      : '<div class="pbe-row pbe-empty"><span>본문이 없어요. 왼쪽에서 구절을 고르고 본문 추가를 눌러주세요</span><button class="pbe-done">완료</button></div>')
+      + '<button class="pbe-add"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>본문 추가</button>';
+    ed.addEventListener('pointerdown', (e) => e.stopPropagation());
+    ed.querySelectorAll('.pbe-x').forEach((b) => b.addEventListener('click', () => st.onRemove(+b.dataset.i)));
+    ed.querySelector('.pbe-add').addEventListener('click', () => st.onAdd());
+    ed.querySelector('.pbe-done').addEventListener('click', () => st.onDone());
+    page.ui.appendChild(ed);
+  }
+
+  // 본문 바꾸기 끝: 여러 본문을 한 번에 바꿔요 (되돌리기 가능, 아래 글씨는 높이가 바뀐 만큼 같이 움직여요)
+  setPassages(list) {
+    this.pushHistory();
+    this.note.passages = list;
+    this.renderPassageAndShift();
+    this.onChange({ structure: true });
+    this.onHistory();
   }
 
   renderCitations(page) {
@@ -378,8 +426,14 @@ export class Paper {
     citeUis.set(c, u);
     u.style.top = c.y + 'px';
     u.style.right = (PAGE_W - citeX(c) - citeW(c) + 5) + 'px';
-    u.innerHTML = `<button class="cite-grip" aria-label="옮기기"><svg width="18" height="18" viewBox="0 0 24 24" fill="#555"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button><button class="cite-x" aria-label="빼기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
+    u.innerHTML = `<button class="cite-ref" aria-label="${esc(refText(c))} 성경에서 보기"><span>${esc(refText(c))}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button><button class="cite-grip" aria-label="옮기기"><svg width="18" height="18" viewBox="0 0 24 24" fill="#555"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button><button class="cite-x" aria-label="빼기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
     page.ui.appendChild(u);
+    // 제목 단추는 상자 왼쪽 위(제목 글자 자리)에: 손잡이 묶음 기준으로 왼쪽으로 (12/3)
+    const refBtn = u.querySelector('.cite-ref');
+    const placeRef = () => { refBtn.style.left = (74 - citeW(c)) + 'px'; }; // 인용 상자 왼쪽 + 5 (글자는 상자 안 14에서 시작)
+    placeRef();
+    refBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+    refBtn.addEventListener('click', () => this.onCiteOpen?.(c));
     // 오른쪽 아래 손잡이로 인용 상자 너비 조절 (높이는 내용만큼 따라와요)
     const rs = document.createElement('div');
     rs.className = 'cite-rs';
@@ -402,6 +456,7 @@ export class Paper {
       c.w = w >= PAGE_W - 41 && citeX(c) <= 20 ? undefined : w; // 끝까지 늘리면 원래대로(가로 전체)
       el.style.right = c.w ? 'auto' : ''; el.style.width = c.w ? c.w + 'px' : '';
       u.style.right = (PAGE_W - citeX(c) - citeW(c) + 5) + 'px';
+      placeRef();
       placeRs();
       if (this.selection?.cites?.has(c)) this.refreshSelBox(); // 올가미로 고른 인용이면 선택 테두리도 같이 (11/23)
       this.updateCiteCover(page);
@@ -863,6 +918,7 @@ export class Paper {
     const c = page.base;
     let cur = null; // 진행 중인 동작
     const accept = (e) => {
+      if (this.passageEditing) return false; // 본문 바꾸는 중엔 종이에 쓰지 않아요
       // iPad 앱에서 네이티브 필기를 켜 두면 애플펜슬 펜·형광펜은 네이티브가 그려서 넘겨줘요 (addExternalStroke)
       if (window.__nativeInk && e.pointerType === 'pen' && e.pointerId !== 77) return false; // 진짜 펜슬은 네이티브가 받아서 그리거나 중계(77)해요
       return e.pointerType !== 'touch' || (this.fingerDraw && !this._pan);

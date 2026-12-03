@@ -37,6 +37,15 @@ export class BiblePanel {
   get selection() {
     return this.sel ? { book: this.book, ch: this.ch, from: this.sel.from, to: this.sel.to } : null;
   }
+  // 잠깐 회색으로 강조 (인용 제목을 눌러 그 구절로 왔을 때, 12/3)
+  flash(from, to) {
+    const body = this.el.querySelector('.bp-body');
+    if (!body) return;
+    body.querySelectorAll('.verse').forEach((v) => {
+      const n = +v.dataset.n;
+      if (n >= from && n <= to) { v.classList.remove('flash'); void v.offsetWidth; v.classList.add('flash'); }
+    });
+  }
   clearSel() { this.sel = null; if (!this.paintSel()) this.render({ keepScroll: true }); this.o.onChange?.(); }
   // 고른 구절만 바꿀 땐 목록을 다시 만들지 않고 표시만 바꿔요 (다시 만들면 스크롤이 끊기고 무거웠어요)
   paintSel() {

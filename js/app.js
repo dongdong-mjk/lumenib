@@ -1966,6 +1966,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     tabs: [main.id], active: main.id, leftOpen: true, infoOpen: false,
     paper: null, viewLog: {}, lastSel: {}, undo: {},
   };
+  let pe = null; // 본문 바꾸는 중 (12/3)
   await fillTexts(main);
   const startLoc = start || (main.passages[0] ? { book: main.passages[0].book, ch: main.passages[0].ch, verse: main.passages[0].from } : lastLocation || { book: 1, ch: 1 });
 
@@ -1974,11 +1975,14 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       <div class="left"><button class="icon-btn" data-act="back" data-glass="back" data-glass-icon="back" aria-label="뒤로">${icon.back}</button><button class="icon-btn" data-act="side" data-glass="side" data-glass-icon="sidebar" aria-label="성경 패널 접기">${icon.sidebar}</button></div>
       <div class="mid"><div class="tb-slot"></div><div class="title">${mainReadonly ? esc(main.title) : from === 'home' || from === 'notes' || from === 'bible' ? '노트' : '오늘 설교 기록하기'}</div></div>
       <div class="right">${mainReadonly ? '' : '<span class="saved-label">자동 저장됨</span>'}<button class="btn btn-primary" data-act="done" data-glass="done" data-glass-text="${mainReadonly ? '닫기' : '완료'}">${mainReadonly ? '닫기' : '완료'}</button></div>
+      <div class="pe-bar"><button class="btn btn-outline pe-cancel" data-act="pe-cancel" data-glass="pe-cancel" data-glass-text="취소">취소</button><div class="pe-title">본문 바꾸기</div><button class="btn btn-outline pe-done" data-act="pe-done" data-glass="pe-done" data-glass-text="완료">완료</button></div>
     </header>
     <div class="workspace">
       <section class="panel bible-panel"></section>
       <section class="panel right-panel note"><div class="tabs-slot"></div><div class="info-slot"></div><div class="paper-scroll"></div></section>
     </div></div>`;
+  app.querySelector('[data-act="pe-cancel"]').addEventListener('click', () => endPassageEdit(false));
+  app.querySelector('[data-act="pe-done"]').addEventListener('click', () => endPassageEdit(true));
   const right = app.querySelector('.right-panel');
   const scrollEl = right.querySelector('.paper-scroll');
   const leftEl = app.querySelector('.bible-panel');
@@ -2004,7 +2008,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     onChange: () => { lastLocation = { book: bp.book, ch: bp.ch }; if (bp.sel) ns.lastSel[`${bp.book}:${bp.ch}`] = { ...bp.sel }; },
     onOpenNote: (id) => openTab(id),
     actions: (sel) => {
-      if (mainReadonly) return [];
+      if (mainReadonly || pe) return []; // 본문 바꾸는 중엔 고른 뒤 '본문 추가'를 눌러요
       const ref = B.refText(sel, true);
       if (!main.passages.length) return [
         { label: '인용으로 넣기', kind: 'outline', onClick: (s) => insertCite(s) },
@@ -2387,10 +2391,10 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     const p = ns.paper;
     const rect = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
     const blocked = !!document.querySelector('#overlay-root .dim'); // 툴바 창이 열려 있어도 종이에 바로 쓸 수 있어요 (창 영역만 빼고, 쓰기 시작하면 창은 닫혀요)
-    const on = !!p && !p.readonly && p.scrollEl?.isConnected && !blocked;
+    const on = !!p && !p.readonly && p.scrollEl?.isConnected && !blocked && !p.passageEditing; // 본문 바꾸는 중엔 쓰지 않아요
     const pen = tool.type === 'pen';
     // 펜·형광펜은 네이티브가 그리고, 지우개·올가미는 네이티브가 펜슬을 받아 웹에 그대로 넘겨요(lumenibPointer)
-    const btns = [...(p?.scrollEl?.querySelectorAll('.cite-ui button, .cite-rs, .lasso-menu, .passage-block button') || [])].map(rect);
+    const btns = [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || [])].map(rect);
     nativeInk.postMessage({
       action: 'inkConfig', enabled: on,
       tool: tool.type,
@@ -2401,7 +2405,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       eraserR: ERASER_SIZES[tool.eraserSize], eraserMode: tool.eraserMode,
       // 종이 위 버튼·메뉴 자리: 앱이 그리는 글씨가 그 위를 덮지 않게 비워요 (보이는 것만, 둥근 정도 포함)
       // 인용 아이콘(옮기기 · 빼기 · 너비 손잡이)은 버튼 전체가 아니라 아이콘 모양 자리만 비워요: 버튼 바탕이 없어서 그 둘레 글씨는 보여요 (11/26)
-      ui: p?.citeDragging ? [] : [...(p?.scrollEl?.querySelectorAll('.cite-ui button, .cite-rs, .lasso-menu, .passage-block button') || [])]
+      ui: p?.citeDragging ? [] : [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || [])]
         .filter((el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : true))
         .map((el) => {
           if (el.matches('.cite-ui button')) { const g = el.querySelector('svg')?.getBoundingClientRect(); return g && g.width ? [g.left, g.top, g.width, g.height, 3] : null; }
@@ -2618,6 +2622,8 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       onChange: (info) => { S.touch(n); flashSaved(); if (n === main && info?.structure) bp.render({ keepScroll: true }); },
       onHistory: () => renderToolbar(),
       onLayout: () => sendInkConfig(),
+      onPassageEdit: () => startPassageEdit(),
+      onCiteOpen: (c) => openCiteInBible(c),
     });
     if (ns.undo[n.id]) [p.undoStack, p.redoStack] = ns.undo[n.id];
     ns.paper = p;
@@ -2677,6 +2683,54 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     ns.infoOpen = false;
     renderTabs(); renderInfo();
     await mountPaper();
+  }
+
+  // ----- 인용 제목 누르면 왼쪽 성경이 그 구절로 (12/3 피그마 T5.인용구 누르면 이동) -----
+  function openCiteInBible(c) {
+    track('cite_open_in_bible');
+    if (!ns.leftOpen) app.querySelector('[data-act="side"]')?.click(); // 성경 패널이 접혀 있으면 펼쳐요
+    bp.setLocation(c.book, c.ch, null, c.from);
+    requestAnimationFrame(() => bp.flash(c.from, c.to));
+  }
+
+  // ----- 본문 바꾸기 (12/3 피그마 T4.노트 쓰기-본문 바꾸기 1~3) -----
+  // 본문 편집 → 위 줄이 [취소 · 본문 바꾸기 · 완료], 종이 위 본문 칸이 고르기 전 모양(본문마다 ×, + 본문 추가)
+  function startPassageEdit() {
+    if (pe || ns.active !== main.id) return;
+    track('passage_edit_open');
+    pe = { list: main.passages.map((p) => ({ ...p })) };
+    app.querySelector('.screen')?.classList.add('pe-mode');
+    bp.clearSel();
+    drawPE();
+    syncTopBar(); sendInkConfig();
+  }
+  function drawPE() {
+    ns.paper?.passageEditor(pe && {
+      list: pe.list,
+      onRemove: (i) => { pe.list.splice(i, 1); drawPE(); },
+      onAdd: async () => {
+        const s = bp.selection;
+        if (!s) { toast('왼쪽에서 구절을 고른 뒤 본문 추가를 눌러주세요'); return; }
+        pe.list.push(await withText(s));
+        bp.clearSel(); drawPE();
+      },
+      onDone: () => endPassageEdit(true),
+    });
+  }
+  function endPassageEdit(apply) {
+    if (!pe) return;
+    const list = pe.list;
+    pe = null;
+    ns.paper?.passageEditor(null);
+    app.querySelector('.screen')?.classList.remove('pe-mode');
+    const same = JSON.stringify(list.map((p) => [p.book, p.ch, p.from, p.to])) === JSON.stringify(main.passages.map((p) => [p.book, p.ch, p.from, p.to]));
+    if (apply && !same) {
+      ns.paper.setPassages(list);
+      track('passage_edit_done');
+      toast(list.length ? `본문을 ${list.map((p) => B.refText(p, true)).join(', ')}로 바꿨어요` : '본문을 뺐어요');
+    }
+    bp.render({ keepScroll: true });
+    syncTopBar(); sendInkConfig();
   }
 
   // ----- 본문 · 인용 넣기 -----

@@ -1245,3 +1245,31 @@ button.st-row:active { background: var(--bg-hover); }
 .native-top .tr-head .tr-ib { width: 44px; height: 44px; }
 .native-top .tr-head .nl-btn { height: 44px; }
 .native-top .tr-head .tr-right { gap: 0; }
+
+/* ---------- 본문 바꾸기 (12/3 피그마 T4.노트 쓰기-본문 바꾸기) ---------- */
+.pb-edit { position: absolute; top: 7px; right: 18.7px; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid #d4d4d4; background: #fff; font-size: 13px; font-weight: 600; color: #111; pointer-events: auto; }
+.pb-edit[hidden] { display: none; }
+.pb-editor { position: absolute; left: 18.7px; right: 18.7px; top: 11.2px; background: #fff; pointer-events: auto; display: flex; flex-direction: column; gap: 14px; }
+.pbe-row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.pbe-row h4 { margin: 0; font-size: 17px; line-height: 26px; font-weight: 600; color: #111; }
+.pbe-x { width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; background: #eee; color: #555; }
+.pbe-done { margin-left: auto; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid #d4d4d4; background: #fff; font-size: 13px; font-weight: 600; color: #111; }
+.pbe-empty span { font-size: 14px; color: #777; }
+.pbe-verses { margin-top: 6px; border-left: 2px solid #111; padding-left: 14px; font-size: 12.5px; line-height: 22px; color: #333; }
+.pbe-verses .row { display: flex; gap: 10px; }
+.pbe-verses .vn { color: #888; flex: none; min-width: 16px; }
+.pbe-add { align-self: flex-start; height: 34px; padding: 0 16px; border-radius: 999px; border: 1px solid #d4d4d4; background: #fff; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #111; }
+.pb-edit:active, .pbe-done:active, .pbe-add:active, .pbe-x:active { background: #e8e8e8; }
+/* 위 줄: 취소 · 본문 바꾸기 · 완료 (툴바·뒤로 단추는 숨겨요) */
+.pe-bar { display: none; }
+.screen.pe-mode .topbar > .left, .screen.pe-mode .topbar > .mid, .screen.pe-mode .topbar > .right { display: none; }
+.screen.pe-mode .pe-bar { display: flex; align-items: center; justify-content: space-between; width: 100%; position: relative; }
+.pe-title { position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; font-weight: 600; color: var(--text-primary); pointer-events: none; }
+.native-glass .pe-bar [data-glass] { visibility: hidden; }
+
+/* ---------- 인용 제목 누르면 성경으로 (12/3 피그마 T5.인용구 누르면 이동) ---------- */
+.cite-ui .cite-ref { position: absolute; top: 6px; width: auto; height: 28px; padding: 0 6px 0 9px; gap: 4px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 12.5px; font-weight: 600; color: #111; white-space: nowrap; }
+.cite-ui .cite-ref span { color: transparent; } /* 글자는 아래 인용 제목이 그대로 보이고, 단추는 그 위에 겹쳐 화살표만 더해요 */
+.verse.flash { animation: bp-flash 1.8s ease-out forwards; }
+@keyframes bp-flash { 0%, 45% { background: var(--bg-panel-inset); } 100% { background: transparent; } }
+.screen.pe-mode .topbar > .pe-bar { grid-column: 1 / -1; } /* 위 줄 전체 폭 (취소는 왼쪽 끝, 완료는 오른쪽 끝) */
