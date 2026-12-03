@@ -2019,7 +2019,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
         chapterHasNotes: (b, c) => S.allNotes().some((n) => n.passages.some((p) => p.book === b && p.ch === c)),
       };
     },
-    onChange: () => { lastLocation = { book: bp.book, ch: bp.ch }; if (bp.sel) ns.lastSel[`${bp.book}:${bp.ch}`] = { ...bp.sel }; },
+    onChange: () => { lastLocation = { book: bp.book, ch: bp.ch }; if (bp.sel) ns.lastSel[`${bp.book}:${bp.ch}`] = { ...bp.sel }; if (pe) drawPE(); },
     onOpenNote: (id) => openTab(id),
     actions: (sel) => {
       if (mainReadonly || pe) return []; // 본문 바꾸는 중엔 고른 뒤 '본문 추가'를 눌러요
@@ -2718,22 +2718,29 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     drawPE();
     syncTopBar(); sendInkConfig();
   }
-  function drawPE() {
-    ns.paper?.passageEditor(pe && {
-      list: pe.list,
-      onRemove: (i) => { pe.list.splice(i, 1); drawPE(); },
-      onAdd: async () => {
-        const s = bp.selection;
-        if (!s) { toast('왼쪽에서 구절을 고른 뒤 본문 추가를 눌러주세요'); return; }
-        pe.list.push(await withText(s));
-        bp.clearSel(); drawPE();
+  // 노트 만들기 전 본문 고르기와 같은 방식 (12/3 피그마 · 민정님): 왼쪽에서 고르는 구절이 바로 목록 맨 끝에 보이고,
+  // '+ 본문 추가'는 고른 게 있을 때만 → 누르면 그 본문을 확정하고 다음 본문을 고르게 해요. 고르는 중인 본문의 ×는 선택 취소
+  let peSeq = 0;
+  async function drawPE() {
+    if (!pe) return;
+    const seq = ++peSeq, sel = bp.selection;
+    const pend = sel ? await withText(sel) : null;
+    if (!pe || seq !== peSeq) return; // 그 사이 또 바뀌었으면 마지막 것만
+    ns.paper?.passageEditor({
+      list: pend ? [...pe.list, pend] : pe.list,
+      canAdd: !!pend,
+      onRemove: (i) => {
+        if (i < pe.list.length) { pe.list.splice(i, 1); drawPE(); bp.render({ keepScroll: true }); } else bp.clearSel();
       },
+      onAdd: () => { if (!pend) return; pe.list.push(pend); bp.clearSel(); toast('왼쪽에서 다음 본문을 골라주세요'); },
       onDone: () => endPassageEdit(true),
     });
   }
-  function endPassageEdit(apply) {
+  async function endPassageEdit(apply) {
     if (!pe) return;
-    const list = pe.list;
+    const sel = apply ? bp.selection : null;
+    const list = sel ? [...pe.list, await withText(sel)] : pe.list; // 고르고 있던 본문도 같이 (본문 고르기의 '이 본문으로 노트 쓰기'처럼)
+    if (!pe) return;
     pe = null;
     ns.paper?.passageEditor(null);
     app.querySelector('.screen')?.classList.remove('pe-mode');
