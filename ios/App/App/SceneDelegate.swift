@@ -1035,6 +1035,7 @@ final class NativeTopBar: UIView {
     /// 액션시트를 띄울 기준 단추 (웹이 보낸 메뉴 이름)
     func anchorView(_ act: String) -> UIView? { iconBtns["styled:" + act] ?? iconBtns[act] }
     func anchorItem(_ act: String) -> UIBarButtonItem? { for d in groupBarItems.values { if let i = d[act] { return i } }; return nil }
+    private(set) var itemRects: [String: CGRect] = [:] // 묶음 단추들의 웹 자리 (시험: 일반 창으로 띄울 때 기준)
 
     private func showGroupBar(_ g: String, _ list: [[String: Any]], _ r: CGRect) {
         let bar: UINavigationBar
@@ -1056,6 +1057,7 @@ final class NativeTopBar: UIView {
         var ordered: [UIBarButtonItem] = []
         for it in list.reversed() { // 오른쪽 끝부터
             let act = it["act"] as? String ?? ""
+            if let rr = Self.rect(it["rect"]) { itemRects[act] = rr }
             let item = items[act] ?? UIBarButtonItem()
             items[act] = item
             if (it["kind"] as? String) == "menu" {
@@ -1516,12 +1518,19 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         }
         // iPad 창 바깥을 눌러 닫으면 '취소' (창에는 안 보여요)
         ac.addAction(UIAlertAction(title: "취소", style: .cancel) { [weak self] _ in self?.js("window.lumenibSheetPick && window.lumenibSheetPick('')") })
+        // 시험용 표시를 켠 기기: 띄우는 방식 세 가지를 번갈아 써 보며 바깥 터치가 언제부터 되는지 비교해요 (12/3, 79)
+        //  morph = 단추에서 펼쳐짐(사진 앱) · rect = 단추 자리에서 일반 창 · instant = 움직임 없이 바로
+        let variants = ["morph", "rect", "instant"]
+        let variant = (b["debug"] as? Bool) == true ? variants[Self.sheetTry % 3] : "morph"
+        if (b["debug"] as? Bool) == true { Self.sheetTry += 1 }
         if let pop = ac.popoverPresentationController {
             // 사진 앱처럼: 누른 앱 단추에서 바로 펼쳐져요 (화살표 없이). 단추를 못 찾으면 웹 자리에서
-            if let id = b["anchor"] as? String, !id.isEmpty, let item = topBar.anchorItem(id) {
+            if variant != "rect", let id = b["anchor"] as? String, !id.isEmpty, let item = topBar.anchorItem(id) {
                 pop.sourceItem = item // 사진 앱처럼 시스템 바 단추에서 펼쳐져요
             } else if let id = b["anchor"] as? String, !id.isEmpty, let v = topBar.anchorView(id), !v.isHidden {
                 pop.sourceItem = v
+            } else if variant == "rect", let id = b["anchor"] as? String, let rr = topBar.itemRects[id] {
+                pop.sourceView = topBar; pop.sourceRect = rr
             } else {
                 pop.sourceView = web
                 if let a = b["rect"] as? [Any], a.count == 4 {
@@ -1532,11 +1541,12 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
             pop.permittedArrowDirections = []
         }
         let t0 = CACurrentMediaTime()
-        present(ac, animated: true) { [weak self] in
-            // 창이 다 떠서 손을 받기 시작한 때까지 걸린 시간 (Clarity 태그 perf_sheet, 12/1)
-            self?.js("window.lumenibPerf && window.lumenibPerf('sheet', \(Int((CACurrentMediaTime() - t0) * 1000)))")
+        present(ac, animated: variant != "instant") { [weak self] in
+            // 창이 다 떠서 손을 받기 시작한 때까지 걸린 시간 (Clarity 태그 perf_sheet, 12/1). 이 시간 동안은 바깥을 눌러도 안 닫혀요
+            self?.js("window.lumenibPerf && window.lumenibPerf('sheet', \(Int((CACurrentMediaTime() - t0) * 1000)), '\(variant)')")
         }
     }
+    private static var sheetTry = 0
 
     func menuPicked(_ id: String) {
         switch id {

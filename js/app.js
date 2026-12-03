@@ -242,7 +242,8 @@ function openMenu(anchor, items, onPick) {
 let sheetPick = null;
 // 앱이 잰 시간 (예: 확인 창이 뜨는 데 걸린 ms): Clarity 태그 + 시험용 표시를 켠 기기에서는 화면 아래에 바로 보여요
 const debugOn = () => { try { return localStorage.getItem('lumenib.debug') === '1'; } catch { return false; } };
-window.lumenibPerf = (k, ms) => { tag('perf_' + k, Math.round(ms)); track('perf_' + k); if (debugOn()) toast(`[시험] ${k === 'sheet' ? '확인 창이 뜨는 데' : k} ${Math.round(ms)}ms`); };
+const VARIANT_NAME = { morph: '단추에서 펼쳐짐', rect: '일반 창', instant: '움직임 없이' };
+window.lumenibPerf = (k, ms, v) => { tag('perf_' + k, Math.round(ms)); track('perf_' + k); if (debugOn()) toast(`[시험${v ? ' · ' + (VARIANT_NAME[v] || v) : ''}] ${k === 'sheet' ? '바깥 터치가 되기까지' : k} ${Math.round(ms)}ms`); };
 // 시험용 표시 켜고 끄기: 설정 맨 아래 버전 글자를 다섯 번 연달아 누르기 (12/3)
 { let n = 0, t = 0;
   document.addEventListener('click', (e) => {
@@ -660,7 +661,7 @@ function NotesScreen() {
       'tr:delete': (k) => ({ message: `${all ? '휴지통의' : '선택한'} 노트 ${k}개가 완전히 삭제돼요. 삭제한 노트는 다시 복구할 수 없어요.`, buttons: [{ id: 'yes', title: `노트 ${k}개 삭제`, danger: true }] }),
       'tr:restore': (k) => ({ buttons: [{ id: 'yes', title: `노트 ${k}개 복구` }] }),
     };
-    const sheetOf = (id) => (k0 ? sheets[id](k0) : undefined);
+    const sheetOf = (id) => (k0 ? { ...sheets[id](k0), ...(debugOn() ? { debug: true } : {}) } : undefined); // 시험용 표시를 켜면 앱이 띄우는 방식을 번갈아 써요 (79~)
     const delTitle = all ? '모두 삭제' : '삭제', resTitle = all ? '모두 복구' : '복구';
     const trItems = [
       ...(nativeSheet() ? [] : [{ id: 'tr:delete', title: delTitle, icon: 'trash', danger: true, sf: 'trash' }]),
