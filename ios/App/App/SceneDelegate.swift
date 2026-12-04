@@ -1057,27 +1057,22 @@ final class NativeTopBar: UIView {
     }
 
     private func showGroupBar(_ g: String, _ list: [[String: Any]], _ r: CGRect) {
-        // 사진 앱처럼 진짜 내비게이션 화면(UINavigationController) 안의 바에 단추를 둬요.
-        // 바만 따로 얹었을 땐(74~81) 확인 창이 펼쳐지는 데 1초 넘게 걸렸어요 (81에서 잰 값: 움직임 1015ms)
-        let nav: UINavigationController
-        if let n = groupNavs[g] { nav = n } else {
-            let root = UIViewController(); root.view.backgroundColor = .clear
-            nav = BarOnlyNav(rootViewController: root)
-            nav.view.backgroundColor = .clear
+        // 시스템 바 하나만 얹어요. 진짜 내비게이션 화면에 넣어 봤지만(82~86) 확인 창 속도는 그대로였고,
+        // 앱을 나갔다 오면 단추가 사라져서 되돌렸어요 (87~)
+        let bar: UINavigationBar
+        if let b = groupBars[g] as? UINavigationBar { bar = b } else {
+            bar = UINavigationBar()
             let ap = UINavigationBarAppearance(); ap.configureWithTransparentBackground()
-            nav.navigationBar.standardAppearance = ap; nav.navigationBar.compactAppearance = ap; nav.navigationBar.scrollEdgeAppearance = ap
-            hostVC?.addChild(nav)
-            addSubview(nav.view)
-            nav.didMove(toParent: hostVC)
-            groupNavs[g] = nav
-            groupBars[g] = nav.view
+            bar.standardAppearance = ap; bar.compactAppearance = ap; bar.scrollEdgeAppearance = ap
+            bar.items = [UINavigationItem(title: "")]
+            addSubview(bar)
+            groupBars[g] = bar
         }
-        let bar = nav.navigationBar
         bar.tintColor = iconColor
-        nav.overrideUserInterfaceStyle = overrideUserInterfaceStyle
+        bar.overrideUserInterfaceStyle = overrideUserInterfaceStyle
         // 묶음 자리부터 오른쪽 끝까지: 단추는 시스템이 오른쪽 끝에 놓아요 (사진 앱과 같은 자리·간격)
         let x = max(0, r.minX - 24)
-        nav.view.frame = CGRect(x: x, y: round(r.midY - 25), width: bounds.width - x, height: 50)
+        bar.frame = CGRect(x: x, y: round(r.midY - 25), width: bounds.width - x, height: 50)
         groupHit[g] = r.insetBy(dx: -12, dy: -8)
         var items = groupBarItems[g] ?? [:]
         var ordered: [UIBarButtonItem] = []
@@ -1109,8 +1104,7 @@ final class NativeTopBar: UIView {
             ordered.append(item)
         }
         groupBarItems[g] = items
-        let navItem = nav.topViewController?.navigationItem
-        if navItem?.rightBarButtonItems ?? [] != ordered { navItem?.rightBarButtonItems = ordered }
+        if bar.topItem?.rightBarButtonItems ?? [] != ordered { bar.topItem?.rightBarButtonItems = ordered }
     }
     private var active = ""
     private var primary = UIColor.label, secondary = UIColor.secondaryLabel, iconColor = UIColor.label
@@ -1125,7 +1119,12 @@ final class NativeTopBar: UIView {
     private let dimView = UIView()
 
     @objc private func appActive() {
-        for (_, nav) in groupNavs { (nav as? BarOnlyNav)?.refreshBar(); nav.view.isHidden = false }
+        for (_, v) in groupBars { // 앱으로 돌아오면 단추를 다시 넣어요
+            guard let bar = v as? UINavigationBar else { continue }
+            let items = bar.topItem?.rightBarButtonItems
+            bar.topItem?.rightBarButtonItems = nil; bar.topItem?.rightBarButtonItems = items
+            bar.isHidden = false; bar.setNeedsLayout()
+        }
     }
     override init(frame: CGRect) {
         if #available(iOS 26.0, *) {
