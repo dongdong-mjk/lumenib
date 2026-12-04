@@ -1052,7 +1052,7 @@ final class NativeTopBar: UIView {
     /// 확인 창이 떠 있는 동안 그 알약을 숨겨요 (알약이 창으로 바뀐 것처럼). 숨겼으면 true
     func setGroupHidden(containing act: String, _ hidden: Bool) -> Bool {
         guard let g = itemGroup[act], let bar = groupBars[g] else { return false }
-        UIView.animate(withDuration: hidden ? 0.12 : 0.2) { bar.alpha = hidden ? 0 : 1 }
+        if hidden { bar.layer.removeAllAnimations(); bar.alpha = 0 } else { UIView.animate(withDuration: 0.2) { bar.alpha = 1 } } // 숨길 땐 바로 (메뉴가 접혀 돌아오는 알약이 안 보이게)
         return true
     }
 
@@ -1554,7 +1554,14 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         let msg = (b["message"] as? String) ?? ""
         let ac = TimedAlert(title: nil, message: msg.isEmpty ? nil : msg, preferredStyle: .actionSheet)
         let confirm = b["confirm"] as? String
-        let cleanup = { Self.sheetSnap?.removeFromSuperview(); Self.sheetSnap = nil }
+        // 기본 창이 뜨는 동안 ⋯가 든 알약은 숨겨요: 사진 앱처럼 알약이 창으로 바뀐 것처럼 보이게 (89~ 민정님)
+        let anchorId = (b["anchor"] as? String) ?? ""
+        let pillHidden = !anchorId.isEmpty && topBar.setGroupHidden(containing: anchorId, true)
+        let topBar = self.topBar
+        let cleanup = {
+            Self.sheetSnap?.removeFromSuperview(); Self.sheetSnap = nil
+            if pillHidden { _ = topBar.setGroupHidden(containing: anchorId, false) }
+        }
         for btn in (b["buttons"] as? [[String: Any]]) ?? [] {
             let id = btn["id"] as? String ?? ""
             let style: UIAlertAction.Style = (btn["danger"] as? Bool) == true ? .destructive : .default
