@@ -1544,9 +1544,10 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         guard let web = webView else { return }
         // 시험용 표시를 켜면 기본 ↔ 앱이 그린 창(LumenSheet)을 번갈아요 (83~): 기본은 진짜 내비게이션 화면에서 띄워도 1초 그대로였어요(82)
         let debug = (b["debug"] as? Bool) == true
-        let variant = debug && Self.sheetTry % 2 == 1 ? "custom" : "morph"
+        let variant = debug ? ["morph", "custom", "bare"][Self.sheetTry % 3] : "morph"
         if debug { Self.sheetTry += 1 }
         if variant == "custom" { presentCustomSheet(b); return }
+        if variant == "bare" { presentBareTest(b); return }
         let msg = (b["message"] as? String) ?? ""
         let ac = TimedAlert(title: nil, message: msg.isEmpty ? nil : msg, preferredStyle: .actionSheet)
         let confirm = b["confirm"] as? String
@@ -1584,6 +1585,39 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
             let wait = Int(((ac.tWill ?? now) - ac.t0) * 1000), anim = Int((now - (ac.tWill ?? ac.t0)) * 1000)
             self?.js("window.lumenibPerf && window.lumenibPerf('sheet', \(wait + anim), '\(variant)', \(wait), \(anim))")
         }
+    }
+
+    // 시험 (85~): 웹 화면이 전혀 없는 빈 기본 화면에서 같은 기본 확인 창을 띄워 봐요.
+    // 여기서도 1초 걸리면 iPadOS 자체 움직임, 여기선 빠르면 웹 화면(WKWebView) 때문이에요
+    private func presentBareTest(_ b: [String: Any]) {
+        let root = UIViewController()
+        root.view.backgroundColor = .systemBackground
+        root.title = "시험: 웹 없는 기본 화면"
+        let nav = UINavigationController(rootViewController: root)
+        nav.modalPresentationStyle = .fullScreen
+        root.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak nav] _ in nav?.dismiss(animated: true) })
+        let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), style: .plain, target: nil, action: nil)
+        root.navigationItem.rightBarButtonItems = [UIBarButtonItem(systemItem: .close), more]
+        let msg = (b["message"] as? String) ?? ""
+        let titles = ((b["buttons"] as? [[String: Any]]) ?? []).map { ($0["title"] as? String ?? "", ($0["danger"] as? Bool) == true) }
+        more.primaryAction = UIAction(image: UIImage(systemName: "ellipsis")) { [weak self, weak root, weak more] _ in
+            guard let root, let more else { return }
+            let ac = TimedAlert(title: nil, message: msg.isEmpty ? nil : msg, preferredStyle: .actionSheet)
+            for t in titles { ac.addAction(UIAlertAction(title: t.0, style: t.1 ? .destructive : .default)) }
+            ac.addAction(UIAlertAction(title: "취소", style: .cancel))
+            ac.popoverPresentationController?.sourceItem = more
+            ac.t0 = CACurrentMediaTime()
+            root.present(ac, animated: true) { [weak ac] in
+                guard let ac else { return }
+                let now = CACurrentMediaTime()
+                let wait = Int(((ac.tWill ?? now) - ac.t0) * 1000), anim = Int((now - (ac.tWill ?? ac.t0)) * 1000)
+                // 이 화면엔 웹이 없어서 결과를 화면 제목에 보여줘요
+                root.title = "기다림 \(wait) · 움직임 \(anim)"
+                self?.js("window.lumenibPerf && window.lumenibPerf('sheet', \(wait + anim), 'bare', \(wait), \(anim))")
+            }
+        }
+        present(nav, animated: true)
+        js("window.lumenibSheetPick && window.lumenibSheetPick('')") // 웹 쪽 확인 창은 취소로 끝내요
     }
 
     // 앱이 그린 확인 창: ⋯ 알약 자리에서 펼쳐지고, 뜨는 중에도 바깥을 누르면 바로 접혀요
