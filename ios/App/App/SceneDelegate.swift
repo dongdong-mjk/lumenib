@@ -1593,17 +1593,22 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         catcher?.onOutside = { [weak ac] in
             guard let ac, !abort else { return }
             abort = true
-            // 기본 창이 닫힐 때처럼 ⋯ 알약 자리로 줄어들며 사라져요
+            // 사진 앱처럼: 유리 창이 ⋯ 알약 자리·크기로 그대로 줄어들어 알약 속으로 들어가요. 글자는 먼저 사라져요 (92~, 사진 앱 영상 기준)
             let v: UIView = ac.presentationController?.presentedView ?? ac.view
             var t = CGAffineTransform(scaleX: 0.3, y: 0.3)
             if let w = v.window, let r = topBar.groupRect(containing: anchorId) ?? topBar.itemRects[anchorId] {
-                let a = topBar.convert(r, to: w), c = v.convert(CGPoint(x: v.bounds.midX, y: v.bounds.midY), to: w)
-                t = CGAffineTransform(translationX: (a.midX - c.x) * 0.7, y: (a.midY - c.y) * 0.7).scaledBy(x: 0.3, y: 0.3)
+                let a = topBar.convert(r, to: w), f = v.convert(v.bounds, to: w)
+                if f.width > 0, f.height > 0 {
+                    t = CGAffineTransform(translationX: a.midX - f.midX, y: a.midY - f.midY).scaledBy(x: a.width / f.width, y: a.height / f.height)
+                }
             }
-            UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: [.beginFromCurrentState]) {
+            UIView.animate(withDuration: 0.1, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+                for sub in ac.view.subviews { sub.alpha = 0 }
+            }
+            UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0, options: [.beginFromCurrentState]) {
                 v.transform = t
             }
-            UIView.animate(withDuration: 0.16, delay: 0.08, options: [.beginFromCurrentState, .curveEaseIn]) {
+            UIView.animate(withDuration: 0.12, delay: 0.2, options: [.beginFromCurrentState, .curveEaseIn]) {
                 (ac.presentationController?.containerView ?? v).alpha = 0
             }
             cancelled()
