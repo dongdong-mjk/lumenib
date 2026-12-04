@@ -317,7 +317,7 @@ button { touch-action: manipulation; }
 .cite-ui.covered, .cite-rs.covered { visibility: hidden; } /* 위에 겹친 인용이 덮는 자리의 아이콘은 숨김 */
 .cite-block.moving { z-index: 1; box-shadow: 0 6px 20px rgba(0,0,0,.18); border-color: #111; }
 .cite-block.moving, .cite-ui.moving { will-change: transform; } /* 끄는 동안 transform으로만 옮겨요 (다시 그리지 않아 빨라요) */
-.cite-block h5 { padding-right: 70px; }
+.cite-block h5, .cite-ghost h5 { padding-right: 70px; }
 .mode2 { display: flex; background: #f0f0f0; border-radius: 10px; padding: 3px; }
 .mode2 button { height: 34px; padding: 0 12px; border-radius: 8px; font-size: 13px; color: #555; }
 .mode2 button.on { background: #fff; color: #111; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
@@ -361,10 +361,11 @@ button { touch-action: manipulation; }
 .passage-verses .vn { flex: none; width: 20.6px; color: #777; font-family: var(--font-num); font-size: 12px; letter-spacing: 0; text-align: center; }
 .passage-placeholder { border: 1.5px dashed #cfcfcf; border-radius: 14px; height: 96px; display: grid; place-items: center; font-size: 12.5px; color: #777; }
 .passage-placeholder.drop-on { border-color: #111; background: #f0f0f0; }
-.cite-block { position: absolute; left: 20px; right: 20px; background: #fff; border: 1px solid #e3e3e3; border-radius: 12px; padding: 12px 14px; }
-.cite-block h5 { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; color: #111; }
-.cite-block .row { display: flex; gap: 10px; font-size: 12px; line-height: 20px; color: #222; }
-.cite-block .vn { flex: none; width: 18px; color: #777; font-family: var(--font-num); letter-spacing: 0; text-align: right; }
+.cite-ghost { pointer-events: none; } .cite-moving .cite-ghost { visibility: hidden; } /* 끄는 동안엔 이어 그린 부분을 숨겨요 (놓으면 다시) */
+.cite-block, .cite-ghost { position: absolute; left: 20px; right: 20px; background: #fff; border: 1px solid #e3e3e3; border-radius: 12px; padding: 12px 14px; }
+.cite-block h5, .cite-ghost h5 { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; color: #111; }
+.cite-block .row, .cite-ghost .row { display: flex; gap: 10px; font-size: 12px; line-height: 20px; color: #222; }
+.cite-block .vn, .cite-ghost .vn { flex: none; width: 18px; color: #777; font-family: var(--font-num); letter-spacing: 0; text-align: right; }
 .hand { position: absolute; left: 44px; right: 30px; font-family: var(--font-hand); color: #1b1b1b; letter-spacing: 0; white-space: pre; }
 .hand .hl-y { background: linear-gradient(transparent 22%, rgba(255, 214, 77, .55) 22% 86%, transparent 86%); }
 .hand .hl-b { background: linear-gradient(transparent 22%, rgba(140, 190, 255, .45) 22% 86%, transparent 86%); }

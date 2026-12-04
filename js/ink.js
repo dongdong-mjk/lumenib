@@ -447,6 +447,27 @@ export class Paper {
       if (!this.readonly) this.addCiteHandle(page, c, el);
     });
     this.updateCiteCover(page);
+    this.renderCiteGhosts(page);
+    const nx = this.pages[page.i + 1]; if (nx?.inner) this.renderCiteGhosts(nx);
+  }
+  // 연속 페이지 (12/4 민정님): 앞 장 끝에 걸친 인용이 이음새에서 잘리지 않게, 이 장 위쪽에 이어지는 부분을 똑같이 그려요 (보기만, 만지기는 원래 인용으로)
+  renderCiteGhosts(page) {
+    page.inner.querySelectorAll('.cite-ghost').forEach((e) => e.remove());
+    if (!page.i) return;
+    const first = page.inner.firstChild;
+    for (const c of this.note.citations) {
+      if (c.page !== page.i - 1 || c.y < PAGE_H - 900) continue;
+      const src = citeEls.get(c), h = src?.isConnected ? src.offsetHeight : 46 + (c.text?.length || 1) * 40;
+      if (c.y + h <= PAGE_H) continue;
+      const el = document.createElement('div');
+      el.className = 'cite-ghost';
+      el.setAttribute('aria-hidden', 'true');
+      el.style.top = (c.y - PAGE_H) + 'px';
+      if (c.w) { el.style.right = 'auto'; el.style.width = c.w + 'px'; }
+      if (c.x != null) el.style.left = c.x + 'px';
+      el.innerHTML = `<h5>${esc(refText(c))}</h5>${(c.text || []).map((v) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}`;
+      page.inner.insertBefore(el, first);
+    }
   }
 
   // 인용을 맨 위로: 겹친 인용 중 마지막에 만진 것이 위에 보여요 (11/23)
