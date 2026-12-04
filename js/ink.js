@@ -808,7 +808,8 @@ export class Paper {
     this.positionLassoMenu();
     if (this.nativeCanvas) queueMicrotask(() => this.nativeLayout());
     // 확대·축소 뒤 모든 조각을 한꺼번에 다시 그리면 버벅였어요. 스크롤 위치가 정해진 뒤(같은 순간 안) 보이는 조각만 바로 그리고 나머지는 보일 때
-    queueMicrotask(() => this.flushPages());
+    // 앱이 글씨를 그리면 조각 그리기(flushPages)는 배경만 그려요: 획은 여기서 앱에 보내야 해요 (12/4 한 장 종이: 이게 빠져 글씨가 안 보였어요)
+    queueMicrotask(() => { this.flushPages(); if (this.nativeCanvas) for (const p of this.pages) if (p) this.nativeSync(p); });
   }
 
   flushPages(all = false) {
