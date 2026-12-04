@@ -1153,7 +1153,7 @@ button.st-row:active { background: var(--bg-hover); }
 
 /* 피그마 iPad 헤더 정리본(11/27): 글자 유리 버튼(〈 홈 · 완료) 높이 44 · 좌우 16 · 글자 17 SemiBold, '자동 저장됨' 13 Regular tertiary */
 .native-top .topbar .pill-back { height: 44px; padding: 0 16px; font-size: 17px; line-height: 26px; }
-.native-top .topbar [data-act="done"] { height: 44px; min-width: 0; padding: 0 16px; font-size: 17px; line-height: 26px; }
+.native-top .topbar [data-act="done"], .native-top .topbar [data-act="pe-done"], .native-top .topbar [data-act="pe-cancel"] { border: 0; height: 44px; min-width: 0; padding: 0 16px; font-size: 17px; line-height: 26px; }
 .native-top .topbar .saved-label { font-size: 13px; line-height: 18px; font-weight: 400; color: var(--text-tertiary); }
 
 /* ===== 헤더 = 화면 전체 폭 (11/27 민정님): 헤더는 위, 콘텐츠는 아래로 나누고 헤더 좌우 바깥 여백은 없어요.
