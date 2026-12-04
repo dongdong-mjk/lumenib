@@ -109,6 +109,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
                 self?.js("window.lumenibCtl && window.lumenibCtl('\(id)', \(val))")
             }
             topBar.onSheet = { [weak self] b in self?.presentActionSheet(b) }
+            topBar.hostVC = self
             topBar.onDimTap = { [weak self] in self?.js("window.lumenibDimTap && window.lumenibDimTap()") }
             topBar.onTap = { [weak self] act in self?.js("window.lumenibTopBar && window.lumenibTopBar('\(act)')") }
             topBar.onMenu = { [weak self] id in self?.menuPicked(id) }
@@ -1029,7 +1030,11 @@ final class NativeTopBar: UIView {
     private var iconBtns: [String: UIButton] = [:] // 오른쪽 아이콘 버튼 (노트 쓰기 · 검색 · 설정)
     // 붙은 단추 묶음 (12/1 피그마 Top Bar: 휴지통 오른쪽 ⋯·×): 사진 앱처럼 iPad 시스템 내비게이션 바에 넣어요.
     // 시스템이 한 유리 알약으로 묶고, ⋯를 누르면 알약이 통째로 메뉴로 바뀌고, 액션시트도 그 단추에서 펼쳐져요
-    private var groupBars: [String: UINavigationBar] = [:]
+    private var groupBars: [String: UIView] = [:] // 묶음 내비게이션 화면의 뷰
+    private var groupNavs: [String: UINavigationController] = [:]
+    weak var hostVC: UIViewController?
+    /// 확인 창을 띄울 화면: 단추가 든 내비게이션 화면 (사진 앱처럼 그 안에서 펼쳐지게, 82~)
+    func presenter(for act: String) -> UIViewController? { itemGroup[act].flatMap { groupNavs[$0] } }
     private var groupBarItems: [String: [String: UIBarButtonItem]] = [:]
     private var groupHit: [String: CGRect] = [:]
     /// 액션시트를 띄울 기준 단추 (웹이 보낸 메뉴 이름)
@@ -1052,20 +1057,27 @@ final class NativeTopBar: UIView {
     }
 
     private func showGroupBar(_ g: String, _ list: [[String: Any]], _ r: CGRect) {
-        let bar: UINavigationBar
-        if let b = groupBars[g] { bar = b } else {
-            bar = UINavigationBar()
+        // 사진 앱처럼 진짜 내비게이션 화면(UINavigationController) 안의 바에 단추를 둬요.
+        // 바만 따로 얹었을 땐(74~81) 확인 창이 펼쳐지는 데 1초 넘게 걸렸어요 (81에서 잰 값: 움직임 1015ms)
+        let nav: UINavigationController
+        if let n = groupNavs[g] { nav = n } else {
+            let root = UIViewController(); root.view.backgroundColor = .clear
+            nav = BarOnlyNav(rootViewController: root)
+            nav.view.backgroundColor = .clear
             let ap = UINavigationBarAppearance(); ap.configureWithTransparentBackground()
-            bar.standardAppearance = ap; bar.compactAppearance = ap; bar.scrollEdgeAppearance = ap
-            bar.items = [UINavigationItem(title: "")]
-            addSubview(bar)
-            groupBars[g] = bar
+            nav.navigationBar.standardAppearance = ap; nav.navigationBar.compactAppearance = ap; nav.navigationBar.scrollEdgeAppearance = ap
+            hostVC?.addChild(nav)
+            addSubview(nav.view)
+            nav.didMove(toParent: hostVC)
+            groupNavs[g] = nav
+            groupBars[g] = nav.view
         }
+        let bar = nav.navigationBar
         bar.tintColor = iconColor
-        bar.overrideUserInterfaceStyle = overrideUserInterfaceStyle
+        nav.overrideUserInterfaceStyle = overrideUserInterfaceStyle
         // 묶음 자리부터 오른쪽 끝까지: 단추는 시스템이 오른쪽 끝에 놓아요 (사진 앱과 같은 자리·간격)
         let x = max(0, r.minX - 24)
-        bar.frame = CGRect(x: x, y: round(r.midY - 25), width: bounds.width - x, height: 50)
+        nav.view.frame = CGRect(x: x, y: round(r.midY - 25), width: bounds.width - x, height: 50)
         groupHit[g] = r.insetBy(dx: -12, dy: -8)
         var items = groupBarItems[g] ?? [:]
         var ordered: [UIBarButtonItem] = []
@@ -1097,7 +1109,8 @@ final class NativeTopBar: UIView {
             ordered.append(item)
         }
         groupBarItems[g] = items
-        if bar.topItem?.rightBarButtonItems ?? [] != ordered { bar.topItem?.rightBarButtonItems = ordered }
+        let navItem = nav.topViewController?.navigationItem
+        if navItem?.rightBarButtonItems ?? [] != ordered { navItem?.rightBarButtonItems = ordered }
     }
     private var active = ""
     private var primary = UIColor.label, secondary = UIColor.secondaryLabel, iconColor = UIColor.label
@@ -1290,7 +1303,10 @@ final class NativeTopBar: UIView {
             btn.configuration = cfg
         }
         for (act, btn) in iconBtns where !seen.contains(act) { btn.isHidden = true }
-        for (g, bar) in groupBars where groups[g] == nil { bar.removeFromSuperview(); groupBars[g] = nil; groupBarItems[g] = nil; groupHit[g] = nil }
+        for (g, v) in groupBars where groups[g] == nil {
+            if let nav = groupNavs[g] { nav.willMove(toParent: nil); nav.view.removeFromSuperview(); nav.removeFromParent() } else { v.removeFromSuperview() }
+            groupBars[g] = nil; groupNavs[g] = nil; groupBarItems[g] = nil; groupHit[g] = nil
+        }
         for (g, v) in groups { showGroupBar(g, v.list, v.rect) }
         for (act, e) in ctls where !seen.contains(act) { e.box.removeFromSuperview(); ctls[act] = nil }
         if !hasField { searchField?.resignFirstResponder(); searchBox?.removeFromSuperview(); searchBox = nil; searchField = nil }
@@ -1564,7 +1580,8 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
             pop.permittedArrowDirections = []
         }
         ac.t0 = CACurrentMediaTime()
-        present(ac, animated: true) { [weak self, weak ac] in
+        let presenter = ((b["anchor"] as? String).flatMap { topBar.presenter(for: $0) }) ?? self // 단추가 든 내비게이션 화면에서 띄워요 (82~)
+        presenter.present(ac, animated: true) { [weak self, weak ac] in
             guard let ac else { return }
             let now = CACurrentMediaTime()
             let wait = Int(((ac.tWill ?? now) - ac.t0) * 1000), anim = Int((now - (ac.tWill ?? ac.t0)) * 1000)
@@ -1792,4 +1809,12 @@ final class TimedAlert: UIAlertController {
     var t0: CFTimeInterval = 0
     var tWill: CFTimeInterval?
     override func viewWillAppear(_ animated: Bool) { tWill = CACurrentMediaTime(); super.viewWillAppear(animated) }
+}
+
+/// 바만 쓰는 내비게이션 화면: 바를 늘 맨 위 0에 50 높이로 (위치는 웹 헤더 자리에 맞춰 바깥에서 정해요)
+final class BarOnlyNav: UINavigationController {
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        navigationBar.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: view.bounds.height)
+    }
 }
