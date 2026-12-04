@@ -258,7 +258,10 @@ svg { display: block; }
 .pick-ref { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; margin: 8px 0 12px; }
 .x-btn { width: 24px; height: 24px; border-radius: 50%; background: var(--bg-panel-inset); display: grid; place-items: center; color: var(--icon-secondary); }
 .pick-verses { border-left: 2px solid var(--marker-today); padding: 2px 0 2px 16px; font-size: 13px; line-height: 22px; color: var(--text-body); }
-.pick-verses .vn { display: inline-block; width: 22px; color: var(--text-secondary); font-family: var(--font-num); letter-spacing: 0; }
+/* 구절 번호: 피그마처럼 Wanted Sans 12 굵게 · 26 칸 고정, 둘째 줄도 번호 칸 안으로 안 들어오게 (12/4) */
+.pick-verses > div { display: flex; }
+.pick-verses .vn { flex: none; width: 26px; color: var(--text-tertiary); font-family: var(--font-ui); font-size: 12px; font-weight: 600; letter-spacing: 0; }
+.pick-verses .vt { flex: 1; min-width: 0; }
 .pick-sub { font-size: 14px; font-weight: 600; margin: 28px 0 12px; }
 .note-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .note-card { text-align: left; background: var(--bg-card); border: 1px solid var(--border-card); border-radius: 14px; padding: 14px 16px; min-height: 76px; }
@@ -267,10 +270,11 @@ svg { display: block; }
 .pick-foot { position: absolute; right: 20px; bottom: 20px; display: flex; gap: 12px; align-items: center; }
 .pick-foot .btn-l.btn-primary { min-width: 172px; }
 .paper-select { height: 48px; border: 1px solid var(--border-default); border-radius: 12px; padding: 0 12px; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; background: transparent; } /* 피그마 paper type chip: 채움 없음 */
-.paper-thumb { width: 20px; height: 24px; background: #fafafa; border-radius: 2px; }
-.paper-thumb.lined { background: repeating-linear-gradient(#fafafa 0 4px, #999 4px 5px); }
-.paper-thumb.grid { background: linear-gradient(#999 1px, transparent 1px) 0 0/5px 5px, linear-gradient(90deg, #999 1px, #fafafa 1px) 0 0/5px 5px; }
-.paper-thumb.dot { background: radial-gradient(#777 1px, #fafafa 1.2px) 0 0/5px 5px; }
+.paper-thumb { flex: none; width: 20px; height: 24px; background: #fff; border-radius: 2px; }
+.paper-select .paper-thumb { height: 26px; border: 1px solid #e8e8e8; border-radius: 1px; } /* 피그마 thumb: 흰 종이 + 테두리 (12/4) */
+.paper-thumb.lined { background: repeating-linear-gradient(#fff 0 4px, #999 4px 5px); }
+.paper-thumb.grid { background: linear-gradient(#999 1px, transparent 1px) 0 0/5px 5px, linear-gradient(90deg, #999 1px, #fff 1px) 0 0/5px 5px; }
+.paper-thumb.dot { background: radial-gradient(#777 1px, #fff 1.2px) 0 0/5px 5px; }
 .link-more { position: absolute; right: 28px; bottom: 28px; font-size: 15px; font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }
 
 /* ---------- 노트 (종이) ---------- */
@@ -489,7 +493,7 @@ button { touch-action: manipulation; }
 .dots i.r::after { width: 4px; height: 4px; background: var(--accent-mid); }
 .recent-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .recent-card { height: 129px; border-radius: 20px; background: var(--bg-panel); border: 1px solid var(--border-panel); padding: 19px 23px; text-align: left; display: flex; flex-direction: column; min-width: 0; transition: box-shadow .3s; }
-.recent-card .ref { font-size: 13px; line-height: 18px; color: var(--text-secondary); }
+.recent-card .ref { font-size: 13px; line-height: 18px; color: var(--text-secondary); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* 본문 많아도 한 줄 (노트 탭과 같게, 12/4) */
 .recent-card .ttl { font-size: 16px; line-height: 24px; font-weight: 600; margin-top: 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent-card .meta { margin-top: auto; font-size: 13px; line-height: 18px; color: var(--text-primary); display: flex; align-items: center; }
 .recent-card .meta em { font-style: normal; color: var(--text-secondary); }

@@ -660,9 +660,8 @@ export async function run() {
     if (!delOk) return '본문 삭제가 안 되거나 되돌리기 토스트가 없어요';
     return back || '토스트 되돌리기로 본문이 안 돌아와요';
   });
-  await check('본문 제목(›)을 누르면 왼쪽 성경이 그 본문으로 · 노트 칸은 늘 밝게 (12/4)', async () => {
+  await check('본문 제목(›)을 누르면 왼쪽 성경이 그 본문으로 (12/4)', async () => {
     const P = window.__lumenibPaper;
-    if (!$('.right-panel.note.force-light')) return '노트 칸이 밝게 고정이 아니에요';
     P.setPassages([{ book: 19, ch: 23, from: 1, to: 2, text: [{ n: 1, t: '점검 1' }, { n: 2, t: '점검 2' }] }]); await settle();
     $('.pb-ref')?.click(); await wait(700);
     const name = $('.bible-panel .bp-drop')?.textContent || '';

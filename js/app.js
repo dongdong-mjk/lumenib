@@ -133,7 +133,7 @@ function sendTopBar() {
   const R = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((x) => Math.round(x * 2) / 2); };
   let m = { show: false };
   // 바텀시트·확인 창이 떠 있으면: 66~ 앱은 헤더를 그대로 두고 같은 어두운 막을 위에 덮어요 (11/27 민정님). 그 전 앱은 예전처럼 숨겨요
-  const dimEl = [...overlay.querySelectorAll('.dim:not(.out)')].pop();
+  const dimEl = [...overlay.querySelectorAll('.dim:not(.out):not(.clear)')].pop(); // .clear: 막 없는 작은 메뉴(종이 종류)는 헤더를 안 어둡게 (12/4)
   const dimOut = !!overlay.querySelector('.dim.out.ndim');
   const dimOn = !!dimEl && !!window.__lumenibDim;
   const splash = document.getElementById('splash');
@@ -146,7 +146,7 @@ function sendTopBar() {
     const els = [...(tb ? [tb] : []), ...glass];
     if (els.length && !splashOn) { dimH = Math.ceil(Math.max(...els.map((e) => e.getBoundingClientRect().bottom)) + 12); dimEl.classList.add('ndim'); dimEl.style.setProperty('--ndim-h', dimH + 'px'); }
   }
-  if (!splashOn && (dimOn || !overlay.querySelector(':scope > :not(.out)')) && ((nav && tabs && R(tabs)[2] > 0) || glass.length)) {
+  if (!splashOn && (dimOn || !overlay.querySelector(':scope > :not(.out):not(.clear)')) && ((nav && tabs && R(tabs)[2] > 0) || glass.length)) {
     const cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim();
     m = {
       winLeft: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--win-left')) || 0,
@@ -1901,7 +1901,7 @@ function Pick(arg = {}) {
         <button class="link-more" data-act="nopassage">본문 없이 먼저 쓰기 ${icon.arrowRight.replace('width="24" height="24"', 'width="18" height="18"')}</button>` : `
       <div class="pick-body">
         ${texts.map((p, i) => `<div class="pick-ref">${esc(B.refText(p))} <button class="x-btn" data-rm="${i}" aria-label="빼기">${icon.x.replace('width="24" height="24"', 'width="14" height="14"')}</button></div>
-          <div class="pick-verses">${p.text.map((v) => `<div><span class="vn">${v.n}</span>${esc(v.t)}</div>`).join('')}</div>`).join('<div style="height:16px"></div>')}
+          <div class="pick-verses">${p.text.map((v) => `<div><span class="vn">${v.n}</span><span class="vt">${esc(v.t)}</span></div>`).join('')}</div>`).join('<div style="height:16px"></div>')}
         ${bp.selection ? `<div style="margin-top:16px"><button class="btn btn-outline" data-act="addmore" style="height:36px;font-size:14px">${icon.plus.replace('width="24" height="24"', 'width="16" height="16"')} 본문 추가</button></div>` : ''}
         ${others.length ? `<div class="pick-sub">이 본문이 포함된 노트 ${others.length}개</div>
           <div class="note-cards">${others.map((n) => `<button class="note-card" data-old="${n.id}"><div class="meta num">${fmtShort(n.date)} · ${esc(refList(n))} · ${esc(n.preacher || '')}</div><div class="ttl">${esc(n.title || '제목 없음')} →</div></button>`).join('')}</div>` : ''}
@@ -1937,7 +1937,7 @@ function paperMenu(anchor, cur, onPick) {
   const r = anchor.getBoundingClientRect();
   modal(`<div class="tb-menu" style="position:fixed;left:${r.left}px;bottom:${innerHeight - r.top + 8}px;right:auto">
     <h6>종이 종류</h6><div class="row">${PAPERS.map(([k, l]) => `<button class="paper-opt ${k === cur ? 'on' : ''}" data-p="${k}"><span class="paper-thumb ${k}"></span>${l.replace(' 종이', '')}</button>`).join('')}</div></div>`,
-  (d, close) => { d.style.background = 'transparent'; d.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { close(); onPick(b.dataset.p); })); });
+  (d, close) => { d.style.background = 'transparent'; d.classList.add('clear'); d.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { close(); onPick(b.dataset.p); })); });
 }
 
 // 설교 정보 (날짜 · 제목 · 설교자)
@@ -1995,7 +1995,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     </header>
     <div class="workspace">
       <section class="panel bible-panel"></section>
-      <section class="panel right-panel note force-light"><div class="tabs-slot"></div><div class="info-slot"></div><div class="paper-scroll"></div></section>
+      <section class="panel right-panel note"><div class="tabs-slot"></div><div class="info-slot"></div><div class="paper-scroll"></div></section>
     </div></div>`;
   const right = app.querySelector('.right-panel');
   const scrollEl = right.querySelector('.paper-scroll');
