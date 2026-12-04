@@ -1734,29 +1734,29 @@ final class ScribbleBlocker: NSObject, UIScribbleInteractionDelegate {
 }
 
 // 확인 창 (피그마 Action Sheet · 사진 앱 iPad 모양): 유리 카드 + 안내 문장 + 큰 단추.
-// ⋯ 알약 자리에서 오른쪽 위를 기준으로 펼쳐지고, 바깥을 누르면 언제든 바로 같은 자리로 접혀요 (12/4)
+// iPad 기본 창처럼 ⋯ 알약의 유리가 그대로 늘어나 창이 되고(크기를 키우는 게 아니라 모양이 늘어나요), 안의 글자는 살짝 늦게 나타나요.
+// 바깥을 누르면 언제든(펼쳐지는 중이어도) 바로 같은 알약 모양으로 줄어들며 접혀요 (12/4, 84~)
 final class LumenSheet: UIView {
     var onClose: ((String?) -> Void)?
-    private let card: UIView
+    private let card: UIVisualEffectView
+    private let inner = UIView()
     private let anchor: CGRect
+    private var finalFrame = CGRect.zero
     private var closing = false
+    private var anim: UIViewPropertyAnimator?
 
     init(message: String, buttons: [(String, String, Bool)], anchor: CGRect, in host: UIView) {
         self.anchor = anchor
         if #available(iOS 26.0, *) {
-            let g = UIGlassEffect(style: .regular)
-            let v = UIVisualEffectView(effect: g)
-            v.cornerConfiguration = .corners(radius: .fixed(30))
+            let v = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
             card = v
         } else {
-            let v = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
-            v.layer.cornerRadius = 30; v.clipsToBounds = true
-            card = v
+            card = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
         }
+        card.clipsToBounds = true
         super.init(frame: host.bounds)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         backgroundColor = .clear
-        let content = (card as? UIVisualEffectView)?.contentView ?? card
         let W: CGFloat = 300, pad: CGFloat = 12
         var y = pad
         if !message.isEmpty {
@@ -1766,7 +1766,7 @@ final class LumenSheet: UIView {
             let w = W - pad * 2 - 24
             let h = ceil(l.sizeThatFits(CGSize(width: w, height: 1000)).height)
             l.frame = CGRect(x: pad + 12, y: y + 8, width: w, height: h)
-            content.addSubview(l)
+            inner.addSubview(l)
             y += h + 16 + 12
         }
         for (i, b) in buttons.enumerated() {
@@ -1779,14 +1779,18 @@ final class LumenSheet: UIView {
             let btn = UIButton(configuration: cfg)
             btn.frame = CGRect(x: pad, y: y, width: W - pad * 2, height: 48)
             btn.addAction(UIAction { [weak self] _ in self?.close(picked: b.0) }, for: .touchUpInside)
-            content.addSubview(btn)
+            inner.addSubview(btn)
             y += 48 + (i < buttons.count - 1 ? 8 : 0)
         }
         y += pad
-        // 오른쪽 위를 알약의 오른쪽 위에 맞춰요 (사진 앱처럼 알약 자리에서 펼쳐짐)
-        let x = max(12, min(host.bounds.width - W - 12, anchor.maxX - W))
+        // 오른쪽 위를 알약의 오른쪽 위에 맞춰요
+        let x = max(12, min(host.bounds.width - W - 12, (anchor.isEmpty ? host.bounds.width - 12 : anchor.maxX) - W))
         let top = anchor.isEmpty ? 80 : anchor.minY
-        card.frame = CGRect(x: x, y: top, width: W, height: y)
+        finalFrame = CGRect(x: x, y: top, width: W, height: y)
+        // 안의 내용은 창 오른쪽 위에 붙여 두고, 창(유리)이 늘어나면서 드러나요
+        inner.frame = CGRect(x: 0, y: 0, width: W, height: y)
+        inner.autoresizingMask = [.flexibleLeftMargin, .flexibleBottomMargin]
+        card.contentView.addSubview(inner)
         addSubview(card)
         host.addSubview(self)
         let tap = UITapGestureRecognizer(target: self, action: #selector(outside(_:)))
@@ -1795,39 +1799,55 @@ final class LumenSheet: UIView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    // 카드 밖은 어디를 눌러도(뜨는 중이어도) 바로 접혀요. 카드 안은 단추가 받아요
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let v = super.hitTest(point, with: event)
         return v ?? self
     }
     @objc private func outside(_ g: UITapGestureRecognizer) {
-        if !card.frame.contains(g.location(in: self)) { close(picked: nil) }
+        let f = card.layer.presentation()?.frame ?? card.frame
+        if !f.contains(g.location(in: self)) { close(picked: nil) }
     }
 
-    // 알약 자리(오른쪽 위)를 중심으로 작게 → 제 크기로
-    private func originTransform() -> CGAffineTransform {
-        let s: CGFloat = 0.25
-        let ax = anchor.isEmpty ? card.frame.maxX - 22 : anchor.midX, ay = anchor.isEmpty ? card.frame.minY + 22 : anchor.midY
-        let dx = (ax - card.center.x) * (1 - s), dy = (ay - card.center.y) * (1 - s)
-        return CGAffineTransform(translationX: dx, y: dy).scaledBy(x: s, y: s)
+    // 알약 모양 (⋯ 묶음 자리). 못 찾으면 창 오른쪽 위의 작은 알약
+    private var pillFrame: CGRect {
+        if !anchor.isEmpty { return anchor }
+        return CGRect(x: finalFrame.maxX - 44, y: finalFrame.minY, width: 44, height: 44)
     }
+    private func setShape(_ f: CGRect) {
+        card.frame = f
+        let r = min(30, f.height / 2)
+        if #available(iOS 26.0, *) { card.cornerConfiguration = .corners(radius: .fixed(r)) } else { card.layer.cornerRadius = r }
+        inner.frame.origin = CGPoint(x: f.width - inner.frame.width, y: 0)
+    }
+
     func show() {
-        card.transform = originTransform()
-        card.alpha = 0
-        UIView.animate(withDuration: 0.42, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
-            self.card.transform = .identity
-            self.card.alpha = 1
+        setShape(pillFrame)
+        inner.alpha = 0
+        layoutIfNeeded()
+        // 기본 창과 비슷한 탄력: 0.42초, 거의 안 튀게
+        let a = UIViewPropertyAnimator(duration: 0.42, dampingRatio: 0.86) {
+            self.setShape(self.finalFrame)
+            self.layoutIfNeeded()
         }
+        a.isUserInteractionEnabled = true
+        a.addAnimations({ self.inner.alpha = 1 }, delayFactor: 0.25)
+        anim = a
+        a.startAnimation()
     }
     func dismiss(animated: Bool) {
         guard !closing else { return }
         closing = true
+        anim?.stopAnimation(true) // 펼쳐지는 중이면 지금 자리에서 바로 접기 시작해요
         let done = { self.removeFromSuperview() }
         if !animated { done(); return }
-        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseIn, .beginFromCurrentState, .allowUserInteraction], animations: {
-            self.card.transform = self.originTransform()
-            self.card.alpha = 0
-        }, completion: { _ in done() })
+        UIView.animate(withDuration: 0.08) { self.inner.alpha = 0 }
+        let a = UIViewPropertyAnimator(duration: 0.3, dampingRatio: 1) {
+            self.setShape(self.pillFrame)
+            self.layoutIfNeeded()
+        }
+        a.addAnimations({ self.card.alpha = 0 }, delayFactor: 0.6)
+        a.addCompletion { _ in done() }
+        a.startAnimation()
     }
     private func close(picked: String?) {
         guard !closing else { return }
