@@ -657,6 +657,30 @@ export async function run() {
     padTop(n);
     return Math.abs(n.citations[0].y - (500 + d)) < 0.11 || '두 번 내려가요';
   });
+  await check('본문 편집 전후로 본문 제목·완료 단추 높이가 같음 (12/4)', async () => {
+    const P = window.__lumenibPaper;
+    P.setPassages([{ book: 43, ch: 3, from: 1, to: 2, text: [{ n: 1, t: '점검 1' }, { n: 2, t: '점검 2' }] }]); await settle();
+    const top = (sel) => { const e = $(sel); return e ? e.getBoundingClientRect().top - $('.page').getBoundingClientRect().top : NaN; };
+    const h0 = top('.passage-block h4'), b0 = top('.pb-edit'), v0 = top('.passage-verses');
+    const eb = $('.pb-edit'); if (!eb) { undo(); return '본문 편집 단추 없음'; }
+    eb.click(); await settle();
+    const h1 = top('.pbe-row h4'), b1 = top('.pbe-done'), v1 = top('.pbe-verses');
+    $('[data-act="pe-cancel"]')?.click(); await settle(); undo(); await settle();
+    const d = [h1 - h0, b1 - b0, v1 - v0].map((x) => +x.toFixed(1));
+    return d.every((x) => Math.abs(x) <= 1) || '편집하면 움직여요 (제목·단추·구절) ' + d;
+  });
+  await check('새 앱 구멍 모양(ui2): 종이 스크롤 안쪽 좌표라 스크롤해도 그대로, 인용 아이콘은 모양(동그라미·선) (12/4)', async () => {
+    const P = window.__lumenibPaper, se = P.scrollEl;
+    if (!window.__uiShapes) return '__uiShapes 없음';
+    const a = JSON.stringify(window.__uiShapes()), st = se.scrollTop;
+    se.scrollTop = st + 40; await wait(80);
+    const b = JSON.stringify(window.__uiShapes()); se.scrollTop = st; await wait(50);
+    if (se.scrollHeight > se.clientHeight + 40 && a !== b) return '스크롤하면 자리가 바뀌어요';
+    const sh = JSON.parse(a);
+    if (!sh.every((x) => ['r', 'c', 'l'].includes(x[0]) && x.slice(1).every(Number.isFinite))) return '모양 형식이 달라요';
+    if ($('.cite-grip') && !sh.some((x) => x[0] === 'c')) return '옮기기 아이콘 모양(동그라미) 없음';
+    return true;
+  });
   await check('본문 편집 중엔 고른 구절을 옆으로 끌어도 인용 넣기가 안 뜨고 스크롤만 (12/4)', async () => {
     const P = window.__lumenibPaper;
     P.setPassages([{ book: 43, ch: 3, from: 1, to: 2, text: [{ n: 1, t: '점검 1' }, { n: 2, t: '점검 2' }] }]); await settle();

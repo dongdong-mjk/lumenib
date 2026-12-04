@@ -1250,9 +1250,12 @@ button.st-row:active { background: var(--bg-hover); }
 /* ---------- 본문 바꾸기 (12/3 피그마 T4.노트 쓰기-본문 바꾸기) ---------- */
 .pb-edit { position: absolute; top: 27.8px; right: 18.7px; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid #d4d4d4; background: #fff; font-size: 13px; font-weight: 600; color: #111; pointer-events: auto; }
 .pb-edit[hidden] { display: none; }
-.pb-editor { position: absolute; left: 18.7px; right: 18.7px; top: 32px; pointer-events: auto; display: flex; flex-direction: column; gap: 14px; }
+.pb-editor { position: absolute; left: 18.7px; right: 18.7px; top: 27.8px; /* 완료 단추가 본문 편집 단추(.pb-edit)와 같은 높이에 */ pointer-events: auto; display: flex; flex-direction: column; gap: 14px; }
 .pbe-row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .pbe-row h4 { margin: 0; font-size: 17px; line-height: 26px; font-weight: 600; color: #111; }
+.pbe-row:first-child { align-items: flex-start; }
+.pbe-row:first-child h4 { margin-top: 4.2px; } /* 첫 본문 제목은 편집 전(.passage-block h4, top 32)과 같은 자리에 (12/4 민정님) */
+.pbe-row:first-child .pbe-x { margin-top: 5.5px; }
 .pbe-x { width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; background: #eee; color: #555; }
 .pbe-done { margin-left: auto; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid #d4d4d4; background: #fff; font-size: 13px; font-weight: 600; color: #111; }
 .pbe-empty span { font-size: 14px; color: #777; }

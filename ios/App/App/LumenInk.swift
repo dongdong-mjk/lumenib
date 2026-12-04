@@ -853,6 +853,7 @@ struct WebInkConfig {
     var eraserWhole = true     // 획 통째로 지우기 (부분 지우기는 웹이 잘라요)
     var lasso = false
     var ui: [(CGRect, CGFloat)] = [] // 종이 위 버튼·메뉴 (웹 화면 좌표, 둥근 정도)
+    var ui2: [[Any]]? = nil          // 새 방식: 모양들 (종이 스크롤 안쪽 좌표). 있으면 ui 대신 써요
     var sel: CGRect? = nil     // 고른 상자 자리 (웹 화면 좌표). 이 근처에서 시작하면 옮기기·크기·회전이라 웹이 그려요
     var color = "#111111"
     var width = 2.6            // 종이 단위
@@ -891,6 +892,7 @@ struct WebInkConfig {
         exclude = (b["exclude"] as? [Any] ?? []).compactMap(r)
         pages = (b["pages"] as? [Any] ?? []).compactMap(r)
         sel = r(b["sel"])
+        ui2 = b["ui2"] as? [[Any]]
         ui = (b["ui"] as? [[Any]] ?? []).compactMap { a in
             let n = a.compactMap { ($0 as? NSNumber)?.doubleValue }
             return n.count == 5 ? (CGRect(x: n[0], y: n[1], width: n[2], height: n[3]), CGFloat(n[4])) : nil
@@ -1436,7 +1438,7 @@ final class NoteInkView: UIView {
     func setUIHoles(_ rects: [(CGRect, CGFloat)]) {
         let key = rects.flatMap { [$0.0.minX.rounded(), $0.0.minY.rounded(), $0.0.width.rounded(), $0.0.height.rounded(), $0.1] }
         if key == uiKey { return }
-        uiKey = key
+        uiKey = key; uiShapeKey = ""
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         if rects.isEmpty { layer.mask = nil; return }
@@ -1445,6 +1447,45 @@ final class NoteInkView: UIView {
         path.addRect(bounds)
         for (r, rad) in rects { path.addRoundedRect(in: r, cornerWidth: min(rad, r.width / 2 - 0.01), cornerHeight: min(rad, r.height / 2 - 0.01)) }
         m.path = path; m.fillRule = .evenOdd; m.fillColor = UIColor.black.cgColor
+        m.frame = bounds
+        layer.mask = m
+    }
+
+    /// 버튼·아이콘 자리 비우기 (새 방식). 모양은 이 판 좌표(= 종이 스크롤 안쪽 좌표)라 판과 같이 스크롤돼요.
+    /// ["r", x, y, w, h, 둥근 정도] · ["c", x, y, 반지름] · ["l", 굵기, x0, y0, x1, y1, ...] (둥근 끝 선 = 아이콘 획 + 흰 테두리)
+    /// 겹친 모양은 합쳐서 판 전체에서 빼요: 테두리가 매끄럽고(확대해도 계단 없음) 겹쳐도 다시 메워지지 않아요 (12/4)
+    private var uiShapeKey = ""
+    func setUIShapes(_ items: [[Any]]) {
+        let key = "\(bounds.size)|" + items.map { $0.map { "\($0)" }.joined(separator: ",") }.joined(separator: ";")
+        if key == uiShapeKey { return }
+        uiShapeKey = key; uiKey = []
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let holes = CGMutablePath()
+        for a in items {
+            guard let k = a.first as? String else { continue }
+            let n = a.dropFirst().compactMap { ($0 as? NSNumber).map { CGFloat($0.doubleValue) } }
+            switch k {
+            case "r" where n.count == 5:
+                let r = CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
+                guard r.width > 0.5, r.height > 0.5 else { continue }
+                let c = max(0, min(n[4], r.width / 2 - 0.01, r.height / 2 - 0.01))
+                holes.addPath(CGPath(roundedRect: r, cornerWidth: c, cornerHeight: c, transform: nil))
+            case "c" where n.count == 3:
+                holes.addEllipse(in: CGRect(x: n[0] - n[2], y: n[1] - n[2], width: n[2] * 2, height: n[2] * 2))
+            case "l" where n.count >= 5:
+                let p = CGMutablePath()
+                p.move(to: CGPoint(x: n[1], y: n[2]))
+                var i = 3
+                while i + 1 < n.count { p.addLine(to: CGPoint(x: n[i], y: n[i + 1])); i += 2 }
+                holes.addPath(p.copy(strokingWithWidth: n[0], lineCap: .round, lineJoin: .round, miterLimit: 10))
+            default: break
+            }
+        }
+        if holes.isEmpty { layer.mask = nil; return }
+        let m = (layer.mask as? CAShapeLayer) ?? CAShapeLayer()
+        m.path = CGPath(rect: bounds, transform: nil).subtracting(holes, using: .winding)
+        m.fillRule = .nonZero; m.fillColor = UIColor.black.cgColor
         m.frame = bounds
         layer.mask = m
     }

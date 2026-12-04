@@ -99,8 +99,8 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         webView?.configuration.userContentController.add(self, name: "lumenibMenuButton") // 메뉴 단추 자체를 앱이 그려요 (55~)
         // 설정 화면에 보이는 버전: 앱이 실제 버전·빌드 번호를 알려줘요 (예전엔 웹에 1.0 (40)으로 고정, 56~)
         let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") + " (" + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") + ")"
-        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true;", completionHandler: nil)
+        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true;", completionHandler: nil)
         if let web = webView {
             topBar.frame = web.bounds
             topBar.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -286,7 +286,13 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         sv.bringSubviewToFront(noteInk)
         noteInkOn = true
         // 판을 붙이기 전에 받은 버튼 자리도 바로 비워요 (노트를 막 열었을 때 버튼 위로 글씨가 겹쳐 보이던 것)
-        noteInk.setUIHoles(inkConfig.ui.map { (noteInk.convert($0.0, from: web), $0.1) })
+        applyUIHoles()
+    }
+    /// 종이 위 버튼·아이콘 자리를 글씨 판에서 비워요. 새 웹은 모양(ui2, 판 좌표)으로, 예전 웹은 화면 좌표 상자(ui)로 보내요
+    private func applyUIHoles() {
+        guard noteInk.superview != nil, let web = webView else { return }
+        if let u2 = inkConfig.ui2 { noteInk.setUIShapes(u2) }
+        else { noteInk.setUIHoles(inkConfig.ui.map { (noteInk.convert($0.0, from: web), $0.1) }) }
     }
     // 손을 뗀 뒤: 웹이 새 배율로 종이를 다시 깔고 스크롤 자리를 옮기는 건 웹 화면이 실제로 바뀌는 순간(조금 뒤)에 보여요.
     // 앱이 먼저 바꾸면 한 번 깜빡이고, 축소 땐 글씨가 종이 밖에 잠깐 보였어요 (11/24).
@@ -796,7 +802,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             let c = WebInkConfig(body)
             inkConfig = c
             inkOverlay.config = c
-            if noteInk.superview != nil, let web = webView { noteInk.setUIHoles(c.ui.map { (noteInk.convert($0.0, from: web), $0.1) }) }
+            applyUIHoles()
             return
         }
         if action == "theme", let t = body["value"] as? String {

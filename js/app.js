@@ -2435,6 +2435,27 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     return runs.map(([x, y, w, h]) => [left + x, top + y, w, h, 0]);
   }
   window.__iconHalo = iconHalo; // 점검용
+  // 새 앱(__lumenibUI2): 구멍을 모양(둥근 상자 r · 동그라미 c · 둥근 끝 선 l)으로, 종이 스크롤 안쪽 좌표로 보내요.
+  // 앱이 매끄러운 테두리로 비우고(확대해도 안 깨져요), 구멍이 글씨 판과 같이 스크롤돼서 스크롤 중에 끄지 않아도 돼요 (12/4 민정님)
+  const RS_PTS = (() => { const a = [14, 3, 14, 5]; for (let i = 1; i <= 8; i++) { const t = (Math.PI / 2) * i / 8; a.push(5 + 9 * Math.cos(t), 5 + 9 * Math.sin(t)); } a.push(3, 14); return a; })();
+  function iconShapes(type, left, top, size, cx, cy) {
+    const k = size / (type === 'rs' ? 16 : 24), P = (x, y) => [cx(left + x * k), cy(top + y * k)];
+    if (type === 'grip') return [[9, 6], [15, 6], [9, 12], [15, 12], [9, 18], [15, 18]].map(([x, y]) => ['c', ...P(x, y), 1.6 * k + HALO]);
+    if (type === 'x') return [['l', 2 * k + 2 * HALO, ...P(6, 6), ...P(18, 18)], ['l', 2 * k + 2 * HALO, ...P(18, 6), ...P(6, 18)]];
+    const pts = []; for (let i = 0; i < RS_PTS.length; i += 2) pts.push(...P(RS_PTS[i], RS_PTS[i + 1]));
+    return [['l', 2.6 * k + 2 * HALO, ...pts]];
+  }
+  function uiShapes(p, els) {
+    const se = p.scrollEl, sr = se.getBoundingClientRect();
+    const cx = (x) => +(x - sr.left + se.scrollLeft - se.clientLeft).toFixed(2), cy = (y) => +(y - sr.top + se.scrollTop - se.clientTop).toFixed(2);
+    return els.flatMap((el) => {
+      if (el.matches('.cite-ui button')) { const g = el.querySelector('svg')?.getBoundingClientRect(); return g && g.width ? iconShapes(el.matches('.cite-grip') ? 'grip' : 'x', g.left, g.top, g.width, cx, cy) : []; }
+      const r = el.getBoundingClientRect();
+      if (el.matches('.cite-rs')) { const k = r.width / 28; return r.width ? iconShapes('rs', r.right - 19 * k, r.bottom - 19 * k, 16 * k, cx, cy) : []; }
+      return r.width && r.height ? [['r', cx(r.left), cy(r.top), +r.width.toFixed(2), +r.height.toFixed(2), Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.width / 2, r.height / 2)]] : [];
+    });
+  }
+  window.__uiShapes = () => { const p = ns.paper; return p ? uiShapes(p, [...p.scrollEl.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit')]) : []; }; // 점검용
   function sendInkConfig() {
     if (!nativeInk) return;
     const p = ns.paper;
@@ -2444,6 +2465,9 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     const pen = tool.type === 'pen';
     // 펜·형광펜은 네이티브가 그리고, 지우개·올가미는 네이티브가 펜슬을 받아 웹에 그대로 넘겨요(lumenibPointer)
     const btns = [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || [])].map(rect);
+    const uiEls = p?.citeDragging ? [] : [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || [])]
+      .filter((el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : true));
+    const ui2 = window.__lumenibUI2 && p?.scrollEl ? uiShapes(p, uiEls) : null;
     nativeInk.postMessage({
       action: 'inkConfig', enabled: on,
       tool: tool.type,
@@ -2454,8 +2478,8 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       eraserR: ERASER_SIZES[tool.eraserSize], eraserMode: tool.eraserMode,
       // 종이 위 버튼·메뉴 자리: 앱이 그리는 글씨가 그 위를 덮지 않게 비워요 (보이는 것만, 둥근 정도 포함)
       // 인용 아이콘(옮기기 · 빼기 · 너비 손잡이)은 버튼 전체가 아니라 아이콘 모양 자리만 비워요: 버튼 바탕이 없어서 그 둘레 글씨는 보여요 (11/26)
-      ui: p?.citeDragging || uiScrolling ? [] : [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || [])]
-        .filter((el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : true))
+      ...(ui2 ? { ui2 } : {}),
+      ui: ui2 || uiScrolling ? [] : uiEls
         .flatMap((el) => {
           // 인용 아이콘은 아이콘 모양을 따라 흰 테두리만큼 비워요 (12/4 민정님: 네모 상자 대신 아이콘에 흰 테두리)
           if (el.matches('.cite-ui button')) { const g = el.querySelector('svg')?.getBoundingClientRect(); return g && g.width ? iconHalo(el.matches('.cite-grip') ? 'grip' : 'x', g.left, g.top, g.width) : []; }
@@ -2472,6 +2496,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   // 스크롤하는 동안은 버튼 자리 비우기(ui)를 잠깐 꺼요: 앱의 구멍은 화면 기준이라 한 프레임 늦게 따라와서,
   // 버튼 바로 옆 글씨(인용 위 동그라미 등)가 스크롤할 때마다 깜빡였어요 (12/4 민정님 영상). 멈추면 다시 비워요
   if (nativeInk) { let q = 0; scrollEl.addEventListener('scroll', () => {
+    if (window.__lumenibUI2) return; // 새 앱은 구멍이 글씨 판과 같이 움직여요 (아래 scroll 듣기가 자리만 다시 알려요)
     uiScrolling = true; clearTimeout(uiScrollT);
     uiScrollT = setTimeout(() => { uiScrolling = false; sendInkConfig(); }, 180);
     if (q) return; q = requestAnimationFrame(() => { q = 0; sendInkConfig(); });

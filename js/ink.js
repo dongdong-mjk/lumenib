@@ -585,6 +585,7 @@ export class Paper {
       placeRs();
       if (this.selection?.cites?.has(c)) this.refreshSelBox(); // 올가미로 고른 인용이면 선택 테두리도 같이 (11/23)
       this.updateCiteCover(page);
+      this.onLayout?.(); // 아이콘 자리가 바뀌었으니 앱에 바로 알려요: 흰 테두리 구멍이 손잡이를 따라와요 (놓을 때만 붙던 것, 12/4)
     };
     rs.addEventListener('pointermove', (e) => {
       if (!rz || e.pointerId !== rz.id) return;
