@@ -1124,6 +1124,9 @@ final class NativeTopBar: UIView {
     // 바텀시트·확인 창이 떠 있을 때 헤더 위에 덮는 어두운 막 (웹 막과 같은 색, 누르면 웹 막을 누른 것처럼 닫혀요, 66~)
     private let dimView = UIView()
 
+    @objc private func appActive() {
+        for (_, nav) in groupNavs { (nav as? BarOnlyNav)?.refreshBar(); nav.view.isHidden = false }
+    }
     override init(frame: CGRect) {
         if #available(iOS 26.0, *) {
             let g = UIGlassEffect(style: .regular)
@@ -1133,6 +1136,7 @@ final class NativeTopBar: UIView {
             pill = UIView()
         }
         super.init(frame: frame)
+        NotificationCenter.default.addObserver(self, selector: #selector(appActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         backgroundColor = .clear
         isHidden = true
         pill.isUserInteractionEnabled = false
@@ -1902,6 +1906,23 @@ final class TimedAlert: UIAlertController {
 final class BarOnlyNav: UINavigationController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        navigationBar.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: view.bounds.height)
+    }
+    // 화면 맨 위(상태 막대 자리)에 걸쳐 있어서, 앱을 다시 열 때 시스템이 상태 막대만큼 바를 아래로 밀어 단추가 안 보였어요 (85).
+    // 안전 영역을 0으로 상쇄해 늘 이 작은 틀 안에 바가 꽉 차게 해요
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        let s = view.safeAreaInsets, a = additionalSafeAreaInsets
+        let want = UIEdgeInsets(top: -(s.top - a.top), left: -(s.left - a.left), bottom: -(s.bottom - a.bottom), right: -(s.right - a.right))
+        if want != a { additionalSafeAreaInsets = want }
+    }
+    /// 앱으로 돌아왔을 때 바·단추를 다시 세워요
+    func refreshBar() {
+        setNavigationBarHidden(false, animated: false)
+        let items = topViewController?.navigationItem.rightBarButtonItems
+        topViewController?.navigationItem.rightBarButtonItems = nil
+        topViewController?.navigationItem.rightBarButtonItems = items
+        view.setNeedsLayout(); view.layoutIfNeeded()
         navigationBar.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: view.bounds.height)
     }
 }
