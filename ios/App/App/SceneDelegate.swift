@@ -1572,7 +1572,8 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
             })
         }
         // iPad 창 바깥을 눌러 닫으면 '취소' (창에는 안 보여요)
-        ac.addAction(UIAlertAction(title: "취소", style: .cancel) { [weak self] _ in cleanup(); self?.js("window.lumenibSheetPick && window.lumenibSheetPick('')") })
+        let cancelled = { [weak self] in cleanup(); self?.js("window.lumenibSheetPick && window.lumenibSheetPick('')") }
+        ac.addAction(UIAlertAction(title: "취소", style: .cancel) { _ in cancelled() })
         if let pop = ac.popoverPresentationController {
             if let id = b["anchor"] as? String, !id.isEmpty, let item = topBar.anchorItem(id) {
                 pop.sourceItem = item // 사진 앱처럼 시스템 바 단추에서 펼쳐져요
@@ -1589,8 +1590,31 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         }
         ac.t0 = CACurrentMediaTime()
         let presenter = ((b["anchor"] as? String).flatMap { topBar.presenter(for: $0) }) ?? self // 단추가 든 내비게이션 화면에서 띄워요 (82~)
+        // 펼쳐지는 동안(약 1초)엔 iPad가 터치를 안 받아요. 그 사이 바깥 터치는 따로 띄운 투명 창이 받아서
+        // 창을 바로 흐리게 접고, 펼치기가 끝나는 순간 조용히 닫아요 (사진 앱처럼 언제든 바로 꺼지게, 90~)
+        var abort = false
+        let catcher = SheetTapCatcher(scene: view.window?.windowScene)
+        catcher?.isInside = { [weak ac] pt in
+            guard let v = ac?.view, let w = v.window else { return false }
+            return v.convert(v.bounds, to: w).insetBy(dx: -4, dy: -4).contains(pt)
+        }
+        catcher?.onOutside = { [weak ac] in
+            guard let ac, !abort else { return }
+            abort = true
+            let box = ac.presentationController?.containerView ?? ac.view
+            UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+                box?.alpha = 0
+                ac.view.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
+            }
+            cancelled()
+        }
         presenter.present(ac, animated: true) { [weak self, weak ac] in
+            catcher?.close()
             guard let ac else { return }
+            if abort { // 펼치는 중에 바깥을 눌렀으면 끝나자마자 바로 닫아요 (이미 흐려져 있어요)
+                ac.dismiss(animated: false)
+                return
+            }
             let now = CACurrentMediaTime()
             let wait = Int(((ac.tWill ?? now) - ac.t0) * 1000), anim = Int((now - (ac.tWill ?? ac.t0)) * 1000)
             self?.js("window.lumenibPerf && window.lumenibPerf('sheet', \(wait + anim), '\(variant)', \(wait), \(anim))")
@@ -1990,5 +2014,34 @@ final class TimedPopover: UIViewController {
             y += 48 + (i < buttons.count - 1 ? 8 : 0)
         }
         preferredContentSize = CGSize(width: W, height: y + pad)
+    }
+}
+
+/// 기본 확인 창이 펼쳐지는 동안 바깥 터치를 받는 투명 창 (90~). 창 안쪽 터치는 그대로 아래로 넘겨요
+final class SheetTapCatcher: UIWindow {
+    var onOutside: (() -> Void)?
+    var isInside: ((CGPoint) -> Bool)?
+    private static var current: SheetTapCatcher?
+    init?(scene: UIWindowScene?) {
+        guard let scene else { return nil }
+        super.init(windowScene: scene)
+        windowLevel = .alert + 1
+        backgroundColor = .clear
+        let vc = UIViewController(); vc.view.backgroundColor = .clear
+        rootViewController = vc
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        vc.view.addGestureRecognizer(tap)
+        isHidden = false
+        Self.current = self
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if isInside?(point) == true { return nil }
+        return super.hitTest(point, with: event)
+    }
+    @objc private func tapped() { onOutside?(); close() }
+    func close() {
+        isHidden = true
+        if Self.current === self { Self.current = nil }
     }
 }
