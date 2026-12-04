@@ -613,6 +613,16 @@ export async function run() {
     return Math.hypot(lc[0] - ec[0], lc[1] - ec[1]) < 0.5 || '작은 원의 끝이 잘려요';
   });
 
+  await check('앱이 글씨를 그릴 때: 노트를 열면(배치) 글씨 목록이 앱에 넘어감 (12/4 한 장 종이에서 빠졌던 것)', async () => {
+    const P = window.__lumenibPaper, n = P.note.pages[0].strokes.length;
+    const had = window.webkit, nat = P.nativeCanvas, msgs = [];
+    window.webkit = { messageHandlers: { ...(had?.messageHandlers || {}), lumenibCanvas: { postMessage: (m) => msgs.push(m) } } };
+    try { P.nativeCanvas = true; P.layout(); await wait(50); }
+    finally { P.nativeCanvas = nat; if (had) window.webkit = had; else delete window.webkit; P.markDirty(); P.flushPages(); }
+    const pg = msgs.filter((m) => m.action === 'notePage').at(-1);
+    if (!pg) return '앱에 글씨를 안 넘겨요';
+    return pg.ids.length === n || '넘긴 글씨 수가 달라요 ' + [pg.ids.length, n];
+  });
   await check('형광펜이 급히 되돌아 꺾여도 안쪽에 흰 틈이 없음', async () => {
     const P = window.__lumenibPaper, pg = P.pages[0], arr = P.note.pages[0].strokes;
     // 오른쪽으로 가다 굵기보다 좁게 U턴해서 돌아오는 형광펜
