@@ -409,18 +409,22 @@ export async function run() {
     undo(); await settle();
     return !old || '글씨가 따라오지 않았어요';
   });
-  await check('인용을 다음 장으로 옮기기 · 되돌리기 · 자리 유지', async () => {
-    const pages = $$('.page'); if (pages.length < 2) return '2쪽이 없음';
+  await check('인용을 한 장(A4) 높이 아래로 옮기기 · 되돌리기 · 자리 유지 (한 장 종이)', async () => {
+    const P = window.__lumenibPaper, pg = $$('.page')[0];
+    if (P.sheetH < 1300) return '종이가 짧음 ' + P.sheetH;
     se.scrollTop = 0; await wait(100);
+    const y0 = P.note.citations[0].y;
     const grip = $('.cite-grip'), g = grip.getBoundingClientRect();
     pe(grip, 'pointerdown', g.left + 5, g.top + 5, 903);
-    pages[1].scrollIntoView(); await wait(150);
-    const r2 = pages[1].getBoundingClientRect();
-    pe(window, 'pointermove', g.left + 5, r2.top + 120, 903); pe(window, 'pointerup', g.left + 5, r2.top + 120, 903); await wait(400);
-    if (!$$('.page')[1].querySelector('.cite-block')) return '2쪽으로 안 넘어감';
+    const k = pg.getBoundingClientRect().height / P.sheetH;
+    se.scrollTop += (1150 - y0) * k; await wait(150);
+    const pr = pg.getBoundingClientRect(), ty = pr.top + 1150 * k;
+    pe(window, 'pointermove', g.left + 5, ty, 903); pe(window, 'pointerup', g.left + 5, ty, 903); await wait(400);
+    const c = P.note.citations.find((q) => q.y > 1027);
+    if (!c || c.page !== 0) return '장 경계 아래로 안 넘어감 ' + JSON.stringify(P.note.citations.map((q) => [q.page, Math.round(q.y)]));
     const st = se.scrollTop;
     undo(); await wait(400);
-    if (!$$('.page')[0].querySelector('.cite-block')) return '되돌리기 안 됨';
+    if (P.note.citations.some((q) => q.y > 1027)) return '되돌리기 안 됨';
     return Math.abs(se.scrollTop - st) < 2 || '되돌리기 후 스크롤이 튐 ' + [st, se.scrollTop];
   });
   await check('올가미로 인용 고르면 위의 글씨도 같이', async () => {
@@ -618,7 +622,7 @@ export async function run() {
     for (let i = 0; i <= 60; i++) pts.push(260 - i, 958, 0.5);
     const hs = { tool: 'hl', color: '#7ccfa0', w: 18, a: 0.42, st: 0, pts, t: Date.now() };
     arr.push(hs); P.drawPage(pg);
-    const cv = pg.base, rr = cv.width / 726, ctx = cv.getContext('2d');
+    const cv = pg.tiles[0].base, rr = cv.width / 726, ctx = cv.getContext('2d');
     let minA = 255;
     for (let x = 215; x <= 255; x += 2) for (let y = 950; y <= 958; y += 1) { const a = ctx.getImageData(Math.round(x * rr), Math.round(y * rr), 1, 1).data[3]; if (a < minA) minA = a; }
     arr.splice(arr.indexOf(hs), 1); P.drawPage(pg);
@@ -650,9 +654,9 @@ export async function run() {
     if (!grip) return '인용 손잡이 없음';
     const gg = grip.getBoundingClientRect();
     pe(grip, 'pointerdown', gg.left + 5, gg.top + 5, 981); pe(window, 'pointermove', gg.left + 5, gg.top + 45, 981);
-    const during = pg.ink.style.clipPath;
+    const during = pg.tiles[0].ink.style.clipPath;
     pe(window, 'pointerup', gg.left + 5, gg.top + 45, 981); await settle();
-    const after = pg.ink.style.clipPath;
+    const after = pg.tiles[0].ink.style.clipPath;
     undo(); await settle();
     if (!during || !during.includes('evenodd')) return '끄는 동안 아래 글씨가 비쳐요';
     if (after) return '놓은 뒤에도 구멍이 남아요';
@@ -670,22 +674,23 @@ export async function run() {
     return true;
   });
 
-  await check('올가미로 인용·글씨를 다음 장으로 옮기기 · 되돌리기', async () => {
+  await check('올가미로 인용·글씨를 장 경계 아래로 옮기기 · 되돌리기 (한 장 종이)', async () => {
     se.scrollTop = 0; await wait(100);
-    const p0 = $$('.page')[0], pr = p0.getBoundingClientRect();
+    const P = window.__lumenibPaper, p0 = $$('.page')[0], pr = p0.getBoundingClientRect();
     const cb = p0.querySelector('.cite-block'); if (!cb) return '인용 없음';
-    const top = cb.getBoundingClientRect().top - pr.top;
+    const k = pr.height / P.sheetH, top = cb.getBoundingClientRect().top - pr.top;
     tool('lasso'); await settle();
     stroke(box(480, top - 10, 560, top + 30)); await settle();
     if (!$('.lasso-menu')) return '안 골라짐';
     const c = base(), r = c.getBoundingClientRect();
     pe(c, 'pointerdown', r.left + 520, r.top + top + 10);
-    $$('.page')[1].scrollIntoView(); await wait(200);
-    const r2 = $$('.page')[1].getBoundingClientRect();
-    pe(c, 'pointermove', r.left + 520, r2.top + 150); pe(c, 'pointerup', r.left + 520, r2.top + 150); await settle();
-    if (!$$('.page')[1].querySelector('.cite-block')) return '2쪽으로 안 넘어감';
+    const dy = 1100 - top / k;
+    se.scrollTop += dy * k; await wait(200);
+    const r2 = c.getBoundingClientRect();
+    pe(c, 'pointermove', r2.left + 520, r2.top + top + 10 + dy * k); pe(c, 'pointerup', r2.left + 520, r2.top + top + 10 + dy * k); await settle();
+    if (!P.note.citations.some((q) => q.y > 1027)) return '장 경계 아래로 안 넘어감 ' + JSON.stringify(P.note.citations.map((q) => Math.round(q.y)));
     undo(); await settle();
-    return !!$$('.page')[0].querySelector('.cite-block') && !$$('.page')[1].querySelector('.cite-block') || '되돌리기 안 됨';
+    return !P.note.citations.some((q) => q.y > 1027) || '되돌리기 안 됨';
   });
   await check('인용 상자 너비 조절 · 가로로도 옮기기 · 되돌리기', async () => {
     se.scrollTop = 0; await wait(100);

@@ -2483,7 +2483,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       relayLast = [x, y];
       if (type === 'down') {
         const pageEl = document.elementFromPoint(x, y)?.closest('.page');
-        relayTarget = p.pages.find((q) => q?.el === pageEl)?.base || null;
+        relayTarget = p.pages.find((q) => q?.el === pageEl)?.el || null; // 긴 종이 한 장이 펜 입력을 받아요
       }
       if (!relayTarget) return false;
       relayTarget.dispatchEvent(new PointerEvent(type === 'down' ? 'pointerdown' : type === 'up' ? 'pointerup' : type === 'cancel' ? 'pointercancel' : 'pointermove',
@@ -2568,7 +2568,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     pdfBusy = true;
     // 앱이 글씨를 그리는 중이면 종이 캔버스에는 글씨가 없어요. 내보내는 동안만 웹이 직접 그려요 (11/24: PDF에 손글씨가 빠지던 것)
     const nat = p.nativeCanvas;
-    if (nat) { p.nativeCanvas = false; for (const pg of p.pages) if (pg) pg.dirty = true; }
+    if (nat) { p.nativeCanvas = false; p.markDirty(); }
     track('note_pdf_export');
     toast('PDF 만드는 중…', 60000);
     try {
@@ -2579,16 +2579,23 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       const n = p.note;
       // 연속 페이지 (12/4 민정님): 자르지 않고 긴 종이 한 장 그대로. 쓴 곳 끝까지 (끝의 빈 장은 빼요)
       // PDF 한 쪽은 높이 한도(14400pt, A4 17장쯤)가 있어서, 그보다 길면 그 한도마다 다음 쪽으로 이어요
-      const used = (i) => i === 0 || n.pages[i]?.strokes.length || n.citations.some((c) => c.page === i);
-      let lastUsed = 0;
-      for (const pg of p.pages) if (pg && used(pg.i)) lastUsed = Math.max(lastUsed, pg.i);
-      const pages = p.pages.filter((pg) => pg && pg.i <= lastUsed);
+      // 긴 종이를 A4 높이씩 찍어 이어 붙여요 (한 번에 찍으면 아이패드 캔버스 한도를 넘어요)
+      const sheet = p.pages[0], el = sheet.el;
+      const pages = sheet.tiles.slice(0, p.usedTiles());
       const W = 595.28, H = 841.89, PER = Math.floor(14400 / H);
       let doc = null;
+      el.setAttribute('data-pdf-sheet', '');
       for (let i = 0; i < pages.length; i++) {
-        const el = pages[i].el;
+        const t = pages[i];
         const shot = await window.html2canvas(el, {
           scale: Math.min(3, 1400 / el.offsetWidth), backgroundColor: '#ffffff', logging: false,
+          // 복사본 종이를 이 조각 높이로 줄이고 안의 것을 조각 위치만큼 올려서 찍어요 (x·y 자르기는 스크롤 안 종이에서 어긋났어요)
+          height: t.hc,
+          onclone: (d) => {
+            const c = d.querySelector('[data-pdf-sheet]'); if (!c) return;
+            c.style.height = t.hc + 'px'; c.style.overflow = 'hidden';
+            for (const ch of c.children) ch.style.transform = `translateY(${-t.off}px)`;
+          },
           ignoreElements: (x) => x.classList && (x.classList.contains('page-ui') || x.classList.contains('live') || x.classList.contains('lasso-menu')),
         });
         const k = i % PER, size = [W, H * Math.min(PER, pages.length - i + k)];
@@ -2596,6 +2603,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
         else if (k === 0) doc.addPage(size);
         doc.addImage(shot.toDataURL('image/jpeg', 0.9), 'JPEG', 0, k * H, W, H);
       }
+      el.removeAttribute('data-pdf-sheet');
       const name = `${n.date || todayISO()} ${(n.title || (n.passages.length ? refList(n) : '설교 노트')).replace(/[\\/:*?"<>|]/g, ' ')}.pdf`;
       const file = new File([doc.output('blob')], name, { type: 'application/pdf' });
       toast('PDF가 준비됐어요', 1500);
