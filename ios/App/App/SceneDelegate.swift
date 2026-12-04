@@ -1035,7 +1035,21 @@ final class NativeTopBar: UIView {
     /// 액션시트를 띄울 기준 단추 (웹이 보낸 메뉴 이름)
     func anchorView(_ act: String) -> UIView? { iconBtns["styled:" + act] ?? iconBtns[act] }
     func anchorItem(_ act: String) -> UIBarButtonItem? { for d in groupBarItems.values { if let i = d[act] { return i } }; return nil }
-    private(set) var itemRects: [String: CGRect] = [:] // 묶음 단추들의 웹 자리 (시험: 일반 창으로 띄울 때 기준)
+    private(set) var itemRects: [String: CGRect] = [:] // 묶음 단추들의 웹 자리 (확인 창이 펼쳐지는 기준)
+    private var itemGroup: [String: String] = [:]
+    func groupRect(containing act: String) -> CGRect? {
+        guard let g = itemGroup[act] else { return nil }
+        let rs = itemGroup.filter { $0.value == g }.compactMap { itemRects[$0.key] }
+        guard var u = rs.first else { return nil }
+        for r in rs.dropFirst() { u = u.union(r) }
+        return u
+    }
+    /// 확인 창이 떠 있는 동안 그 알약을 숨겨요 (알약이 창으로 바뀐 것처럼). 숨겼으면 true
+    func setGroupHidden(containing act: String, _ hidden: Bool) -> Bool {
+        guard let g = itemGroup[act], let bar = groupBars[g] else { return false }
+        UIView.animate(withDuration: hidden ? 0.12 : 0.2) { bar.alpha = hidden ? 0 : 1 }
+        return true
+    }
 
     private func showGroupBar(_ g: String, _ list: [[String: Any]], _ r: CGRect) {
         let bar: UINavigationBar
@@ -1058,6 +1072,7 @@ final class NativeTopBar: UIView {
         for it in list.reversed() { // 오른쪽 끝부터
             let act = it["act"] as? String ?? ""
             if let rr = Self.rect(it["rect"]) { itemRects[act] = rr }
+            itemGroup[act] = g
             let item = items[act] ?? UIBarButtonItem()
             items[act] = item
             if (it["kind"] as? String) == "menu" {
@@ -1503,50 +1518,42 @@ final class NativeTopBar: UIView {
 // 사진 바꾸기: 보관함은 iPad 기본 사진 고르기 창(PHPicker), 사진 찍기는 기본 카메라. 고른 사진은 정사각형 512 JPEG로 웹에 넘겨요
 extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
     // 웹 단추 자리에서 뜨는 iPad 기본 액션시트 (12/1 피그마 Action Sheet: 안내 문장 + 단추). 고르면 웹에 알려요
+    // 확인 창 (12/4): 사진 앱처럼 ⋯ 알약에서 펼쳐지지만, 앱이 직접 그려서 뜨는 중에도 바깥을 누르면 바로 접혀요.
+    // (iPad 기본 액션시트는 다 뜰 때까지 1초 넘게 손을 안 받았어요: 79에서 잰 값)
+    private static var sheet: LumenSheet?
     private func presentActionSheet(_ b: [String: Any]) {
         guard let web = webView else { return }
-        let msg = (b["message"] as? String) ?? ""
-        let ac = UIAlertController(title: nil, message: msg.isEmpty ? nil : msg, preferredStyle: .actionSheet)
-        for btn in (b["buttons"] as? [[String: Any]]) ?? [] {
-            let id = btn["id"] as? String ?? ""
-            let style: UIAlertAction.Style = (btn["danger"] as? Bool) == true ? .destructive : .default
-            let confirm = b["confirm"] as? String
-            ac.addAction(UIAlertAction(title: btn["title"] as? String ?? "", style: style) { [weak self] _ in
-                if let confirm { self?.js("window.lumenibMenuPick && window.lumenibMenuPick('\(confirm)')") }
-                else { self?.js("window.lumenibSheetPick && window.lumenibSheetPick('\(id)')") }
-            })
+        Self.sheet?.dismiss(animated: false)
+        // 기준 자리: ⋯가 든 알약(묶음) 전체. 못 찾으면 웹이 알려준 단추 자리
+        var anchor = CGRect.zero
+        let id = (b["anchor"] as? String) ?? ""
+        if !id.isEmpty, let r = topBar.groupRect(containing: id) ?? topBar.itemRects[id] {
+            anchor = topBar.convert(r, to: view)
+        } else if let a = b["rect"] as? [Any], a.count == 4 {
+            let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
+            anchor = web.convert(CGRect(x: v[0], y: v[1], width: v[2], height: v[3]), to: view)
         }
-        // iPad 창 바깥을 눌러 닫으면 '취소' (창에는 안 보여요)
-        ac.addAction(UIAlertAction(title: "취소", style: .cancel) { [weak self] _ in self?.js("window.lumenibSheetPick && window.lumenibSheetPick('')") })
-        // 시험용 표시를 켠 기기: 띄우는 방식 세 가지를 번갈아 써 보며 바깥 터치가 언제부터 되는지 비교해요 (12/3, 79)
-        //  morph = 단추에서 펼쳐짐(사진 앱) · rect = 단추 자리에서 일반 창 · instant = 움직임 없이 바로
-        let variants = ["morph", "rect", "instant"]
-        let variant = (b["debug"] as? Bool) == true ? variants[Self.sheetTry % 3] : "morph"
-        if (b["debug"] as? Bool) == true { Self.sheetTry += 1 }
-        if let pop = ac.popoverPresentationController {
-            // 사진 앱처럼: 누른 앱 단추에서 바로 펼쳐져요 (화살표 없이). 단추를 못 찾으면 웹 자리에서
-            if variant != "rect", let id = b["anchor"] as? String, !id.isEmpty, let item = topBar.anchorItem(id) {
-                pop.sourceItem = item // 사진 앱처럼 시스템 바 단추에서 펼쳐져요
-            } else if let id = b["anchor"] as? String, !id.isEmpty, let v = topBar.anchorView(id), !v.isHidden {
-                pop.sourceItem = v
-            } else if variant == "rect", let id = b["anchor"] as? String, let rr = topBar.itemRects[id] {
-                pop.sourceView = topBar; pop.sourceRect = rr
+        let confirm = b["confirm"] as? String
+        let buttons: [(String, String, Bool)] = ((b["buttons"] as? [[String: Any]]) ?? []).map {
+            ($0["id"] as? String ?? "", $0["title"] as? String ?? "", ($0["danger"] as? Bool) == true)
+        }
+        let groupHidden = topBar.setGroupHidden(containing: id, true) // 알약이 창으로 바뀌는 느낌: 뜨는 동안 알약은 숨겨요
+        let sh = LumenSheet(message: (b["message"] as? String) ?? "", buttons: buttons, anchor: anchor, in: view)
+        sh.overrideUserInterfaceStyle = topBar.overrideUserInterfaceStyle
+        sh.onClose = { [weak self] picked in
+            guard let self else { return }
+            if groupHidden { _ = self.topBar.setGroupHidden(containing: id, false) }
+            Self.sheet = nil
+            if let picked {
+                if let confirm { self.js("window.lumenibMenuPick && window.lumenibMenuPick('\(confirm)')") }
+                else { self.js("window.lumenibSheetPick && window.lumenibSheetPick('\(picked)')") }
             } else {
-                pop.sourceView = web
-                if let a = b["rect"] as? [Any], a.count == 4 {
-                    let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
-                    pop.sourceRect = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
-                }
+                self.js("window.lumenibSheetPick && window.lumenibSheetPick('')")
             }
-            pop.permittedArrowDirections = []
         }
-        let t0 = CACurrentMediaTime()
-        present(ac, animated: variant != "instant") { [weak self] in
-            // 창이 다 떠서 손을 받기 시작한 때까지 걸린 시간 (Clarity 태그 perf_sheet, 12/1). 이 시간 동안은 바깥을 눌러도 안 닫혀요
-            self?.js("window.lumenibPerf && window.lumenibPerf('sheet', \(Int((CACurrentMediaTime() - t0) * 1000)), '\(variant)')")
-        }
+        Self.sheet = sh
+        sh.show()
     }
-    private static var sheetTry = 0
 
     func menuPicked(_ id: String) {
         switch id {
@@ -1657,4 +1664,108 @@ final class StyledMenuButton: UIButton {
 
 final class ScribbleBlocker: NSObject, UIScribbleInteractionDelegate {
     func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool { false }
+}
+
+// 확인 창 (피그마 Action Sheet · 사진 앱 iPad 모양): 유리 카드 + 안내 문장 + 큰 단추.
+// ⋯ 알약 자리에서 오른쪽 위를 기준으로 펼쳐지고, 바깥을 누르면 언제든 바로 같은 자리로 접혀요 (12/4)
+final class LumenSheet: UIView {
+    var onClose: ((String?) -> Void)?
+    private let card: UIView
+    private let anchor: CGRect
+    private var closing = false
+
+    init(message: String, buttons: [(String, String, Bool)], anchor: CGRect, in host: UIView) {
+        self.anchor = anchor
+        if #available(iOS 26.0, *) {
+            let g = UIGlassEffect(style: .regular)
+            let v = UIVisualEffectView(effect: g)
+            v.cornerConfiguration = .corners(radius: .fixed(30))
+            card = v
+        } else {
+            let v = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
+            v.layer.cornerRadius = 30; v.clipsToBounds = true
+            card = v
+        }
+        super.init(frame: host.bounds)
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        backgroundColor = .clear
+        let content = (card as? UIVisualEffectView)?.contentView ?? card
+        let W: CGFloat = 300, pad: CGFloat = 12
+        var y = pad
+        if !message.isEmpty {
+            let l = UILabel()
+            l.text = message; l.numberOfLines = 0
+            l.font = .systemFont(ofSize: 16); l.textColor = .label
+            let w = W - pad * 2 - 24
+            let h = ceil(l.sizeThatFits(CGSize(width: w, height: 1000)).height)
+            l.frame = CGRect(x: pad + 12, y: y + 8, width: w, height: h)
+            content.addSubview(l)
+            y += h + 16 + 12
+        }
+        for (i, b) in buttons.enumerated() {
+            var cfg = UIButton.Configuration.filled()
+            cfg.title = b.1
+            cfg.cornerStyle = .capsule
+            cfg.baseBackgroundColor = .tertiarySystemFill
+            cfg.baseForegroundColor = b.2 ? .systemRed : .label
+            cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 17, weight: .semibold); return a }
+            let btn = UIButton(configuration: cfg)
+            btn.frame = CGRect(x: pad, y: y, width: W - pad * 2, height: 48)
+            btn.addAction(UIAction { [weak self] _ in self?.close(picked: b.0) }, for: .touchUpInside)
+            content.addSubview(btn)
+            y += 48 + (i < buttons.count - 1 ? 8 : 0)
+        }
+        y += pad
+        // 오른쪽 위를 알약의 오른쪽 위에 맞춰요 (사진 앱처럼 알약 자리에서 펼쳐짐)
+        let x = max(12, min(host.bounds.width - W - 12, anchor.maxX - W))
+        let top = anchor.isEmpty ? 80 : anchor.minY
+        card.frame = CGRect(x: x, y: top, width: W, height: y)
+        addSubview(card)
+        host.addSubview(self)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(outside(_:)))
+        tap.cancelsTouchesInView = false
+        addGestureRecognizer(tap)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    // 카드 밖은 어디를 눌러도(뜨는 중이어도) 바로 접혀요. 카드 안은 단추가 받아요
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let v = super.hitTest(point, with: event)
+        return v ?? self
+    }
+    @objc private func outside(_ g: UITapGestureRecognizer) {
+        if !card.frame.contains(g.location(in: self)) { close(picked: nil) }
+    }
+
+    // 알약 자리(오른쪽 위)를 중심으로 작게 → 제 크기로
+    private func originTransform() -> CGAffineTransform {
+        let s: CGFloat = 0.25
+        let ax = anchor.isEmpty ? card.frame.maxX - 22 : anchor.midX, ay = anchor.isEmpty ? card.frame.minY + 22 : anchor.midY
+        let dx = (ax - card.center.x) * (1 - s), dy = (ay - card.center.y) * (1 - s)
+        return CGAffineTransform(translationX: dx, y: dy).scaledBy(x: s, y: s)
+    }
+    func show() {
+        card.transform = originTransform()
+        card.alpha = 0
+        UIView.animate(withDuration: 0.42, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+            self.card.transform = .identity
+            self.card.alpha = 1
+        }
+    }
+    func dismiss(animated: Bool) {
+        guard !closing else { return }
+        closing = true
+        let done = { self.removeFromSuperview() }
+        if !animated { done(); return }
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseIn, .beginFromCurrentState, .allowUserInteraction], animations: {
+            self.card.transform = self.originTransform()
+            self.card.alpha = 0
+        }, completion: { _ in done() })
+    }
+    private func close(picked: String?) {
+        guard !closing else { return }
+        isUserInteractionEnabled = false
+        dismiss(animated: true)
+        onClose?(picked)
+    }
 }
