@@ -2401,6 +2401,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   // 툴바·메뉴·지우개·올가미·스크롤은 모두 지금 웹 그대로. 네이티브가 알아야 할 것(도구·색·굵기·펜 설정·배율·종이 영역)을 보내요.
   const nativeInk = window.webkit?.messageHandlers?.lumenibNative;
   window.__nativeInk = !!nativeInk;
+  let uiScrolling = false, uiScrollT = 0; // 스크롤 중 (아래 scroll 듣기)
   function sendInkConfig() {
     if (!nativeInk) return;
     const p = ns.paper;
@@ -2420,7 +2421,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       eraserR: ERASER_SIZES[tool.eraserSize], eraserMode: tool.eraserMode,
       // 종이 위 버튼·메뉴 자리: 앱이 그리는 글씨가 그 위를 덮지 않게 비워요 (보이는 것만, 둥근 정도 포함)
       // 인용 아이콘(옮기기 · 빼기 · 너비 손잡이)은 버튼 전체가 아니라 아이콘 모양 자리만 비워요: 버튼 바탕이 없어서 그 둘레 글씨는 보여요 (11/26)
-      ui: p?.citeDragging ? [] : [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || [])]
+      ui: p?.citeDragging || uiScrolling ? [] : [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || [])]
         .filter((el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : true))
         .map((el) => {
           if (el.matches('.cite-ui button')) { const g = el.querySelector('svg')?.getBoundingClientRect(); return g && g.width ? [g.left, g.top, g.width, g.height, 3] : null; }
@@ -2434,7 +2435,13 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     });
   }
   // 스크롤하면 종이·버튼 자리가 바뀌니 네이티브에 다시 알려요 (한 프레임에 한 번)
-  if (nativeInk) { let q = 0; scrollEl.addEventListener('scroll', () => { if (q) return; q = requestAnimationFrame(() => { q = 0; sendInkConfig(); }); }, { passive: true }); }
+  // 스크롤하는 동안은 버튼 자리 비우기(ui)를 잠깐 꺼요: 앱의 구멍은 화면 기준이라 한 프레임 늦게 따라와서,
+  // 버튼 바로 옆 글씨(인용 위 동그라미 등)가 스크롤할 때마다 깜빡였어요 (12/4 민정님 영상). 멈추면 다시 비워요
+  if (nativeInk) { let q = 0; scrollEl.addEventListener('scroll', () => {
+    uiScrolling = true; clearTimeout(uiScrollT);
+    uiScrollT = setTimeout(() => { uiScrolling = false; sendInkConfig(); }, 180);
+    if (q) return; q = requestAnimationFrame(() => { q = 0; sendInkConfig(); });
+  }, { passive: true }); }
   // 앱이 본 펜슬 탭(종이 밖). 웹킷이 펜슬 탭을 가끔 늦게 주거나 안 줘서 툴바가 느리거나 안 눌렸어요.
   //  - 툴바 도구·색·굵기·지우개 방식: 닿는 순간(down) 앱 신호로 바로 눌러요. 웹킷이 따로 주는 펜슬 누름은 무시해요(두 번 눌림 방지)
   //  - 그 밖의 버튼: 뗄 때(up) 웹이 그 탭을 못 받았으면 대신 눌러요
