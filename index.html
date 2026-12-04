@@ -7,6 +7,14 @@
 <meta name="description" content="성경 본문 위에 손글씨로 설교 노트를 쓰는 앱 · 1차 사용성 테스트용">
 <meta name="theme-color" content="#000000">
 <script>
+  // 베타 모드 (12/4): 설정에서 켠 기기만 테스트 주소(…/beta/)로 넘어가요. 끄면 실제 주소로 돌아와요. 노트 데이터는 같은 사이트라 그대로예요
+  try {
+    var dir = location.pathname.replace(/[^/]*$/, ''), inBeta = /\/beta\/$/.test(dir), want = localStorage.getItem('lumenib.beta') === '1';
+    if (want && !inBeta) location.replace(dir + 'beta/' + location.search + location.hash);
+    else if (!want && inBeta) location.replace(dir.replace(/beta\/$/, '') + location.search + location.hash);
+  } catch (e) {}
+</script>
+<script>
   // 스플래시가 뜨기 전에 저장된 화면 모드(라이트/다크)를 먼저 적용해요
   // 기본은 '시스템 설정 따라가기'라서, 여기서도 iPad·브라우저 모드를 바로 읽어요. 예전엔 system이 그대로 들어가 다크로 보였다가
   // 앱 코드가 뜬 뒤 라이트로 바뀌었어요 (스플래시가 다크 → 라이트로 바뀌던 것, 11/26)

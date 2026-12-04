@@ -258,6 +258,21 @@ window.lumenibPerf = (k, ms, v, wait, anim) => { tag('perf_' + k, Math.round(ms)
     toast(on ? '시험용 표시를 켰어요' : '시험용 표시를 껐어요');
   });
 }
+// 베타 모드 켜고 끄기: 설정 버전 글자를 1.5초 꾹 누르기 (12/4). 켠 기기만 테스트 주소(…/beta/)로 열려요 (index.html 맨 위에서 넘겨요)
+{ let lp = 0;
+  const cancel = () => clearTimeout(lp);
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest?.('.st-ver')) return;
+    cancel();
+    lp = setTimeout(() => {
+      let on = false;
+      try { on = localStorage.getItem('lumenib.beta') !== '1'; if (on) localStorage.setItem('lumenib.beta', '1'); else localStorage.removeItem('lumenib.beta'); } catch {}
+      toast(on ? '베타 모드를 켰어요. 베타 화면으로 다시 열어요' : '베타 모드를 껐어요. 실제 화면으로 다시 열어요');
+      setTimeout(() => location.reload(), 1200);
+    }, 1500);
+  }, { capture: true, passive: true });
+  ['pointerup', 'pointercancel'].forEach((t) => document.addEventListener(t, cancel, { capture: true, passive: true }));
+}
 window.lumenibSheetPick = (id) => { const f = sheetPick; sheetPick = null; if (id) f?.(id); };
 function actionSheet(anchor, { message = '', buttons }, onPick) {
   if (nativeSheet()) {
@@ -1005,7 +1020,8 @@ document.addEventListener('click', (e) => { if (e.target.closest?.('.home-nav [d
 // 왼쪽 = 계정 카드 + 메뉴(읽기 기록 · 화면과 입력 · 도움말 · 앱 정보), 오른쪽 = 고른 페이지(가운데 560)
 // 2차로 미룬 것: 문의하기, 사진·이름 바꾸기, 사용한 용량, 모든 노트 PDF, (앱) 화면 켜 두기 네이티브
 // =========================================================
-const APP_VERSION = window.__lumenibVersion || (C.isNativeApp() ? '1.0' : '1.0 (웹)'); // 앱이 실제 버전·빌드를 알려줘요 (56~). 예전엔 1.0 (40)으로 고정돼 있었어요
+const IS_BETA = /\/beta\/[^/]*$/.test(location.pathname); // 베타 주소에서 열렸는지 (12/4)
+const APP_VERSION = (window.__lumenibVersion || (C.isNativeApp() ? '1.0' : '1.0 (웹)')) + (IS_BETA ? ' · 베타' : ''); // 앱이 실제 버전·빌드를 알려줘요 (56~). 예전엔 1.0 (40)으로 고정돼 있었어요
 const PENCIL_TAP = [
   ['system', 'iPad 설정 따르기'],
   ['undo', '실행 취소'],
