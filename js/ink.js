@@ -585,7 +585,9 @@ export class Paper {
       placeRs();
       if (this.selection?.cites?.has(c)) this.refreshSelBox(); // 올가미로 고른 인용이면 선택 테두리도 같이 (11/23)
       this.updateCiteCover(page);
-      this.onLayout?.(); // 아이콘 자리가 바뀌었으니 앱에 바로 알려요: 흰 테두리 구멍이 손잡이를 따라와요 (놓을 때만 붙던 것, 12/4)
+      // 아이콘 자리가 바뀌었으니 앱에 알려요: 흰 테두리 구멍이 손잡이를 따라와요 (12/4).
+      // 바로 보내면 앱 구멍이 웹 아이콘보다 먼저/늦게 움직여 어긋나 보여서, 인용 옮기기(noteCarryMove)처럼 웹이 그리는 다음 프레임에 맞춰 보내요
+      if (!rz?.lay) { const r0 = rz; if (r0) r0.lay = requestAnimationFrame(() => { r0.lay = 0; this.onLayout?.(); }); else this.onLayout?.(); }
     };
     rs.addEventListener('pointermove', (e) => {
       if (!rz || e.pointerId !== rz.id) return;
@@ -596,6 +598,7 @@ export class Paper {
     const rsEnd = (e) => {
       if (!rz || e.pointerId !== rz.id) return;
       if (rz.raf) { cancelAnimationFrame(rz.raf); rsApply(); }
+      if (rz.lay) { cancelAnimationFrame(rz.lay); rz.lay = 0; } this.onLayout?.(); // 마지막 자리는 바로
       // 되돌리기 기록은 이 인용 자리·너비만 (노트 전체를 글자로 바꿔 두면 누르는 순간 느렸어요)
       if (citeW(c) !== rz.w0) { this._push({ t: 'cite', ci: this.note.citations.indexOf(c), page: c.page, y: c.y, x: c.x, w: rz.cw0, hasW: true, strokes: {} }); this.onChange({}); this.onHistory(); if (this.citeCoverBoxes(page).size || rz.cov) this.drawPage(page); }
       rz = null;
