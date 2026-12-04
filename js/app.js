@@ -403,7 +403,14 @@ function Home({ highlight } = {}) {
   slideTabPill();
   setTimeout(fitHome, 300); // 앱에서는 상태 표시줄 높이(safe-area)가 조금 늦게 잡혀서 한 번 더
   window.addEventListener('resize', fitHome);
-  const offResize = () => window.removeEventListener('resize', fitHome);
+  // 앱을 처음 열 때 상태 표시줄 높이·글꼴·위 탭 바가 300ms보다 늦게 잡히면 간격이 너무 넓게 계산돼 아래 카드가 잘렸어요 (12/4 민정님).
+  // 홈·내용 칸 크기가 바뀔 때마다, 글꼴이 다 불러와졌을 때 다시 맞춰요 (간격은 margin이라 다시 재도 크기가 안 바뀌어서 되풀이 안 돼요)
+  let fitQ = 0;
+  const fitSoon = () => { if (!fitQ) fitQ = setTimeout(() => { fitQ = 0; fitHome(); }, 0); };
+  const homeRO = new ResizeObserver(fitSoon);
+  { const h = app.querySelector('.home'); if (h) { homeRO.observe(h); h.querySelectorAll(':scope > .home-nav, .home-inner > *').forEach((el) => homeRO.observe(el)); } }
+  document.fonts?.ready.then(fitSoon);
+  const offResize = () => { window.removeEventListener('resize', fitHome); homeRO.disconnect(); clearTimeout(fitQ); };
 
   B.getVerses(loc?.book || 1, loc?.ch || 1, loc?.v || 1, loc?.v || 1).then(([v]) => { const el = app.querySelector('.gen81'); if (el && v) el.textContent = v.t; });
   app.querySelectorAll('[data-act="bible"]').forEach((b) => b.addEventListener('click', (e) => {
