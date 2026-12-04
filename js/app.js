@@ -2402,6 +2402,39 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   const nativeInk = window.webkit?.messageHandlers?.lumenibNative;
   window.__nativeInk = !!nativeInk;
   let uiScrolling = false, uiScrollT = 0; // 스크롤 중 (아래 scroll 듣기)
+  // 아이콘 모양 + 흰 테두리(HALO pt)를 겹치지 않는 가로 띠(0.5pt 높이)들로 나눠요. 앱의 구멍은 겹치면 다시 메워져서(evenodd) 띠로 보내요
+  // 모양은 아이콘 크기별로 한 번만 만들어 두고 자리만 옮겨요
+  const HALO = 2.5, haloCache = new Map();
+  const ICON = {
+    grip: { vb: 24, draw: (g, w) => { for (const [x, y] of [[9, 6], [15, 6], [9, 12], [15, 12], [9, 18], [15, 18]]) { g.beginPath(); g.arc(x, y, 1.6 + w, 0, 7); g.fill(); } } },
+    x: { vb: 24, draw: (g, w) => { g.lineWidth = 2 + 2 * w; g.lineCap = 'round'; g.stroke(new Path2D('M6 6l12 12M18 6 6 18')); } },
+    rs: { vb: 16, draw: (g, w) => { g.lineWidth = 2.6 + 2 * w; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke(new Path2D('M14 3 V5 A9 9 0 0 1 5 14 H3')); } },
+  };
+  function iconHalo(type, left, top, size) {
+    const key = type + ':' + size.toFixed(1);
+    let runs = haloCache.get(key);
+    if (!runs) {
+      const R = 2, pad = Math.ceil(HALO + 2), n = Math.ceil((size + pad * 2) * R);
+      const c = document.createElement('canvas'); c.width = c.height = n;
+      const g = c.getContext('2d', { willReadFrequently: true }), k = size / ICON[type].vb;
+      g.setTransform(R * k, 0, 0, R * k, pad * R, pad * R);
+      g.fillStyle = g.strokeStyle = '#000';
+      ICON[type].draw(g, HALO / k);
+      const d = g.getImageData(0, 0, n, n).data;
+      runs = [];
+      for (let y = 0; y < n; y++) {
+        let x0 = -1;
+        for (let x = 0; x <= n; x++) {
+          const on = x < n && d[(y * n + x) * 4 + 3] > 100;
+          if (on && x0 < 0) x0 = x;
+          else if (!on && x0 >= 0) { runs.push([x0 / R - pad, y / R - pad, (x - x0) / R, 1 / R]); x0 = -1; }
+        }
+      }
+      haloCache.set(key, runs);
+    }
+    return runs.map(([x, y, w, h]) => [left + x, top + y, w, h, 0]);
+  }
+  window.__iconHalo = iconHalo; // 점검용
   function sendInkConfig() {
     if (!nativeInk) return;
     const p = ns.paper;
@@ -2423,12 +2456,13 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       // 인용 아이콘(옮기기 · 빼기 · 너비 손잡이)은 버튼 전체가 아니라 아이콘 모양 자리만 비워요: 버튼 바탕이 없어서 그 둘레 글씨는 보여요 (11/26)
       ui: p?.citeDragging || uiScrolling ? [] : [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || [])]
         .filter((el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : true))
-        .map((el) => {
-          if (el.matches('.cite-ui button')) { const g = el.querySelector('svg')?.getBoundingClientRect(); return g && g.width ? [g.left, g.top, g.width, g.height, 3] : null; }
+        .flatMap((el) => {
+          // 인용 아이콘은 아이콘 모양을 따라 흰 테두리만큼 비워요 (12/4 민정님: 네모 상자 대신 아이콘에 흰 테두리)
+          if (el.matches('.cite-ui button')) { const g = el.querySelector('svg')?.getBoundingClientRect(); return g && g.width ? iconHalo(el.matches('.cite-grip') ? 'grip' : 'x', g.left, g.top, g.width) : []; }
           const r = el.getBoundingClientRect();
-          if (el.matches('.cite-rs')) return r.width ? [r.right - 19, r.bottom - 19, 16, 16, 3] : null;
-          return r.width && r.height ? [r.left, r.top, r.width, r.height, Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.width / 2, r.height / 2)] : null;
-        }).filter(Boolean),
+          if (el.matches('.cite-rs')) { const k = r.width / 28; return r.width ? iconHalo('rs', r.right - 19 * k, r.bottom - 19 * k, 16 * k) : []; }
+          return r.width && r.height ? [[r.left, r.top, r.width, r.height, Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.width / 2, r.height / 2)]] : [];
+        }),
       sel: (() => { const sl = p?.selection, pg = sl && p.pages[sl.page]; if (!pg?.el) return null; const r = pg.el.getBoundingClientRect(), b = sl.box, k = p.scale; return [r.left + b[0] * k, r.top + b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k]; })(), // 고른 상자: 이 근처에서 시작하면 옮기기라 앱이 올가미 선을 안 그려요
       pages: [...(p?.scrollEl?.querySelectorAll('.page') || [])].map(rect), // 종이 한 장씩의 자리: 네이티브 임시 선을 종이 안으로 잘라요
       area: rect(p?.scrollEl), exclude: [rect(toolbarEl), rect(toolbarEl?.querySelector('.tb-menu')), rect(p?.lassoMenu), ...btns].filter(Boolean),
