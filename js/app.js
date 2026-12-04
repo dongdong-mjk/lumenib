@@ -2464,7 +2464,8 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     const on = !!p && !p.readonly && p.scrollEl?.isConnected && !blocked && !p.passageEditing; // 본문 바꾸는 중엔 쓰지 않아요
     const pen = tool.type === 'pen';
     // 펜·형광펜은 네이티브가 그리고, 지우개·올가미는 네이티브가 펜슬을 받아 웹에 그대로 넘겨요(lumenibPointer)
-    const btns = [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || [])].map(rect);
+    // 펜슬로 눌러도 단추로 먹게 필기를 빼는 자리. 인용·본문 제목(›)도 넣어요: 펜슬로 누르면 점이 찍히고 이동이 안 되던 것 (12/4 민정님). 구멍(ui)은 그대로 안 뚫어요
+    const btns = [...(p?.scrollEl?.querySelectorAll('.cite-ui button, .cite-rs, .lasso-menu, .passage-block button, .pb-edit, .pb-ref') || [])].map(rect);
     const pop = document.querySelector('body > .pop'); // 종이 위 단추에서 연 메뉴 (본문 편집): 앱 글씨가 덮지 않게
     const uiEls = p?.citeDragging ? [] : [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || []), ...(pop ? [pop] : [])]
       .filter((el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : true));
@@ -2883,7 +2884,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
         ns.paper.setPassages(list);
         const r = B.refText(np, true), full = B.refText(np);
         if (mode === 'range') { track('passage_range_done'); undoToast(`본문을 ${r}${josaRo(r)} 바꿨어요`); }
-        else { track('passage_add_done'); undoToast(`${full}${josaEul(full)} 본문에 추가했어요`); ns.paper.flashPassage(i + 1); }
+        else { track('passage_add_done'); undoToast(`${full}${josaEul(full)} 본문에 추가했어요`); } // 추가한 본문 주황 깜빡임은 뺐어요 (12/4 민정님)
       }
     }
     bp.sel = null; // 바꾸는 동안 골라 둔 구절은 풀어요
