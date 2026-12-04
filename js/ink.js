@@ -319,7 +319,13 @@ export class Paper {
     this.scrollEl.classList.toggle('pe-editing', !!st);
     const eb = page.ui.querySelector('.pb-edit'); if (eb) eb.hidden = !!st;
     if (box) box.style.visibility = st ? 'hidden' : '';
-    if (!st) return;
+    if (!st) { // 편집 끝: 아래 글씨를 편집 전 자리로 (완료면 이어서 setPassages가 새 본문 높이만큼 옮겨요)
+      if (this._peShift) { this.peLinesTop(this._peShift.base); this._peShift = null; }
+      return;
+    }
+    if (!this._peShift) { // 편집 시작 때 자리를 기억해 두고, 편집 칸 높이가 바뀔 때마다 거기서부터 다시 계산해요
+      this._peShift = { base: page.linesTop, strokes: this.note.pages[0].strokes, cy: new Map(this.note.citations.filter((c) => c.page === 0).map((c) => [c, c.y])) };
+    }
     const ed = document.createElement('div');
     ed.className = 'pb-editor';
     ed.innerHTML = (st.list.length ? st.list.map((p, i) => `<div class="pbe-item">
@@ -332,6 +338,26 @@ export class Paper {
     ed.querySelector('.pbe-add')?.addEventListener('click', () => st.onAdd());
     ed.querySelector('.pbe-done').addEventListener('click', () => st.onDone());
     page.ui.appendChild(ed);
+    // 편집 칸(본문 추가 단추 포함)이 늘거나 줄면 아래 노트도 같이 내려가거나 올라와요 (12/4 민정님: 겹치지 않게)
+    this.peLinesTop(Math.max(140.3, 11.2 + (ed.offsetHeight || 120) + 9));
+  }
+
+  // 본문 편집 중 미리 옮기기: 기억해 둔 원래 글씨에서 (target - 원래 줄 시작)만큼 옮긴 모양으로 보여줘요 (되돌리기 기록엔 안 남아요)
+  peLinesTop(target) {
+    const page = this.pages[0], sh = this._peShift;
+    if (!page || !sh || page.linesTop === target) return;
+    const d = target - sh.base, cut = sh.base - 30;
+    this.note.pages[0].strokes = !d ? sh.strokes : sh.strokes.map((st) => {
+      if (!st.pts.some((v, i) => i % 3 === 1 && v > cut)) return st;
+      const pts = st.pts.slice();
+      for (let i = 1; i < pts.length; i += 3) if (pts[i] > cut) pts[i] += d;
+      return { ...st, pts };
+    });
+    for (const [c, y] of sh.cy) c.y = y > cut ? y + d : y;
+    page.linesTop = target;
+    this.renderCitations(page);
+    this.drawBackground(page);
+    this.drawPage(page);
   }
 
   // 본문 바꾸기 끝: 여러 본문을 한 번에 바꿔요 (되돌리기 가능, 아래 글씨는 높이가 바뀐 만큼 같이 움직여요)
