@@ -2588,6 +2588,22 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     if (ok && !hl) requestAnimationFrame(() => requestAnimationFrame(post));
     return ok;
   };
+  // 다른 앱에 갔다 돌아오면 아이패드 웹킷이 스크롤 칸(왼쪽 성경 등)을 절반쯤 또는 통째로 안 그린 채 두는 때가 있어요.
+  // 스크롤하면 다시 그려져서, 돌아올 때 스크롤 칸을 1px 움직였다 되돌려 다시 그리게 해요 (12/4 민정님)
+  const repaintScrollers = () => {
+    for (const el of document.querySelectorAll('.bp-body, .paper-scroll')) {
+      const st = el.scrollTop;
+      el.scrollTop = st > 0 ? st - 1 : st + 1;
+      setTimeout(() => { el.scrollTop = st; }, 34); // 두 프레임쯤 뒤 제자리로 (같은 프레임에 되돌리면 다시 안 그려요)
+    }
+  };
+  const onBack = () => { if (document.visibilityState !== 'visible') return; setTimeout(repaintScrollers, 50); setTimeout(repaintScrollers, 400); };
+  if (!window.__repaintOnBack) { // 노트를 열 때마다 붙지 않게 한 번만
+    window.__repaintOnBack = true;
+    document.addEventListener('visibilitychange', onBack);
+    window.addEventListener('pageshow', onBack);
+    window.addEventListener('focus', onBack);
+  }
   if (nativeInk) {
     const mo = new MutationObserver(() => sendInkConfig());
     mo.observe(document.getElementById('overlay-root'), { childList: true });
