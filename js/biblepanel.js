@@ -5,6 +5,15 @@ import { recentBooks, pushRecentBook, settings, saveSettings } from './store.js'
 
 const SIZES = [15, 16, 18, 20];
 
+// iPad 웹킷이 스크롤 칸의 길이를 예전 값으로 기억할 때가 있어요: 그러면 위아래로 밀어도 튕겨 돌아가고 한참 뒤에야 풀렸어요 (12/4 민정님 영상).
+// 내용을 새로 그리거나 아래 여백이 바뀐 뒤에는 스크롤 칸을 한 번 껐다 켜서 길이를 다시 재게 해요 (보던 자리는 그대로)
+// (한 작업 안에서 껐다 켜면 웹킷이 합쳐 버려서, 화면에 한 번 반영된 뒤에 다시 켜요)
+function refreshScroller(el) {
+  clearTimeout(el._rs);
+  el.style.overflowY = 'hidden';
+  el._rs = setTimeout(() => { const t = el.scrollTop; el.style.overflowY = ''; el.scrollTop = t; }, 40);
+}
+
 export class BiblePanel {
   /**
    * opts.mode: 'pick' | 'note'
@@ -196,6 +205,7 @@ export class BiblePanel {
     } else if (keepScroll != null) body.scrollTop = keepScroll;
     this._painted = `${this.book}:${this.ch}`;
     this.renderFloat();
+    refreshScroller(body);
     this.bindCommon();
     this.bindVerses(body);
   }
@@ -206,7 +216,10 @@ export class BiblePanel {
     const sel = this.selection;
     // 모드 막대 (12/4 피그마 B·C): 안내 문장 + [취소] [적용]. 골랐든 안 골랐든 늘 보여요 (안 고르면 적용은 꺼짐)
     const bar = this.o.bar?.(sel);
-    this.el.classList.toggle('bp-has-bar', !!bar);
+    if (this.el.classList.contains('bp-has-bar') !== !!bar) {
+      this.el.classList.toggle('bp-has-bar', !!bar);
+      const body = this.el.querySelector('.bp-body'); if (body) refreshScroller(body); // 아래 여백이 바뀌어 스크롤 길이도 바뀌어요
+    }
     if (bar) {
       f.innerHTML = `<div class="bp-bar"><p class="bp-bar-hint">${esc(bar.hint || '')}</p><div class="bp-bar-btns"><button class="btn bp-bar-cancel">취소</button><button class="btn btn-primary bp-bar-ok"${bar.disabled ? ' disabled' : ''}>${esc(bar.label)}</button></div></div>`;
       f.querySelector('.bp-bar-cancel').addEventListener('click', () => bar.onCancel());
