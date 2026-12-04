@@ -204,6 +204,15 @@ export class BiblePanel {
     const f = this.el.querySelector('.bp-float');
     if (!f) return;
     const sel = this.selection;
+    // 모드 막대 (12/4 피그마 B·C): 안내 문장 + [취소] [적용]. 골랐든 안 골랐든 늘 보여요 (안 고르면 적용은 꺼짐)
+    const bar = this.o.bar?.(sel);
+    this.el.classList.toggle('bp-has-bar', !!bar);
+    if (bar) {
+      f.innerHTML = `<div class="bp-bar"><p class="bp-bar-hint">${esc(bar.hint || '')}</p><div class="bp-bar-btns"><button class="btn bp-bar-cancel">취소</button><button class="btn btn-primary bp-bar-ok"${bar.disabled ? ' disabled' : ''}>${esc(bar.label)}</button></div></div>`;
+      f.querySelector('.bp-bar-cancel').addEventListener('click', () => bar.onCancel());
+      f.querySelector('.bp-bar-ok').addEventListener('click', () => { if (!bar.disabled) bar.onOk(); });
+      return;
+    }
     if (sel) {
       const acts = this.o.actions ? this.o.actions(sel) : [];
       // 선택 취소: 생각과 다르게 골라졌을 때 한 번에 풀어요 (11/21)

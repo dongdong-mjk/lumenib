@@ -199,6 +199,8 @@ const SVG = {
   trash: '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M11.747 2.9c.786 0 1.456.571 1.58 1.347l.185 1.153H16.5a.6.6 0 0 1 0 1.2h-.9v8.734a2.267 2.267 0 0 1-2.267 2.266H6.667A2.267 2.267 0 0 1 4.4 15.334V6.6h-.9a.6.6 0 0 1 0-1.2h2.988l.185-1.153A1.6 1.6 0 0 1 8.253 2.9h3.494ZM5.6 6.6v8.734c0 .589.478 1.066 1.067 1.066h6.666c.59 0 1.067-.477 1.067-1.066V6.6H5.6Zm2.9 1.8a.6.6 0 0 1 .6.6v5a.6.6 0 0 1-1.2 0V9a.6.6 0 0 1 .6-.6Zm3 0a.6.6 0 0 1 .6.6v5a.6.6 0 0 1-1.2 0V9a.6.6 0 0 1 .6-.6ZM8.253 4.1a.4.4 0 0 0-.395.337L7.704 5.4h4.592l-.154-.963a.4.4 0 0 0-.395-.337H8.253Z"/></svg>',
   restore: '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M16.25 4.098a.75.75 0 0 1 .75.75v4.167a4.083 4.083 0 0 1-4.083 4.083H5.562l2.052 2.053a.75.75 0 0 1-1.061 1.06l-3.333-3.333a.75.75 0 0 1 0-1.06l3.333-3.334a.75.75 0 0 1 1.061 1.061L5.562 11.598h7.355a2.583 2.583 0 0 0 2.583-2.583V4.848a.75.75 0 0 1 .75-.75Z"/></svg>',
   close: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  pencil: '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M12.6 4.4l3 3M4 16l.7-3.3 9-9a1.6 1.6 0 0 1 2.3 0l.3.3a1.6 1.6 0 0 1 0 2.3l-9 9L4 16Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+  plus: '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
   back: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 // 메뉴 항목: { id, title, on(체크), icon(웹 아이콘 이름), sf(iPad 기호), danger(빨강) } 또는 { divider: true }
@@ -1990,14 +1992,11 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       <div class="left"><button class="icon-btn" data-act="back" data-glass="back" data-glass-icon="back" aria-label="뒤로">${icon.back}</button><button class="icon-btn" data-act="side" data-glass="side" data-glass-icon="sidebar" aria-label="성경 패널 접기">${icon.sidebar}</button></div>
       <div class="mid"><div class="tb-slot"></div><div class="title">${mainReadonly ? esc(main.title) : from === 'home' || from === 'notes' || from === 'bible' ? '노트' : '오늘 설교 기록하기'}</div></div>
       <div class="right">${mainReadonly ? '' : '<span class="saved-label">자동 저장됨</span>'}<button class="btn btn-primary" data-act="done" data-glass="done" data-glass-text="${mainReadonly ? '닫기' : '완료'}">${mainReadonly ? '닫기' : '완료'}</button></div>
-      <div class="pe-bar"><button class="btn btn-outline pe-cancel" data-act="pe-cancel" data-glass="pe-cancel" data-glass-text="취소">취소</button><div class="pe-title">본문 바꾸기</div><button class="btn btn-outline pe-done" data-act="pe-done" data-glass="pe-done" data-glass-text="완료">완료</button></div>
     </header>
     <div class="workspace">
       <section class="panel bible-panel"></section>
-      <section class="panel right-panel note"><div class="tabs-slot"></div><div class="info-slot"></div><div class="paper-scroll"></div></section>
+      <section class="panel right-panel note force-light"><div class="tabs-slot"></div><div class="info-slot"></div><div class="paper-scroll"></div></section>
     </div></div>`;
-  app.querySelector('[data-act="pe-cancel"]').addEventListener('click', () => endPassageEdit(false));
-  app.querySelector('[data-act="pe-done"]').addEventListener('click', () => endPassageEdit(true));
   const right = app.querySelector('.right-panel');
   const scrollEl = right.querySelector('.paper-scroll');
   const leftEl = app.querySelector('.bible-panel');
@@ -2022,6 +2021,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     },
     onChange: () => { lastLocation = { book: bp.book, ch: bp.ch }; if (bp.sel) ns.lastSel[`${bp.book}:${bp.ch}`] = { ...bp.sel }; if (pe) drawPE(); },
     onOpenNote: (id) => openTab(id),
+    bar: (sel) => peBar(sel),
     actions: (sel) => {
       if (mainReadonly || pe) return []; // 본문 바꾸는 중엔 고른 뒤 '본문 추가'를 눌러요
       const ref = B.refText(sel, true);
@@ -2465,7 +2465,8 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     const pen = tool.type === 'pen';
     // 펜·형광펜은 네이티브가 그리고, 지우개·올가미는 네이티브가 펜슬을 받아 웹에 그대로 넘겨요(lumenibPointer)
     const btns = [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || [])].map(rect);
-    const uiEls = p?.citeDragging ? [] : [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || [])]
+    const pop = document.querySelector('body > .pop'); // 종이 위 단추에서 연 메뉴 (본문 편집): 앱 글씨가 덮지 않게
+    const uiEls = p?.citeDragging ? [] : [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || []), ...(pop ? [pop] : [])]
       .filter((el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : true));
     const ui2 = window.__lumenibUI2 && p?.scrollEl ? uiShapes(p, uiEls) : null;
     nativeInk.postMessage({
@@ -2489,7 +2490,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
         }),
       sel: (() => { const sl = p?.selection, pg = sl && p.pages[sl.page]; if (!pg?.el) return null; const r = pg.el.getBoundingClientRect(), b = sl.box, k = p.scale; return [r.left + b[0] * k, r.top + b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k]; })(), // 고른 상자: 이 근처에서 시작하면 옮기기라 앱이 올가미 선을 안 그려요
       pages: [...(p?.scrollEl?.querySelectorAll('.page') || [])].map(rect), // 종이 한 장씩의 자리: 네이티브 임시 선을 종이 안으로 잘라요
-      area: rect(p?.scrollEl), exclude: [rect(toolbarEl), rect(toolbarEl?.querySelector('.tb-menu')), rect(p?.lassoMenu), ...btns].filter(Boolean),
+      area: rect(p?.scrollEl), exclude: [rect(toolbarEl), rect(toolbarEl?.querySelector('.tb-menu')), rect(p?.lassoMenu), rect(pop), ...btns].filter(Boolean),
     });
   }
   // 스크롤하면 종이·버튼 자리가 바뀌니 네이티브에 다시 알려요 (한 프레임에 한 번)
@@ -2634,6 +2635,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     mo.observe(document.getElementById('overlay-root'), { childList: true });
     mo.observe(right, { childList: true, subtree: true, attributes: false });
     mo.observe(app.querySelector('.topbar'), { childList: true, subtree: true }); // 툴바(제목줄)에서 창이 열리고 닫히는 것
+    mo.observe(document.body, { childList: true }); // 종이 위 단추에서 연 메뉴(.pop)가 열리고 닫히는 것
     window.addEventListener('resize', sendInkConfig);
     // 스크롤하면 인용 손잡이 같은 버튼 위치가 바뀌니 다시 알려 줘요
     let sRaf = 0;
@@ -2733,7 +2735,8 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       onChange: (info) => { S.touch(n); flashSaved(); if (n === main && info?.structure) bp.render({ keepScroll: true }); },
       onHistory: () => renderToolbar(),
       onLayout: () => sendInkConfig(),
-      onPassageEdit: () => startPassageEdit(),
+      onPassageEdit: (i, btn) => passageMenu(i, btn),
+      onPassageOpen: (p) => openCiteInBible(p),
       onCiteOpen: (c) => openCiteInBible(c),
     });
     if (ns.undo[n.id]) [p.undoStack, p.redoStack] = ns.undo[n.id];
@@ -2790,6 +2793,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     if (ns.active === id) switchTab(main.id); else renderTabs();
   }
   async function switchTab(id) {
+    if (pe) await endPassageEdit(false);
     ns.active = id;
     ns.infoOpen = false;
     renderTabs(); renderInfo();
@@ -2804,57 +2808,87 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     requestAnimationFrame(() => bp.flash(c.from, c.to));
   }
 
-  // ----- 본문 바꾸기 (12/3 피그마 T4.노트 쓰기-본문 바꾸기 1~3) -----
-  // 본문 편집 → 위 줄이 [취소 · 본문 바꾸기 · 완료], 종이 위 본문 칸이 고르기 전 모양(본문마다 ×, + 본문 추가)
-  function startPassageEdit() {
+  // ----- 본문 편집 (12/4 피그마 '노트 쓰기 · 본문 바꾸기' 아래 줄 A~D) -----
+  // 본문마다 [본문 편집] → 메뉴: 구절 범위 바꾸기 · 다른 본문 추가 · 본문 삭제
+  // 바꾸기·추가 중엔 종이에 점선 미리 보기, 왼쪽 아래 [취소] [적용]. 펜 도구는 흐리게 막아요. 적용하면 되돌리기 토스트
+  const josaRo = (t) => /[036]$/.test(t) ? '으로' : '로'; // 숫자로 끝나는 구절: 삼·육·영(십)은 '으로'
+  const josaEul = (t) => /[013678]$/.test(t) ? '을' : '를'; // 일·삼·육·칠·팔·영(십)은 받침 → '을'
+  function passageMenu(i, anchor) {
+    if (pe || ns.active !== main.id || !main.passages[i]) return;
+    track('passage_edit_menu');
+    openMenu(anchor, [
+      { id: 'range', title: '구절 범위 바꾸기', icon: 'pencil' },
+      { id: 'add', title: '다른 본문 추가', icon: 'plus' },
+      { divider: true },
+      { id: 'del', title: '본문 삭제' },
+    ], (id) => (id === 'del' ? deletePassage(i) : startPassageEdit(i, id)));
+    sendInkConfig(); // 메뉴 자리는 앱 글씨 판에서 비워요
+  }
+  function undoToast(msg) {
+    toastAction(msg, '되돌리기', () => { if (ns.paper && ns.active === main.id) { ns.paper.undo(); bp.render({ keepScroll: true }); renderToolbar(); } });
+  }
+  function deletePassage(i) {
+    const p = main.passages[i]; if (!p) return;
+    track('passage_delete');
+    ns.paper.setPassages(main.passages.filter((_, k) => k !== i));
+    const r = B.refText(p, true);
+    undoToast(`${r}${josaEul(r)} 본문에서 뺐어요`);
+  }
+  function startPassageEdit(i, mode) {
     if (pe || ns.active !== main.id) return;
-    track('passage_edit_open');
-    // 노트 만들기 때처럼 지금 본문(마지막 것)이 왼쪽에 골라진 채로 시작해요. 이어서 더 고르면 그 본문에 붙어요 (12/4 민정님)
-    const last = main.passages.at(-1);
-    pe = { list: main.passages.slice(0, -1).map((p) => ({ ...p })) };
+    const cur = main.passages[i]; if (!cur) return;
+    track(mode === 'range' ? 'passage_range_open' : 'passage_add_open');
+    pe = { mode, i, orig: main.passages.map((p) => ({ ...p })) };
     app.querySelector('.screen')?.classList.add('pe-mode');
-    if (last) bp.setLocation(last.book, last.ch, { from: last.from, to: last.to }, last.to, true); else bp.clearSel(); // 마지막 절이 보이게 (12/4 민정님)
+    // 범위 바꾸기: 그 본문 장으로 가서 지금 범위가 골라진 채 (마지막 절이 보이게). 추가: 왼쪽은 지금 자리 그대로, 아무것도 안 고름
+    if (mode === 'range') bp.setLocation(cur.book, cur.ch, { from: cur.from, to: cur.to }, cur.to, true);
+    else bp.clearSel();
+    bp.renderFloat();
     drawPE();
     syncTopBar(); sendInkConfig();
   }
-  // 노트 만들기 전 본문 고르기와 같은 방식 (12/3 피그마 · 민정님): 왼쪽에서 고르는 구절이 바로 목록 맨 끝에 보이고,
-  // '+ 본문 추가'는 고른 게 있을 때만 → 누르면 그 본문을 확정하고 다음 본문을 고르게 해요. 고르는 중인 본문의 ×는 선택 취소
+  function peBar(sel) {
+    if (!pe) return null;
+    const r = sel ? B.refText(sel, true) : '';
+    return pe.mode === 'range'
+      ? { hint: '앞뒤 구절을 눌러 범위를 늘리거나 줄여요', label: sel ? `${r}${josaRo(r)} 바꾸기` : '구절을 골라주세요', disabled: !sel, onCancel: () => endPassageEdit(false), onOk: () => endPassageEdit(true) }
+      : { hint: '추가할 본문을 골라주세요.', label: sel ? `${r} 추가` : '본문 추가', disabled: !sel, onCancel: () => endPassageEdit(false), onOk: () => endPassageEdit(true) };
+  }
   let peSeq = 0;
   async function drawPE() {
     if (!pe) return;
     const seq = ++peSeq, sel = bp.selection;
     const pend = sel ? await withText(sel) : null;
     if (!pe || seq !== peSeq) return; // 그 사이 또 바뀌었으면 마지막 것만
-    ns.paper?.passageEditor({
-      list: pend ? [...pe.list, pend] : pe.list,
-      canAdd: true, // 본문 추가 단추는 늘 보여요. 고른 게 없으면 누를 때 왼쪽에서 고르라고 알려요 (12/4 민정님: 본문을 빼면 단추도 사라지던 것)
-      onRemove: (i) => {
-        if (i < pe.list.length) { pe.list.splice(i, 1); drawPE(); bp.render({ keepScroll: true }); } else bp.clearSel();
-      },
-      onAdd: () => {
-        if (!pend) { toast('왼쪽에서 넣을 구절을 골라주세요'); return; } // 처음 편집에 들어왔을 때도 단추는 보여요 (12/3 민정님)
-        pe.list.push(pend); bp.clearSel(); toast('왼쪽에서 다음 본문을 골라주세요');
-      },
-      onDone: () => endPassageEdit(true),
-    });
+    const items = pe.orig.map((p) => ({ p }));
+    if (pe.mode === 'range') items[pe.i] = { p: pend || pe.orig[pe.i], dash: true };
+    else items.splice(pe.i + 1, 0, pend ? { p: pend, dash: true } : { slot: true });
+    ns.paper?.passageEditor({ items });
   }
   async function endPassageEdit(apply) {
     if (!pe) return;
     const sel = apply ? bp.selection : null;
-    const list = sel ? [...pe.list, await withText(sel)] : pe.list; // 고르고 있던 본문도 같이 (본문 고르기의 '이 본문으로 노트 쓰기'처럼)
+    if (apply && !sel) return;
+    const np = sel ? await withText(sel) : null;
     if (!pe) return;
+    const { mode, i, orig } = pe;
     pe = null;
     ns.paper?.passageEditor(null);
     app.querySelector('.screen')?.classList.remove('pe-mode');
-    const same = JSON.stringify(list.map((p) => [p.book, p.ch, p.from, p.to])) === JSON.stringify(main.passages.map((p) => [p.book, p.ch, p.from, p.to]));
-    if (apply && !same) {
-      ns.paper.setPassages(list);
-      track('passage_edit_done');
-      toast(list.length ? `본문을 ${list.map((p) => B.refText(p, true)).join(', ')}로 바꿨어요` : '본문을 뺐어요');
+    if (np && ns.paper) {
+      const list = orig.map((p) => ({ ...p }));
+      if (mode === 'range') list[i] = np; else list.splice(i + 1, 0, np);
+      const key = (l) => JSON.stringify(l.map((p) => [p.book, p.ch, p.from, p.to]));
+      if (key(list) !== key(main.passages)) {
+        ns.paper.setPassages(list);
+        const r = B.refText(np, true), full = B.refText(np);
+        if (mode === 'range') { track('passage_range_done'); undoToast(`본문을 ${r}${josaRo(r)} 바꿨어요`); }
+        else { track('passage_add_done'); undoToast(`${full}${josaEul(full)} 본문에 추가했어요`); ns.paper.flashPassage(i + 1); }
+      }
     }
     bp.sel = null; // 바꾸는 동안 골라 둔 구절은 풀어요
     bp.render({ keepScroll: true });
-    syncTopBar(); sendInkConfig();
+    syncTopBar(); sendInkConfig(); renderToolbar();
   }
 
   // ----- 본문 · 인용 넣기 -----
@@ -2923,6 +2957,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   // 왼쪽 위 뒤로 (피그마 Top Bar 화면=노트 쓰기, 11/21): 오른쪽 위 완료와 같은 방식으로 나가요 (저장 · 본문 확인)
   app.querySelector('[data-act="back"]').addEventListener('click', () => { track('note_back'); app.querySelector('[data-act="done"]').click(); });
   app.querySelector('[data-act="done"]').addEventListener('click', () => {
+    if (pe) endPassageEdit(false); // 본문 편집 중이면 바꾸던 건 두고 나가요
     if (mainReadonly) return go(exitTo || 'home');
     if (!main.passages.length) return askPassage();
     finish();

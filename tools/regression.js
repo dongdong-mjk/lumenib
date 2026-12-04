@@ -631,23 +631,43 @@ export async function run() {
     if (!pg) return '앱에 글씨를 안 넘겨요';
     return pg.ids.length === n || '넘긴 글씨 수가 달라요 ' + [pg.ids.length, n];
   });
-  await check('본문 편집: 본문을 빼도 본문 추가 단추는 남음 · 취소하면 그대로 (12/4)', async () => {
+  await check('본문 편집 메뉴(12/4 피그마 A~D): 범위 바꾸기 · 다른 본문 추가(점선 자리 · 고르기 전엔 추가 꺼짐) · 취소면 그대로 · 본문 삭제와 되돌리기', async () => {
     const P = window.__lumenibPaper, had = P.note.passages.length;
-    // 본문이 두 개인 노트로 (민정님이 겪은 그대로), 끝나면 되돌리기
     P.setPassages([{ book: 43, ch: 3, from: 1, to: 1, text: [{ n: 1, t: '점검 본문 1' }] }, { book: 43, ch: 3, from: 2, to: 2, text: [{ n: 2, t: '점검 본문 2' }] }]); await settle();
-    const before = JSON.stringify(P.note.passages.map((p) => [p.book, p.ch, p.from, p.to]));
-    const eb = $('.pb-edit'); if (!eb) { undo(); return '본문 편집 단추 없음'; }
-    eb.click(); await settle();
-    if (!$('.pbe-add')) return '편집 시작 때 본문 추가 단추 없음';
-    const xs = $$('.pbe-x'); if (!xs.length) return '빼기 단추 없음';
-    xs.at(-1).click(); await settle();
-    const ok = !!$('.pbe-add');
-    $('[data-act="pe-cancel"]')?.click(); await settle();
-    const same = JSON.stringify(P.note.passages.map((p) => [p.book, p.ch, p.from, p.to])) === before;
+    const key = () => JSON.stringify(P.note.passages.map((p) => [p.book, p.ch, p.from, p.to]));
+    const before = key();
+    const fin = async (msg) => { $('.bp-bar-cancel')?.click(); await settle(); undo(); await settle(); return msg; };
+    if ($$('.pb-edit').length !== 2 || $$('.pb-ref').length !== 2) return fin('본문마다 편집 단추·제목 화살표가 없어요');
+    $$('.pb-edit')[1].click(); await wait(200);
+    const items = $$('.pop .nl-mi').map((b) => b.dataset.mi).join();
+    if (items !== 'range,add,del' || !$('.pop .nl-mdiv')) { document.body.click(); return fin('메뉴가 달라요 ' + items); }
+    $('.pop [data-mi="add"]').click(); await settle();
+    if (!$('.pe-slot')) return fin('다른 본문 추가: 점선 자리가 없어요');
+    if (!$('.bp-bar') || !$('.bp-bar-ok')?.disabled) return fin('다른 본문 추가: 고르기 전 추가 단추가 꺼져 있지 않아요');
+    if ($$('.pb-edit').some((b) => !b.hidden)) return fin('편집 중에 본문 편집 단추가 보여요');
+    $('.bp-bar-cancel').click(); await settle();
+    if (key() !== before || $('.screen.pe-mode') || $('.bp-bar')) return fin('취소했는데 본문·모드가 그대로가 아니에요');
+    $$('.pb-edit')[0].click(); await wait(200); $('.pop [data-mi="range"]').click(); await settle();
+    const dash = $('.pb-editor .passage-verses.pe-dash'), ok = $('.bp-bar-ok');
+    if (!dash || !ok || ok.disabled || !/로 바꾸기$/.test(ok.textContent)) return fin('범위 바꾸기: 점선 미리 보기·바꾸기 단추가 달라요 ' + ok?.textContent);
+    $('.bp-bar-cancel').click(); await settle();
+    $$('.pb-edit')[1].click(); await wait(200); $('.pop [data-mi="del"]').click(); await settle();
+    const delOk = P.note.passages.length === 1 && /되돌리기/.test($('#toast').textContent);
+    $('#toast button')?.click(); await settle();
+    const back = key() === before;
     undo(); await settle();
     if (P.note.passages.length !== had) return '점검 뒤 되돌리기 안 됨';
-    if (!ok) return '본문을 빼니 본문 추가 단추가 사라져요';
-    return same || '취소했는데 본문이 바뀌었어요';
+    if (!delOk) return '본문 삭제가 안 되거나 되돌리기 토스트가 없어요';
+    return back || '토스트 되돌리기로 본문이 안 돌아와요';
+  });
+  await check('본문 제목(›)을 누르면 왼쪽 성경이 그 본문으로 · 노트 칸은 늘 밝게 (12/4)', async () => {
+    const P = window.__lumenibPaper;
+    if (!$('.right-panel.note.force-light')) return '노트 칸이 밝게 고정이 아니에요';
+    P.setPassages([{ book: 19, ch: 23, from: 1, to: 2, text: [{ n: 1, t: '점검 1' }, { n: 2, t: '점검 2' }] }]); await settle();
+    $('.pb-ref')?.click(); await wait(700);
+    const name = $('.bible-panel .bp-drop')?.textContent || '';
+    undo(); await settle();
+    return /시편/.test(name) || '왼쪽 성경이 안 옮겨가요 ' + name;
   });
   await check('노트 위 여백(12/4): 예전 노트는 글씨·인용이 늘어난 여백만큼 같이 내려가고, 한 번만', async () => {
     const { padTop, PAPER_TOP } = await import('../js/ink.js');
@@ -657,17 +677,17 @@ export async function run() {
     padTop(n);
     return Math.abs(n.citations[0].y - (500 + d)) < 0.11 || '두 번 내려가요';
   });
-  await check('본문 편집 전후로 본문 제목·완료 단추 높이가 같음 (12/4)', async () => {
+  await check('본문 범위 바꾸기 미리 보기: 본문 제목·구절 칸이 편집 전과 같은 자리 (12/4)', async () => {
     const P = window.__lumenibPaper;
     P.setPassages([{ book: 43, ch: 3, from: 1, to: 2, text: [{ n: 1, t: '점검 1' }, { n: 2, t: '점검 2' }] }]); await settle();
     const top = (sel) => { const e = $(sel); return e ? e.getBoundingClientRect().top - $('.page').getBoundingClientRect().top : NaN; };
-    const h0 = top('.passage-block h4'), b0 = top('.pb-edit'), v0 = top('.passage-verses');
+    const h0 = top('.passage-block h4'), v0 = top('.passage-block .passage-verses');
     const eb = $('.pb-edit'); if (!eb) { undo(); return '본문 편집 단추 없음'; }
-    eb.click(); await settle();
-    const h1 = top('.pbe-row h4'), b1 = top('.pbe-done'), v1 = top('.pbe-verses');
-    $('[data-act="pe-cancel"]')?.click(); await settle(); undo(); await settle();
-    const d = [h1 - h0, b1 - b0, v1 - v0].map((x) => +x.toFixed(1));
-    return d.every((x) => Math.abs(x) <= 1) || '편집하면 움직여요 (제목·단추·구절) ' + d;
+    eb.click(); await wait(200); $('.pop [data-mi="range"]')?.click(); await settle();
+    const h1 = top('.pb-editor h4'), v1 = top('.pb-editor .passage-verses');
+    $('.bp-bar-cancel')?.click(); await settle(); undo(); await settle();
+    const d = [h1 - h0, v1 - v0].map((x) => +x.toFixed(1));
+    return d.every((x) => Math.abs(x) <= 1) || '편집하면 움직여요 (제목·구절) ' + d;
   });
   await check('새 앱 구멍 모양(ui2): 종이 스크롤 안쪽 좌표라 스크롤해도 그대로, 인용 아이콘은 모양(동그라미·선) (12/4)', async () => {
     const P = window.__lumenibPaper, se = P.scrollEl;
@@ -685,8 +705,8 @@ export async function run() {
     const P = window.__lumenibPaper;
     P.setPassages([{ book: 43, ch: 3, from: 1, to: 2, text: [{ n: 1, t: '점검 1' }, { n: 2, t: '점검 2' }] }]); await settle();
     const eb = $('.pb-edit'); if (!eb) { undo(); return '본문 편집 단추 없음'; }
-    eb.click(); await settle();
-    const v = $('.bp-body .verse.sel'); if (!v) { $('[data-act="pe-cancel"]')?.click(); await settle(); undo(); return '고른 구절 없음'; }
+    eb.click(); await wait(200); $('.pop [data-mi="range"]')?.click(); await settle();
+    const v = $('.bp-body .verse.sel'); if (!v) { $('.bp-bar-cancel')?.click(); await settle(); undo(); return '고른 구절 없음'; }
     const r = v.getBoundingClientRect(), x = r.left + 40, y = r.top + 10;
     const body = $('.bp-body');
     const ev = (t, dx) => body.dispatchEvent(new PointerEvent(t, { clientX: x + dx, clientY: y, pointerId: 990, pointerType: 'touch', bubbles: true, button: 0, buttons: t === 'pointerup' ? 0 : 1 }));
@@ -694,7 +714,7 @@ export async function run() {
     ev('pointermove', 30); ev('pointermove', 80); await wait(300); // 끌기 그림은 구절을 불러온 뒤에 떠요
     const ghost = !!$('.drag-ghost');
     ev('pointerup', 80); await settle();
-    $('[data-act="pe-cancel"]')?.click(); await settle();
+    $('.bp-bar-cancel')?.click(); await settle();
     undo(); await settle();
     return !ghost || '본문 편집 중인데 인용 넣기 끌기가 떠요';
   });

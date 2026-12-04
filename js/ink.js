@@ -74,6 +74,7 @@ export class Paper {
     this.onCiteOpen = opts.onCiteOpen; // 인용 제목을 누르면 왼쪽 성경을 그 구절로 (12/3 피그마 T5.인용구 누르면 이동)
     this.onHistory = opts.onHistory || (() => {});
     this.onLayout = opts.onLayout;
+    this.onPassageOpen = opts.onPassageOpen;
     this.fingerDraw = !!opts.fingerDraw;
     this.undoStack = [];
     this.redoStack = [];
@@ -337,28 +338,51 @@ export class Paper {
     if (!n.passages.length) {
       box.innerHTML = `<div class="passage-placeholder" data-drop="passage">왼쪽에서 구절을 고르면 본문으로 넣을 수 있어요</div>`;
     } else {
-      box.innerHTML = n.passages.map((p) => `
-        <h4>${esc(refText(p))}</h4>
-        <div class="passage-verses">${(p.text || []).map((v) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}</div>`).join('<div style="height:14px"></div>');
+      box.innerHTML = passagesHTML(n.passages.map((p) => ({ p })));
     }
     page.inner.appendChild(box);
     const h = box.offsetHeight || 120;
     page.linesTop = Math.max(140.3 + PAPER_TOP - 11.2, PAPER_TOP + h + 9);
-    // 본문 편집 단추: 본문 제목 줄 오른쪽 (종이 위 단추라 글씨 판 위 층에 둬요)
-    page.ui.querySelector('.pb-edit')?.remove();
-    if (!this.readonly && n.passages.length && this.onPassageEdit) {
-      const b = document.createElement('button');
-      b.className = 'pb-edit';
-      b.textContent = '본문 편집';
-      b.addEventListener('pointerdown', (e) => e.stopPropagation());
-      b.addEventListener('click', () => this.onPassageEdit());
-      if (this.passageEditing) b.hidden = true;
-      page.ui.appendChild(b);
-    }
+    // 본문마다 제목 줄: 제목(›)을 누르면 왼쪽 성경이 그 본문으로, 오른쪽 [본문 편집]은 메뉴 (12/4 피그마 A). 화면에서만 (종이 위 단추 층)
+    page.ui.querySelectorAll('.pb-edit, .pb-ref').forEach((e) => e.remove());
+    const hs = box.querySelectorAll('h4');
+    n.passages.forEach((p, i) => {
+      const h4 = hs[i]; if (!h4) return;
+      const top = PAPER_TOP + h4.offsetTop; // 본문 칸은 종이 위에서 PAPER_TOP
+      if (this.onPassageOpen) {
+        const r = document.createElement('button');
+        r.className = 'pb-ref';
+        r.setAttribute('aria-label', `${refText(p)} 성경에서 보기`);
+        r.innerHTML = `<span>${esc(refText(p))}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>`;
+        r.style.top = (top - 4) + 'px';
+        r.addEventListener('pointerdown', (e) => e.stopPropagation());
+        r.addEventListener('click', () => this.onPassageOpen(p));
+        if (this.passageEditing) r.hidden = true;
+        page.ui.appendChild(r);
+      }
+      if (!this.readonly && this.onPassageEdit) {
+        const b = document.createElement('button');
+        b.className = 'pb-edit';
+        b.textContent = '본문 편집';
+        b.dataset.i = i;
+        b.style.top = (top + 13 - 18) + 'px'; // 제목 줄 가운데에 (높이 36)
+        b.addEventListener('pointerdown', (e) => e.stopPropagation());
+        b.addEventListener('click', () => this.onPassageEdit(i, b));
+        if (this.passageEditing) b.hidden = true;
+        page.ui.appendChild(b);
+      }
+    });
+  }
+  // 새로 붙인 본문을 잠깐 강조 (12/4 피그마 D)
+  flashPassage(i) {
+    const v = this.pages[0]?.inner.querySelectorAll('.passage-block .passage-verses')[i];
+    if (!v) return;
+    v.classList.remove('pb-flash'); void v.offsetWidth; v.classList.add('pb-flash');
+    setTimeout(() => v.classList.remove('pb-flash'), 2000);
   }
 
-  // 본문 바꾸기 (12/3 피그마): 종이 위 본문 칸이 고르기 전 모양(본문마다 ×, + 본문 추가, 완료)으로 바뀌어요. null이면 끝
-  // st = { list: [{book,ch,from,to,text}], onRemove(i), onAdd(), onDone() }
+  // 본문 편집 중 (12/4 피그마 B·C): 종이 위 본문 칸 자리에 미리 보기를 그려요. 고치는 본문은 점선, 추가할 자리는 점선 칸. null이면 끝
+  // st = { items: [{ p, dash } | { slot: true }] }
   passageEditor(st) {
     const page = this.pages[0];
     if (!page) return;
@@ -366,15 +390,15 @@ export class Paper {
     const box = page.inner.querySelector('.passage-block');
     this.passageEditing = !!st;
     this.scrollEl.classList.toggle('pe-editing', !!st);
-    const eb = page.ui.querySelector('.pb-edit'); if (eb) eb.hidden = !!st;
+    page.ui.querySelectorAll('.pb-edit, .pb-ref').forEach((e) => { e.hidden = !!st; });
     if (box) box.style.visibility = st ? 'hidden' : '';
-    if (!st) { // 편집 끝: 노트를 편집 전 모양으로 (완료면 이어서 setPassages가 새 본문 높이에 맞춰 옮겨요)
+    if (!st) { // 편집 끝: 노트를 편집 전 모양으로 (적용하면 이어서 setPassages가 새 본문 높이에 맞춰 옮겨요)
       const sh = this._peShift;
       this._peShift = null;
       if (sh) { this.peRestore(sh); this.peRedraw(sh.base); }
       return;
     }
-    if (!this._peShift) { // 편집 시작 때 노트 모양을 기억해 두고, 편집 칸 높이가 바뀔 때마다 거기서부터 다시 계산해요
+    if (!this._peShift) { // 편집 시작 때 노트 모양을 기억해 두고, 미리 보기 높이가 바뀔 때마다 거기서부터 다시 계산해요
       this._peShift = {
         base: page.linesTop, cur: page.linesTop,
         pages: this.note.pages.map((p) => ({ ...p })),
@@ -383,18 +407,10 @@ export class Paper {
     }
     const ed = document.createElement('div');
     ed.className = 'pb-editor';
-    ed.innerHTML = (st.list.length ? st.list.map((p, i) => `<div class="pbe-item">
-        <div class="pbe-row"><h4>${esc(refText(p))}</h4><button class="pbe-x" data-i="${i}" aria-label="${esc(refText(p))} 빼기"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>${i === 0 ? '<button class="pbe-done">완료</button>' : ''}</div>
-        <div class="pbe-verses">${(p.text || []).map((v) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}</div></div>`).join('')
-      : '<div class="pbe-row pbe-empty"><span>← 왼쪽에서 본문을 골라주세요</span><button class="pbe-done">완료</button></div>')
-      + (st.canAdd ? '<button class="pbe-add"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>본문 추가</button>' : '');
-    ed.addEventListener('pointerdown', (e) => e.stopPropagation());
-    ed.querySelectorAll('.pbe-x').forEach((b) => b.addEventListener('click', () => st.onRemove(+b.dataset.i)));
-    ed.querySelector('.pbe-add')?.addEventListener('click', () => st.onAdd());
-    ed.querySelector('.pbe-done').addEventListener('click', () => st.onDone());
+    ed.innerHTML = passagesHTML(st.items);
     page.ui.appendChild(ed);
     this._peShift.ed = ed;
-    // 편집 칸(본문 추가 단추 포함)이 늘거나 줄면 아래 노트도 같이 내려가거나 올라오고,
+    // 미리 보기가 늘거나 줄면 아래 노트도 같이 내려가거나 올라와요
     this.peLinesTop(Math.max(140.3 + PAPER_TOP - 11.2, PAPER_TOP + (ed.offsetHeight || 120) + 9));
   }
 
@@ -2208,6 +2224,13 @@ const _penPath = new WeakMap();
 const _nid = new WeakMap(); let _nidSeq = 0;
 const _nsig = new WeakMap(); // 앱에 보낸 획의 모양 요약
 const nativeId = (s) => { let id = _nid.get(s); if (!id) { id = ++_nidSeq; _nid.set(s, id); } return id; };
+// 종이 위 본문 칸 (본문 칸 · 편집 미리 보기 같은 모양). items: [{ p, dash } | { slot: true }]
+function passagesHTML(items) {
+  return items.map((it) => it.slot
+    ? '<div class="pe-slot">왼쪽 성경에서 추가할 구절을 골라주세요</div>'
+    : `<h4><span class="pb-t">${esc(refText(it.p))}</span></h4>
+        <div class="passage-verses${it.dash ? ' pe-dash' : ''}">${(it.p.text || []).map((v) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}</div>`).join('<div style="height:14px"></div>');
+}
 const citeRs = new WeakMap();
 const citeW = (c) => c.w || PAGE_W - 40; // 인용 상자 너비 (종이 단위, 기본은 가로 전체)
 const citeX = (c) => (c.x ?? 20); // 인용 상자 왼쪽 (종이 단위)
