@@ -1542,6 +1542,11 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
     private static var sheetSnap: UIView?
     private func presentActionSheet(_ b: [String: Any]) {
         guard let web = webView else { return }
+        // 시험용 표시를 켜면 기본 ↔ 앱이 그린 창(LumenSheet)을 번갈아요 (83~): 기본은 진짜 내비게이션 화면에서 띄워도 1초 그대로였어요(82)
+        let debug = (b["debug"] as? Bool) == true
+        let variant = debug && Self.sheetTry % 2 == 1 ? "custom" : "morph"
+        if debug { Self.sheetTry += 1 }
+        if variant == "custom" { presentCustomSheet(b); return }
         let msg = (b["message"] as? String) ?? ""
         let ac = TimedAlert(title: nil, message: msg.isEmpty ? nil : msg, preferredStyle: .actionSheet)
         let confirm = b["confirm"] as? String
@@ -1557,14 +1562,6 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         }
         // iPad 창 바깥을 눌러 닫으면 '취소' (창에는 안 보여요)
         ac.addAction(UIAlertAction(title: "취소", style: .cancel) { [weak self] _ in cleanup(); self?.js("window.lumenibSheetPick && window.lumenibSheetPick('')") })
-        let debug = (b["debug"] as? Bool) == true
-        let variant = debug && Self.sheetTry % 2 == 1 ? "snap" : "morph"
-        if debug { Self.sheetTry += 1 }
-        if variant == "snap", let shot = web.snapshotView(afterScreenUpdates: false) {
-            shot.frame = web.bounds; shot.isUserInteractionEnabled = false
-            web.addSubview(shot); web.bringSubviewToFront(topBar)
-            Self.sheetSnap = shot
-        }
         if let pop = ac.popoverPresentationController {
             if let id = b["anchor"] as? String, !id.isEmpty, let item = topBar.anchorItem(id) {
                 pop.sourceItem = item // 사진 앱처럼 시스템 바 단추에서 펼쳐져요
@@ -1587,6 +1584,42 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
             let wait = Int(((ac.tWill ?? now) - ac.t0) * 1000), anim = Int((now - (ac.tWill ?? ac.t0)) * 1000)
             self?.js("window.lumenibPerf && window.lumenibPerf('sheet', \(wait + anim), '\(variant)', \(wait), \(anim))")
         }
+    }
+
+    // 앱이 그린 확인 창: ⋯ 알약 자리에서 펼쳐지고, 뜨는 중에도 바깥을 누르면 바로 접혀요
+    private var sheet: LumenSheet?
+    private func presentCustomSheet(_ b: [String: Any]) {
+        guard let web = webView else { return }
+        sheet?.dismiss(animated: false)
+        var anchor = CGRect.zero
+        let id = (b["anchor"] as? String) ?? ""
+        if !id.isEmpty, let r = topBar.groupRect(containing: id) ?? topBar.itemRects[id] {
+            anchor = topBar.convert(r, to: view)
+        } else if let a = b["rect"] as? [Any], a.count == 4 {
+            let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
+            anchor = web.convert(CGRect(x: v[0], y: v[1], width: v[2], height: v[3]), to: view)
+        }
+        let confirm = b["confirm"] as? String
+        let buttons: [(String, String, Bool)] = ((b["buttons"] as? [[String: Any]]) ?? []).map {
+            ($0["id"] as? String ?? "", $0["title"] as? String ?? "", ($0["danger"] as? Bool) == true)
+        }
+        let groupHidden = topBar.setGroupHidden(containing: id, true)
+        let sh = LumenSheet(message: (b["message"] as? String) ?? "", buttons: buttons, anchor: anchor, in: view)
+        sh.overrideUserInterfaceStyle = topBar.overrideUserInterfaceStyle
+        sh.onClose = { [weak self] picked in
+            guard let self else { return }
+            if groupHidden { _ = self.topBar.setGroupHidden(containing: id, false) }
+            self.sheet = nil
+            if let picked {
+                if let confirm { self.js("window.lumenibMenuPick && window.lumenibMenuPick('\(confirm)')") }
+                else { self.js("window.lumenibSheetPick && window.lumenibSheetPick('\(picked)')") }
+            } else {
+                self.js("window.lumenibSheetPick && window.lumenibSheetPick('')")
+            }
+        }
+        sheet = sh
+        sh.show()
+        js("window.lumenibPerf && window.lumenibPerf('sheet', 0, 'custom', 0, 0)") // 뜨자마자 바깥 터치가 돼요
     }
 
     func menuPicked(_ id: String) {
