@@ -326,7 +326,7 @@ export class Paper {
         <div class="pbe-row"><h4>${esc(refText(p))}</h4><button class="pbe-x" data-i="${i}" aria-label="${esc(refText(p))} 빼기"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>${i === 0 ? '<button class="pbe-done">완료</button>' : ''}</div>
         <div class="pbe-verses">${(p.text || []).map((v) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}</div></div>`).join('')
       : '<div class="pbe-row pbe-empty"><span>← 왼쪽에서 본문을 골라주세요</span><button class="pbe-done">완료</button></div>')
-      + (st.canAdd !== undefined ? '<button class="pbe-add"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>본문 추가</button>' : '');
+      + (st.canAdd ? '<button class="pbe-add"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>본문 추가</button>' : '');
     ed.addEventListener('pointerdown', (e) => e.stopPropagation());
     ed.querySelectorAll('.pbe-x').forEach((b) => b.addEventListener('click', () => st.onRemove(+b.dataset.i)));
     ed.querySelector('.pbe-add')?.addEventListener('click', () => st.onAdd());

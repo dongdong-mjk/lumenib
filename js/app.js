@@ -2713,9 +2713,11 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   function startPassageEdit() {
     if (pe || ns.active !== main.id) return;
     track('passage_edit_open');
-    pe = { list: main.passages.map((p) => ({ ...p })) };
+    // 노트 만들기 때처럼 지금 본문(마지막 것)이 왼쪽에 골라진 채로 시작해요. 이어서 더 고르면 그 본문에 붙어요 (12/4 민정님)
+    const last = main.passages.at(-1);
+    pe = { list: main.passages.slice(0, -1).map((p) => ({ ...p })) };
     app.querySelector('.screen')?.classList.add('pe-mode');
-    bp.clearSel();
+    if (last) bp.setLocation(last.book, last.ch, { from: last.from, to: last.to }, last.from); else bp.clearSel();
     drawPE();
     syncTopBar(); sendInkConfig();
   }
@@ -2754,6 +2756,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       track('passage_edit_done');
       toast(list.length ? `본문을 ${list.map((p) => B.refText(p, true)).join(', ')}로 바꿨어요` : '본문을 뺐어요');
     }
+    bp.sel = null; // 바꾸는 동안 골라 둔 구절은 풀어요
     bp.render({ keepScroll: true });
     syncTopBar(); sendInkConfig();
   }
