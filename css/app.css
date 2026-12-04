@@ -269,7 +269,7 @@ svg { display: block; }
 .note-card .ttl { font-size: 15px; font-weight: 600; margin-top: 6px; }
 .pick-foot { position: absolute; right: 20px; bottom: 20px; display: flex; gap: 12px; align-items: center; }
 .pick-foot .btn-l.btn-primary { min-width: 172px; }
-.paper-select { height: 48px; border: 1px solid var(--border-default); border-radius: 12px; padding: 0 12px; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; background: transparent; } /* 피그마 paper type chip: 채움 없음 */
+.paper-select { height: 48px; border: 1px solid var(--border-default); border-radius: 12px; padding: 0 12px; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; background: var(--bg-panel); } /* 바탕색 채움: 본문이 길어 아래로 지나가도 비치지 않게 (12/4 민정님) */
 .paper-thumb { flex: none; width: 20px; height: 24px; background: #fff; border-radius: 2px; }
 .paper-select .paper-thumb { height: 26px; border: 1px solid #e8e8e8; border-radius: 1px; } /* 피그마 thumb: 흰 종이 + 테두리 (12/4) */
 .paper-thumb.lined { background: repeating-linear-gradient(#fff 0 4px, #999 4px 5px); }
