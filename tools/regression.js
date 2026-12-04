@@ -676,6 +676,17 @@ export async function run() {
     padTop(n);
     return Math.abs(n.citations[0].y - (500 + d)) < 0.11 || '두 번 내려가요';
   });
+  await check('본문 범위: 가운데 절을 누르면 가까운 쪽 끝이 그 절로 (위쪽은 그 절부터, 아래쪽은 그 절까지, 12/4)', async () => {
+    const P = window.__lumenibPaper;
+    P.setPassages([{ book: 45, ch: 8, from: 30, to: 39, text: [] }]); await settle();
+    const eb = $('.pb-edit'); if (!eb) { undo(); return '본문 편집 단추 없음'; }
+    eb.click(); await wait(200); $('.pop [data-mi="range"]')?.click(); await settle(); await wait(400);
+    const ok = () => $('.bp-bar-ok')?.textContent || '';
+    $('.bp-body .verse[data-n="32"]')?.click(); await wait(200); const a = ok();
+    $('.bp-body .verse[data-n="37"]')?.click(); await wait(200); const b = ok();
+    $('.bp-bar-cancel')?.click(); await settle(); undo(); await settle();
+    return (/8:32-39/.test(a) && /8:32-37/.test(b)) || '범위가 달라요 ' + a + ' / ' + b;
+  });
   await check('본문 범위 바꾸기 미리 보기: 본문 제목·구절 칸이 편집 전과 같은 자리 (12/4)', async () => {
     const P = window.__lumenibPaper;
     P.setPassages([{ book: 43, ch: 3, from: 1, to: 2, text: [{ n: 1, t: '점검 1' }, { n: 2, t: '점검 2' }] }]); await settle();

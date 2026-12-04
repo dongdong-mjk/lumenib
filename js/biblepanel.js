@@ -268,13 +268,15 @@ export class BiblePanel {
       if (!v) return;
       const n = +v.dataset.n;
       // 누르는 대로 이어서 골라요 (11/21): 9 → 10 → 11 을 누르면 9–11.
-      //  고른 범위 밖 절 = 그 절까지 넓히기, 끝 절을 다시 누르면 그 절만 빼기, 가운데 절 = 그 절까지로 줄이기, 하나만 고른 절을 다시 누르면 해제
+      //  고른 범위 밖 절 = 그 절까지 넓히기, 끝 절을 다시 누르면 그 절만 빼기, 하나만 고른 절을 다시 누르면 해제
+      //  가운데 절 = 가까운 쪽 끝을 그 절로 옮기기: 위쪽 절이면 그 절부터, 아래쪽 절이면 그 절까지 (12/4 민정님: 위를 짧게 하기가 안 되던 것)
       const s = this.sel;
       if (!s) this.sel = { from: n, to: n };
       else if (n < s.from || n > s.to) this.sel = { from: Math.min(s.from, n), to: Math.max(s.to, n) };
       else if (s.from === s.to) this.sel = null;
       else if (n === s.to) this.sel = { from: s.from, to: n - 1 };
       else if (n === s.from) this.sel = { from: n + 1, to: s.to };
+      else if (n - s.from < s.to - n) this.sel = { from: n, to: s.to };
       else this.sel = { from: s.from, to: n };
       if (!this.paintSel()) this.render({ keepScroll: true });
       this.o.onChange?.();
