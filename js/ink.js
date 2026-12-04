@@ -339,8 +339,32 @@ export class Paper {
     this.pushHistory();
     this.note.passages = list;
     this.renderPassageAndShift();
+    const moved = this.spillOverflow();
     this.onChange({ structure: true });
     this.onHistory();
+    return moved;
+  }
+
+  // 본문이 길어져 첫 장 아래로 밀려난 글씨·인용은 바로 다음에 새 장을 끼워 그리로 옮겨요 (12/4 정책: 잘리지 않게)
+  // 옮긴 것끼리의 자리는 그대로, 새 장 위쪽부터. 되돌리기 한 번이면 본문 바꾸기 전으로 돌아가요
+  spillOverflow() {
+    const page0 = this.note.pages[0], LIM = PAGE_H - 6, TOP = 40;
+    const over = page0.strokes.filter((s) => s.pts.some((v, i) => i % 3 === 1 && v > LIM));
+    const cites = this.note.citations.filter((c) => c.page === 0 && (() => { const b = this.citeBox(c); return b && b[3] > LIM; })());
+    if (!over.length && !cites.length) return false;
+    let minY = Infinity;
+    for (const s of over) for (let i = 1; i < s.pts.length; i += 3) minY = Math.min(minY, s.pts[i]);
+    for (const c of cites) minY = Math.min(minY, c.y);
+    const off = minY - TOP;
+    // 새 장을 1번 자리에 끼우고, 그 뒤 장의 인용은 한 칸씩 뒤로
+    this.note.pages.splice(1, 0, { strokes: [] });
+    for (const c of this.note.citations) if (c.page >= 1) c.page += 1;
+    const set = new Set(over);
+    page0.strokes = page0.strokes.filter((s) => !set.has(s));
+    this.note.pages[1].strokes = over.map((s) => { const pts = s.pts.slice(); for (let i = 1; i < pts.length; i += 3) pts[i] = Math.round((pts[i] - off) * 10) / 10; return { ...s, pts }; });
+    for (const c of cites) { c.page = 1; c.y = Math.round(c.y - off); }
+    this.render();
+    return true;
   }
 
   renderCitations(page) {

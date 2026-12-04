@@ -96,7 +96,7 @@ export async function run() {
     if (pb.getBoundingClientRect().width < 56) return '고른 펜 칸이 옆으로 안 넓어져요';
     // 형광펜도: 고르면 화살표, 한 번 더 누르면 형광펜 설정(투명도·손떨림 보정)
     if (!$('[data-tool="hl"] .tb-more-ind')) return '형광펜에 화살표가 없어요';
-    tool('hl'); await settle(); tool('hl'); await settle();
+    tool('hl'); await settle(); await wait(300); tool('hl'); await settle(); await wait(200); // 처음 화면을 연 직후엔 툴바를 다시 그리느라 늦을 때가 있어요
     const panel = $('.tb-menu.hl-settings'), n = panel ? panel.querySelectorAll('input[type=range]').length : 0;
     panel?.remove(); tool('pen'); await settle();
     return n === 1 || '형광펜을 한 번 더 눌러도 손떨림 보정 창이 안 열려요 ' + n;
