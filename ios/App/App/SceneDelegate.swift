@@ -1540,17 +1540,10 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
     // 확인 창: iPad 기본 액션시트, 사진 앱처럼 ⋯ 시스템 바 단추에서 펼쳐져요 (12/4 민정님: 기본 기능으로)
     // 우리 앱에선 다 뜨기까지 1초 넘게 걸려 그동안 바깥 터치가 안 됐어요(79). 어디서 시간이 드는지 재요:
     //  대기 = 띄우라고 한 때 → 실제로 뜨기 시작한 때 (메뉴가 접히길 기다리는 시간) · 움직임 = 뜨기 시작 → 다 뜸
-    //  시험용 표시를 켜면 '뒤 화면 정지 그림(snap)'을 번갈아 써 봐요: 유리 창이 웹 화면 전체를 흐리게 그리느라 느린지 확인
-    private static var sheetTry = 0
-    private static var sheetSnap: UIView?
+    //  (웹 없는 빈 화면, 앱이 그린 창, 팝오버 등 여러 방식을 시험해 봤지만(82~89) 이 기본 창으로 정했어요. 12/4 민정님)
     private func presentActionSheet(_ b: [String: Any]) {
         guard let web = webView else { return }
-        // 시험용 표시를 켜면 기본 ↔ 앱이 그린 창(LumenSheet)을 번갈아요 (83~): 기본은 진짜 내비게이션 화면에서 띄워도 1초 그대로였어요(82)
-        let debug = (b["debug"] as? Bool) == true
-        let variant = debug ? ["morph", "custom", "bare"][Self.sheetTry % 3] : "morph"
-        if debug { Self.sheetTry += 1 }
-        if variant == "custom" { presentCustomSheet(b); return }
-        if variant == "bare" { presentBareTest(b); return }
+        let variant = "morph"
         let msg = (b["message"] as? String) ?? ""
         let ac = TimedAlert(title: nil, message: msg.isEmpty ? nil : msg, preferredStyle: .actionSheet)
         let confirm = b["confirm"] as? String
@@ -1559,7 +1552,6 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         let pillHidden = !anchorId.isEmpty && topBar.setGroupHidden(containing: anchorId, true)
         let topBar = self.topBar
         let cleanup = {
-            Self.sheetSnap?.removeFromSuperview(); Self.sheetSnap = nil
             if pillHidden { _ = topBar.setGroupHidden(containing: anchorId, false) }
         }
         for btn in (b["buttons"] as? [[String: Any]]) ?? [] {
@@ -1601,10 +1593,18 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         catcher?.onOutside = { [weak ac] in
             guard let ac, !abort else { return }
             abort = true
-            let box = ac.presentationController?.containerView ?? ac.view
-            UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
-                box?.alpha = 0
-                ac.view.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
+            // 기본 창이 닫힐 때처럼 ⋯ 알약 자리로 줄어들며 사라져요
+            let v: UIView = ac.presentationController?.presentedView ?? ac.view
+            var t = CGAffineTransform(scaleX: 0.3, y: 0.3)
+            if let w = v.window, let r = topBar.groupRect(containing: anchorId) ?? topBar.itemRects[anchorId] {
+                let a = topBar.convert(r, to: w), c = v.convert(CGPoint(x: v.bounds.midX, y: v.bounds.midY), to: w)
+                t = CGAffineTransform(translationX: (a.midX - c.x) * 0.7, y: (a.midY - c.y) * 0.7).scaledBy(x: 0.3, y: 0.3)
+            }
+            UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: [.beginFromCurrentState]) {
+                v.transform = t
+            }
+            UIView.animate(withDuration: 0.16, delay: 0.08, options: [.beginFromCurrentState, .curveEaseIn]) {
+                (ac.presentationController?.containerView ?? v).alpha = 0
             }
             cancelled()
         }
@@ -1619,94 +1619,6 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
             let wait = Int(((ac.tWill ?? now) - ac.t0) * 1000), anim = Int((now - (ac.tWill ?? ac.t0)) * 1000)
             self?.js("window.lumenibPerf && window.lumenibPerf('sheet', \(wait + anim), '\(variant)', \(wait), \(anim))")
         }
-    }
-
-    // 시험 (85~): 웹 화면이 전혀 없는 빈 기본 화면에서 같은 기본 확인 창을 띄워 봐요.
-    // 여기서도 1초 걸리면 iPadOS 자체 움직임, 여기선 빠르면 웹 화면(WKWebView) 때문이에요
-    private func presentBareTest(_ b: [String: Any]) {
-        // 시험 (88~): 웹 없는 빈 기본 화면에서 확인 창을 띄우는 방식 넷을 비교해요. 알약이 사라지는지 · 숫자는 제목에
-        //  ① 기본 액션시트(지금 방식) ② 기본 액션시트 '취소' 없이 ③ 팝오버 창(내용은 앱이 그림) ④ 기본 액션시트를 한 박자 뒤에
-        let root = UIViewController()
-        root.view.backgroundColor = .systemBackground
-        root.title = "시험: ①②③④ 중 하나를 눌러보세요"
-        let nav = UINavigationController(rootViewController: root)
-        nav.modalPresentationStyle = .fullScreen
-        root.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak nav] _ in nav?.dismiss(animated: true) })
-        let msg = (b["message"] as? String) ?? ""
-        let titles = ((b["buttons"] as? [[String: Any]]) ?? []).map { ($0["title"] as? String ?? "", ($0["danger"] as? Bool) == true) }
-        func report(_ n: Int, _ t0: CFTimeInterval, _ tWill: CFTimeInterval?) {
-            let now = CACurrentMediaTime()
-            let wait = Int(((tWill ?? now) - t0) * 1000), anim = Int((now - (tWill ?? t0)) * 1000)
-            root.title = "\(n)번: 기다림 \(wait) · 움직임 \(anim)"
-        }
-        func alert(_ cancel: Bool) -> TimedAlert {
-            let ac = TimedAlert(title: nil, message: msg.isEmpty ? nil : msg, preferredStyle: .actionSheet)
-            for t in titles { ac.addAction(UIAlertAction(title: t.0, style: t.1 ? .destructive : .default)) }
-            if cancel { ac.addAction(UIAlertAction(title: "취소", style: .cancel)) }
-            return ac
-        }
-        var items: [UIBarButtonItem] = []
-        for n in 1...4 {
-            let item = UIBarButtonItem(image: UIImage(systemName: "\(n).circle"), style: .plain, target: nil, action: nil)
-            item.primaryAction = UIAction(image: UIImage(systemName: "\(n).circle")) { [weak root, weak item] _ in
-                guard let root, let item else { return }
-                if n == 3 {
-                    let vc = TimedPopover(message: msg, buttons: titles)
-                    vc.modalPresentationStyle = .popover
-                    vc.popoverPresentationController?.sourceItem = item
-                    vc.t0 = CACurrentMediaTime()
-                    root.present(vc, animated: true) { [weak vc] in if let vc { report(n, vc.t0, vc.tWill) } }
-                    return
-                }
-                let ac = alert(n != 2)
-                ac.popoverPresentationController?.sourceItem = item
-                let go = {
-                    ac.t0 = CACurrentMediaTime()
-                    root.present(ac, animated: true) { [weak ac] in if let ac { report(n, ac.t0, ac.tWill) } }
-                }
-                if n == 4 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: go) } else { go() }
-            }
-            items.append(item)
-        }
-        root.navigationItem.rightBarButtonItems = items.reversed()
-        present(nav, animated: true)
-        js("window.lumenibSheetPick && window.lumenibSheetPick('')") // 웹 쪽 확인 창은 취소로 끝내요
-    }
-
-    // 앱이 그린 확인 창: ⋯ 알약 자리에서 펼쳐지고, 뜨는 중에도 바깥을 누르면 바로 접혀요
-    private static var sheet: LumenSheet?
-    private func presentCustomSheet(_ b: [String: Any]) {
-        guard let web = webView else { return }
-        Self.sheet?.dismiss(animated: false)
-        var anchor = CGRect.zero
-        let id = (b["anchor"] as? String) ?? ""
-        if !id.isEmpty, let r = topBar.groupRect(containing: id) ?? topBar.itemRects[id] {
-            anchor = topBar.convert(r, to: view)
-        } else if let a = b["rect"] as? [Any], a.count == 4 {
-            let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
-            anchor = web.convert(CGRect(x: v[0], y: v[1], width: v[2], height: v[3]), to: view)
-        }
-        let confirm = b["confirm"] as? String
-        let buttons: [(String, String, Bool)] = ((b["buttons"] as? [[String: Any]]) ?? []).map {
-            ($0["id"] as? String ?? "", $0["title"] as? String ?? "", ($0["danger"] as? Bool) == true)
-        }
-        let groupHidden = topBar.setGroupHidden(containing: id, true)
-        let sh = LumenSheet(message: (b["message"] as? String) ?? "", buttons: buttons, anchor: anchor, in: view)
-        sh.overrideUserInterfaceStyle = topBar.overrideUserInterfaceStyle
-        sh.onClose = { [weak self] picked in
-            guard let self else { return }
-            if groupHidden { _ = self.topBar.setGroupHidden(containing: id, false) }
-            Self.sheet = nil
-            if let picked {
-                if let confirm { self.js("window.lumenibMenuPick && window.lumenibMenuPick('\(confirm)')") }
-                else { self.js("window.lumenibSheetPick && window.lumenibSheetPick('\(picked)')") }
-            } else {
-                self.js("window.lumenibSheetPick && window.lumenibSheetPick('')")
-            }
-        }
-        Self.sheet = sh
-        sh.show()
-        js("window.lumenibPerf && window.lumenibPerf('sheet', 0, 'custom', 0, 0)") // 뜨자마자 바깥 터치가 돼요
     }
 
     func menuPicked(_ id: String) {
@@ -1820,201 +1732,11 @@ final class ScribbleBlocker: NSObject, UIScribbleInteractionDelegate {
     func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool { false }
 }
 
-// 확인 창 (피그마 Action Sheet · 사진 앱 iPad 모양): 유리 카드 + 안내 문장 + 큰 단추.
-// iPad 기본 창처럼 ⋯ 알약의 유리가 그대로 늘어나 창이 되고(크기를 키우는 게 아니라 모양이 늘어나요), 안의 글자는 살짝 늦게 나타나요.
-// 바깥을 누르면 언제든(펼쳐지는 중이어도) 바로 같은 알약 모양으로 줄어들며 접혀요 (12/4, 84~)
-final class LumenSheet: UIView {
-    var onClose: ((String?) -> Void)?
-    private let card: UIVisualEffectView
-    private let inner = UIView()
-    private let anchor: CGRect
-    private var finalFrame = CGRect.zero
-    private var closing = false
-    private var anim: UIViewPropertyAnimator?
-
-    init(message: String, buttons: [(String, String, Bool)], anchor: CGRect, in host: UIView) {
-        self.anchor = anchor
-        if #available(iOS 26.0, *) {
-            let v = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
-            card = v
-        } else {
-            card = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
-        }
-        card.clipsToBounds = true
-        super.init(frame: host.bounds)
-        autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        backgroundColor = .clear
-        let W: CGFloat = 300, pad: CGFloat = 12
-        var y = pad
-        if !message.isEmpty {
-            let l = UILabel()
-            l.text = message; l.numberOfLines = 0
-            l.font = .systemFont(ofSize: 16); l.textColor = .label
-            let w = W - pad * 2 - 24
-            let h = ceil(l.sizeThatFits(CGSize(width: w, height: 1000)).height)
-            l.frame = CGRect(x: pad + 12, y: y + 8, width: w, height: h)
-            inner.addSubview(l)
-            y += h + 16 + 12
-        }
-        for (i, b) in buttons.enumerated() {
-            var cfg = UIButton.Configuration.filled()
-            cfg.title = b.1
-            cfg.cornerStyle = .capsule
-            cfg.baseBackgroundColor = .tertiarySystemFill
-            cfg.baseForegroundColor = b.2 ? .systemRed : .label
-            cfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { a in var a = a; a.font = .systemFont(ofSize: 17, weight: .semibold); return a }
-            let btn = UIButton(configuration: cfg)
-            btn.frame = CGRect(x: pad, y: y, width: W - pad * 2, height: 48)
-            btn.addAction(UIAction { [weak self] _ in self?.close(picked: b.0) }, for: .touchUpInside)
-            inner.addSubview(btn)
-            y += 48 + (i < buttons.count - 1 ? 8 : 0)
-        }
-        y += pad
-        // 오른쪽 위를 알약의 오른쪽 위에 맞춰요
-        let x = max(12, min(host.bounds.width - W - 12, (anchor.isEmpty ? host.bounds.width - 12 : anchor.maxX) - W))
-        let top = anchor.isEmpty ? 80 : anchor.minY
-        finalFrame = CGRect(x: x, y: top, width: W, height: y)
-        // 안의 내용은 창 오른쪽 위에 붙여 두고, 창(유리)이 늘어나면서 드러나요
-        inner.frame = CGRect(x: 0, y: 0, width: W, height: y)
-        inner.autoresizingMask = [.flexibleLeftMargin, .flexibleBottomMargin]
-        card.contentView.addSubview(inner)
-        addSubview(card)
-        host.addSubview(self)
-        let tap = UITapGestureRecognizer(target: self, action: #selector(outside(_:)))
-        tap.cancelsTouchesInView = false
-        addGestureRecognizer(tap)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        let v = super.hitTest(point, with: event)
-        return v ?? self
-    }
-    @objc private func outside(_ g: UITapGestureRecognizer) {
-        let f = card.layer.presentation()?.frame ?? card.frame
-        if !f.contains(g.location(in: self)) { close(picked: nil) }
-    }
-
-    // 알약 모양 (⋯ 묶음 자리). 못 찾으면 창 오른쪽 위의 작은 알약
-    private var pillFrame: CGRect {
-        if !anchor.isEmpty { return anchor }
-        return CGRect(x: finalFrame.maxX - 44, y: finalFrame.minY, width: 44, height: 44)
-    }
-    private func setShape(_ f: CGRect) {
-        card.frame = f
-        let r = min(30, f.height / 2)
-        if #available(iOS 26.0, *) { card.cornerConfiguration = .corners(radius: .fixed(r)) } else { card.layer.cornerRadius = r }
-        inner.frame.origin = CGPoint(x: f.width - inner.frame.width, y: 0)
-    }
-
-    func show() {
-        setShape(pillFrame)
-        inner.alpha = 0
-        layoutIfNeeded()
-        // 기본 창과 비슷한 탄력: 0.42초, 거의 안 튀게
-        let a = UIViewPropertyAnimator(duration: 0.42, dampingRatio: 0.86) {
-            self.setShape(self.finalFrame)
-            self.layoutIfNeeded()
-        }
-        a.isUserInteractionEnabled = true
-        a.addAnimations({ self.inner.alpha = 1 }, delayFactor: 0.25)
-        anim = a
-        a.startAnimation()
-    }
-    func dismiss(animated: Bool) {
-        guard !closing else { return }
-        closing = true
-        anim?.stopAnimation(true) // 펼쳐지는 중이면 지금 자리에서 바로 접기 시작해요
-        let done = { self.removeFromSuperview() }
-        if !animated { done(); return }
-        UIView.animate(withDuration: 0.08) { self.inner.alpha = 0 }
-        let a = UIViewPropertyAnimator(duration: 0.3, dampingRatio: 1) {
-            self.setShape(self.pillFrame)
-            self.layoutIfNeeded()
-        }
-        a.addAnimations({ self.card.alpha = 0 }, delayFactor: 0.6)
-        a.addCompletion { _ in done() }
-        a.startAnimation()
-    }
-    private func close(picked: String?) {
-        guard !closing else { return }
-        isUserInteractionEnabled = false
-        dismiss(animated: true)
-        onClose?(picked)
-    }
-}
-
 /// 언제 뜨기 시작했는지 재는 액션시트 (시간 재기용, 12/4)
 final class TimedAlert: UIAlertController {
     var t0: CFTimeInterval = 0
     var tWill: CFTimeInterval?
     override func viewWillAppear(_ animated: Bool) { tWill = CACurrentMediaTime(); super.viewWillAppear(animated) }
-}
-
-/// 바만 쓰는 내비게이션 화면: 바를 늘 맨 위 0에 50 높이로 (위치는 웹 헤더 자리에 맞춰 바깥에서 정해요)
-final class BarOnlyNav: UINavigationController {
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        navigationBar.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: view.bounds.height)
-    }
-    // 화면 맨 위(상태 막대 자리)에 걸쳐 있어서, 앱을 다시 열 때 시스템이 상태 막대만큼 바를 아래로 밀어 단추가 안 보였어요 (85).
-    // 안전 영역을 0으로 상쇄해 늘 이 작은 틀 안에 바가 꽉 차게 해요
-    override func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange()
-        let s = view.safeAreaInsets, a = additionalSafeAreaInsets
-        let want = UIEdgeInsets(top: -(s.top - a.top), left: -(s.left - a.left), bottom: -(s.bottom - a.bottom), right: -(s.right - a.right))
-        if want != a { additionalSafeAreaInsets = want }
-    }
-    /// 앱으로 돌아왔을 때 바·단추를 다시 세워요
-    func refreshBar() {
-        setNavigationBarHidden(false, animated: false)
-        let items = topViewController?.navigationItem.rightBarButtonItems
-        topViewController?.navigationItem.rightBarButtonItems = nil
-        topViewController?.navigationItem.rightBarButtonItems = items
-        view.setNeedsLayout(); view.layoutIfNeeded()
-        navigationBar.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: view.bounds.height)
-    }
-}
-
-/// 시험용 팝오버 확인 창 (88~): 시스템 팝오버 틀에 안내 문장 + 단추
-final class TimedPopover: UIViewController {
-    var t0: CFTimeInterval = 0
-    var tWill: CFTimeInterval?
-    private let message: String
-    private let buttons: [(String, Bool)]
-    init(message: String, buttons: [(String, Bool)]) {
-        self.message = message; self.buttons = buttons
-        super.init(nibName: nil, bundle: nil)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    override func viewWillAppear(_ animated: Bool) { tWill = CACurrentMediaTime(); super.viewWillAppear(animated) }
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        let W: CGFloat = 300, pad: CGFloat = 12
-        var y = pad
-        if !message.isEmpty {
-            let l = UILabel()
-            l.text = message; l.numberOfLines = 0
-            l.font = .systemFont(ofSize: 16); l.textColor = .label
-            let w = W - pad * 2 - 24
-            let h = ceil(l.sizeThatFits(CGSize(width: w, height: 1000)).height)
-            l.frame = CGRect(x: pad + 12, y: y + 8, width: w, height: h)
-            view.addSubview(l)
-            y += h + 16 + 12
-        }
-        for (i, b) in buttons.enumerated() {
-            var cfg = UIButton.Configuration.filled()
-            cfg.title = b.0
-            cfg.cornerStyle = .capsule
-            cfg.baseBackgroundColor = .tertiarySystemFill
-            cfg.baseForegroundColor = b.1 ? .systemRed : .label
-            let btn = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
-            btn.frame = CGRect(x: pad, y: y, width: W - pad * 2, height: 48)
-            view.addSubview(btn)
-            y += 48 + (i < buttons.count - 1 ? 8 : 0)
-        }
-        preferredContentSize = CGSize(width: W, height: y + pad)
-    }
 }
 
 /// 기본 확인 창이 펼쳐지는 동안 바깥 터치를 받는 투명 창 (90~). 창 안쪽 터치는 그대로 아래로 넘겨요
