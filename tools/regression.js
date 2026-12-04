@@ -623,6 +623,24 @@ export async function run() {
     if (!pg) return '앱에 글씨를 안 넘겨요';
     return pg.ids.length === n || '넘긴 글씨 수가 달라요 ' + [pg.ids.length, n];
   });
+  await check('본문 편집: 본문을 빼도 본문 추가 단추는 남음 · 취소하면 그대로 (12/4)', async () => {
+    const P = window.__lumenibPaper, had = P.note.passages.length;
+    // 본문이 두 개인 노트로 (민정님이 겪은 그대로), 끝나면 되돌리기
+    P.setPassages([{ book: 43, ch: 3, from: 1, to: 1, text: [{ n: 1, t: '점검 본문 1' }] }, { book: 43, ch: 3, from: 2, to: 2, text: [{ n: 2, t: '점검 본문 2' }] }]); await settle();
+    const before = JSON.stringify(P.note.passages.map((p) => [p.book, p.ch, p.from, p.to]));
+    const eb = $('.pb-edit'); if (!eb) { undo(); return '본문 편집 단추 없음'; }
+    eb.click(); await settle();
+    if (!$('.pbe-add')) return '편집 시작 때 본문 추가 단추 없음';
+    const xs = $$('.pbe-x'); if (!xs.length) return '빼기 단추 없음';
+    xs.at(-1).click(); await settle();
+    const ok = !!$('.pbe-add');
+    $('[data-act="pe-cancel"]')?.click(); await settle();
+    const same = JSON.stringify(P.note.passages.map((p) => [p.book, p.ch, p.from, p.to])) === before;
+    undo(); await settle();
+    if (P.note.passages.length !== had) return '점검 뒤 되돌리기 안 됨';
+    if (!ok) return '본문을 빼니 본문 추가 단추가 사라져요';
+    return same || '취소했는데 본문이 바뀌었어요';
+  });
   await check('형광펜이 급히 되돌아 꺾여도 안쪽에 흰 틈이 없음', async () => {
     const P = window.__lumenibPaper, pg = P.pages[0], arr = P.note.pages[0].strokes;
     // 오른쪽으로 가다 굵기보다 좁게 U턴해서 돌아오는 형광펜

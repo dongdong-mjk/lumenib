@@ -2745,7 +2745,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     if (!pe || seq !== peSeq) return; // 그 사이 또 바뀌었으면 마지막 것만
     ns.paper?.passageEditor({
       list: pend ? [...pe.list, pend] : pe.list,
-      canAdd: !!pend,
+      canAdd: true, // 본문 추가 단추는 늘 보여요. 고른 게 없으면 누를 때 왼쪽에서 고르라고 알려요 (12/4 민정님: 본문을 빼면 단추도 사라지던 것)
       onRemove: (i) => {
         if (i < pe.list.length) { pe.list.splice(i, 1); drawPE(); bp.render({ keepScroll: true }); } else bp.clearSel();
       },
