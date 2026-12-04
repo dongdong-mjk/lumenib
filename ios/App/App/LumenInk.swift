@@ -1056,7 +1056,9 @@ final class WebInkOverlay: UIView {
         shaped = false; holdTimer?.invalidate(); armHold(CGPoint(x: p.x, y: p.y))
         // 쓰기 시작한 종이 밖으로 나간 부분은 웹처럼 잘라서 안 보이게 해요 (노트 밖까지 선이 보였다 사라지던 것)
         let pt = CGPoint(x: p.x, y: p.y)
-        let page = config.pages.first { $0.contains(pt) }
+        // 연속 페이지 (12/4): 장 경계를 넘어 계속 쓸 수 있게, 자르는 틀은 종이 전체(모든 장을 합친 자리)
+        let paper = config.pages.reduce(CGRect.null) { $0.union($1) }
+        let page = paper.isNull ? nil : (paper.contains(pt) ? paper : nil)
         clipRect = (page ?? config.area).intersection(config.area.isEmpty ? (page ?? .infinite) : config.area)
         CATransaction.begin(); CATransaction.setDisableActions(true) // 시작할 때 어떤 애니메이션도 없이 바로 보이게
         live.mask = clipMask()
@@ -1459,7 +1461,7 @@ final class NoteInkView: UIView {
 
     private func container(_ i: Int) -> CALayer {
         if let l = pageLayer[i] { return l }
-        let l = CALayer(); l.masksToBounds = true
+        let l = CALayer(); l.masksToBounds = false // 연속 페이지 (12/4): 장 경계를 넘은 글씨가 옆 장 자리에 그대로 이어져 보이게
         l.anchorPoint = .zero // 배율이 바뀐 직전 그림을 잠깐 늘려 보여 줄 때 왼쪽 위 기준으로
         let h = CALayer(), p = CALayer()
         l.addSublayer(h); l.addSublayer(p)

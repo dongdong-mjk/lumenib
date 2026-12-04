@@ -285,12 +285,12 @@ svg { display: block; }
 .paper-scroll.finger { touch-action: none; }
 .paper-scroll.zoomed { overflow-x: auto; }
 /* 종이 전체를 늘 '그림 한 장'으로 다루면 확대 뒤에도 글자가 다시 선명하게 그려지지 않아 깨져 보였어요. 두 손가락 확대·패널 접기 동안만 켜요 (js) */
-.pages { margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.pages { margin: 0 auto; display: flex; flex-direction: column; gap: 0; background: var(--paper); box-shadow: var(--shadow-paper); } /* 연속 페이지 (12/4): 장 사이 틈 없이 긴 종이 한 장처럼 */
 .pages { position: relative; }
 .sel-ghost { position: absolute; pointer-events: none; z-index: 20; will-change: transform; }
 .sel-ghost canvas { position: absolute; left: 0; top: 0; }
 .sel-ghost-inner { position: absolute; left: 0; top: 0; width: 726px; transform-origin: 0 0; color: var(--paper-text); }
-.page { position: relative; isolation: isolate; background: var(--paper); box-shadow: var(--shadow-paper); overflow: hidden; -webkit-user-select: none; user-select: none; }
+.page { position: relative; isolation: isolate; overflow: hidden; -webkit-user-select: none; user-select: none; }
 .page-inner { position: absolute; left: 0; top: 0; width: 726px; transform-origin: 0 0; color: var(--paper-text); }
 /* 빠르게 연달아 눌러도 두 번 탭(확대) 동작으로 먹히지 않게 */
 button { touch-action: manipulation; }

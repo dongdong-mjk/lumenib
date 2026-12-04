@@ -2577,23 +2577,29 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       p.clearSelection();
       p.flushPages(true); // 아직 안 그린 장까지 다 그린 뒤 내보내요
       const n = p.note;
+      // 연속 페이지 (12/4 민정님): 자르지 않고 긴 종이 한 장 그대로. 쓴 곳 끝까지 (끝의 빈 장은 빼요)
+      // PDF 한 쪽은 높이 한도(14400pt, A4 17장쯤)가 있어서, 그보다 길면 그 한도마다 다음 쪽으로 이어요
       const used = (i) => i === 0 || n.pages[i]?.strokes.length || n.citations.some((c) => c.page === i);
-      const pages = p.pages.filter((pg) => pg && used(pg.i));
-      const doc = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4', compress: true });
-      const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+      let lastUsed = 0;
+      for (const pg of p.pages) if (pg && used(pg.i)) lastUsed = Math.max(lastUsed, pg.i);
+      const pages = p.pages.filter((pg) => pg && pg.i <= lastUsed);
+      const W = 595.28, H = 841.89, PER = Math.floor(14400 / H);
+      let doc = null;
       for (let i = 0; i < pages.length; i++) {
         const el = pages[i].el;
         const shot = await window.html2canvas(el, {
           scale: Math.min(3, 1400 / el.offsetWidth), backgroundColor: '#ffffff', logging: false,
           ignoreElements: (x) => x.classList && (x.classList.contains('page-ui') || x.classList.contains('live') || x.classList.contains('lasso-menu')),
         });
-        if (i) doc.addPage();
-        doc.addImage(shot.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, W, H);
+        const k = i % PER, size = [W, H * Math.min(PER, pages.length - i + k)];
+        if (!doc) doc = new window.jspdf.jsPDF({ unit: 'pt', format: size, compress: true });
+        else if (k === 0) doc.addPage(size);
+        doc.addImage(shot.toDataURL('image/jpeg', 0.9), 'JPEG', 0, k * H, W, H);
       }
       const name = `${n.date || todayISO()} ${(n.title || (n.passages.length ? refList(n) : '설교 노트')).replace(/[\\/:*?"<>|]/g, ' ')}.pdf`;
       const file = new File([doc.output('blob')], name, { type: 'application/pdf' });
       toast('PDF가 준비됐어요', 1500);
-      modal(`<div class="modal"><h3>PDF가 준비됐어요</h3><p class="desc">${esc(name)} · ${pages.length}쪽</p>
+      modal(`<div class="modal"><h3>PDF가 준비됐어요</h3><p class="desc">${esc(name)}</p>
         <div class="modal-actions"><button class="btn btn-outline" data-a="no">닫기</button><button class="btn btn-primary" data-a="save">저장 · 공유</button></div></div>`, (d, close) => {
         d.querySelector('[data-a="no"]').addEventListener('click', close);
         d.querySelector('[data-a="save"]').addEventListener('click', async () => {
@@ -2752,9 +2758,9 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     app.querySelector('.screen')?.classList.remove('pe-mode');
     const same = JSON.stringify(list.map((p) => [p.book, p.ch, p.from, p.to])) === JSON.stringify(main.passages.map((p) => [p.book, p.ch, p.from, p.to]));
     if (apply && !same) {
-      const spilled = ns.paper.setPassages(list);
+      ns.paper.setPassages(list);
       track('passage_edit_done');
-      toast(spilled === 'spill' ? '본문이 길어져 아래 글씨를 다음 장으로 옮겼어요 (되돌리기로 되돌릴 수 있어요)' : spilled === 'back' ? '본문이 짧아져 넘겼던 글씨를 다시 첫 장으로 옮겼어요' : list.length ? `본문을 ${list.map((p) => B.refText(p, true)).join(', ')}로 바꿨어요` : '본문을 뺐어요');
+      toast(list.length ? `본문을 ${list.map((p) => B.refText(p, true)).join(', ')}로 바꿨어요` : '본문을 뺐어요');
     }
     bp.sel = null; // 바꾸는 동안 골라 둔 구절은 풀어요
     bp.render({ keepScroll: true });
