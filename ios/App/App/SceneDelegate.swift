@@ -1593,32 +1593,51 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
     // 시험 (85~): 웹 화면이 전혀 없는 빈 기본 화면에서 같은 기본 확인 창을 띄워 봐요.
     // 여기서도 1초 걸리면 iPadOS 자체 움직임, 여기선 빠르면 웹 화면(WKWebView) 때문이에요
     private func presentBareTest(_ b: [String: Any]) {
+        // 시험 (88~): 웹 없는 빈 기본 화면에서 확인 창을 띄우는 방식 넷을 비교해요. 알약이 사라지는지 · 숫자는 제목에
+        //  ① 기본 액션시트(지금 방식) ② 기본 액션시트 '취소' 없이 ③ 팝오버 창(내용은 앱이 그림) ④ 기본 액션시트를 한 박자 뒤에
         let root = UIViewController()
         root.view.backgroundColor = .systemBackground
-        root.title = "시험: 웹 없는 기본 화면"
+        root.title = "시험: ①②③④ 중 하나를 눌러보세요"
         let nav = UINavigationController(rootViewController: root)
         nav.modalPresentationStyle = .fullScreen
         root.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak nav] _ in nav?.dismiss(animated: true) })
-        let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), style: .plain, target: nil, action: nil)
-        root.navigationItem.rightBarButtonItems = [UIBarButtonItem(systemItem: .close), more]
         let msg = (b["message"] as? String) ?? ""
         let titles = ((b["buttons"] as? [[String: Any]]) ?? []).map { ($0["title"] as? String ?? "", ($0["danger"] as? Bool) == true) }
-        more.primaryAction = UIAction(image: UIImage(systemName: "ellipsis")) { [weak self, weak root, weak more] _ in
-            guard let root, let more else { return }
+        func report(_ n: Int, _ t0: CFTimeInterval, _ tWill: CFTimeInterval?) {
+            let now = CACurrentMediaTime()
+            let wait = Int(((tWill ?? now) - t0) * 1000), anim = Int((now - (tWill ?? t0)) * 1000)
+            root.title = "\(n)번: 기다림 \(wait) · 움직임 \(anim)"
+        }
+        func alert(_ cancel: Bool) -> TimedAlert {
             let ac = TimedAlert(title: nil, message: msg.isEmpty ? nil : msg, preferredStyle: .actionSheet)
             for t in titles { ac.addAction(UIAlertAction(title: t.0, style: t.1 ? .destructive : .default)) }
-            ac.addAction(UIAlertAction(title: "취소", style: .cancel))
-            ac.popoverPresentationController?.sourceItem = more
-            ac.t0 = CACurrentMediaTime()
-            root.present(ac, animated: true) { [weak ac] in
-                guard let ac else { return }
-                let now = CACurrentMediaTime()
-                let wait = Int(((ac.tWill ?? now) - ac.t0) * 1000), anim = Int((now - (ac.tWill ?? ac.t0)) * 1000)
-                // 이 화면엔 웹이 없어서 결과를 화면 제목에 보여줘요
-                root.title = "기다림 \(wait) · 움직임 \(anim)"
-                self?.js("window.lumenibPerf && window.lumenibPerf('sheet', \(wait + anim), 'bare', \(wait), \(anim))")
-            }
+            if cancel { ac.addAction(UIAlertAction(title: "취소", style: .cancel)) }
+            return ac
         }
+        var items: [UIBarButtonItem] = []
+        for n in 1...4 {
+            let item = UIBarButtonItem(image: UIImage(systemName: "\(n).circle"), style: .plain, target: nil, action: nil)
+            item.primaryAction = UIAction(image: UIImage(systemName: "\(n).circle")) { [weak root, weak item] _ in
+                guard let root, let item else { return }
+                if n == 3 {
+                    let vc = TimedPopover(message: msg, buttons: titles)
+                    vc.modalPresentationStyle = .popover
+                    vc.popoverPresentationController?.sourceItem = item
+                    vc.t0 = CACurrentMediaTime()
+                    root.present(vc, animated: true) { [weak vc] in if let vc { report(n, vc.t0, vc.tWill) } }
+                    return
+                }
+                let ac = alert(n != 2)
+                ac.popoverPresentationController?.sourceItem = item
+                let go = {
+                    ac.t0 = CACurrentMediaTime()
+                    root.present(ac, animated: true) { [weak ac] in if let ac { report(n, ac.t0, ac.tWill) } }
+                }
+                if n == 4 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: go) } else { go() }
+            }
+            items.append(item)
+        }
+        root.navigationItem.rightBarButtonItems = items.reversed()
         present(nav, animated: true)
         js("window.lumenibSheetPick && window.lumenibSheetPick('')") // 웹 쪽 확인 창은 취소로 끝내요
     }
@@ -1923,5 +1942,46 @@ final class BarOnlyNav: UINavigationController {
         topViewController?.navigationItem.rightBarButtonItems = items
         view.setNeedsLayout(); view.layoutIfNeeded()
         navigationBar.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: view.bounds.height)
+    }
+}
+
+/// 시험용 팝오버 확인 창 (88~): 시스템 팝오버 틀에 안내 문장 + 단추
+final class TimedPopover: UIViewController {
+    var t0: CFTimeInterval = 0
+    var tWill: CFTimeInterval?
+    private let message: String
+    private let buttons: [(String, Bool)]
+    init(message: String, buttons: [(String, Bool)]) {
+        self.message = message; self.buttons = buttons
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func viewWillAppear(_ animated: Bool) { tWill = CACurrentMediaTime(); super.viewWillAppear(animated) }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let W: CGFloat = 300, pad: CGFloat = 12
+        var y = pad
+        if !message.isEmpty {
+            let l = UILabel()
+            l.text = message; l.numberOfLines = 0
+            l.font = .systemFont(ofSize: 16); l.textColor = .label
+            let w = W - pad * 2 - 24
+            let h = ceil(l.sizeThatFits(CGSize(width: w, height: 1000)).height)
+            l.frame = CGRect(x: pad + 12, y: y + 8, width: w, height: h)
+            view.addSubview(l)
+            y += h + 16 + 12
+        }
+        for (i, b) in buttons.enumerated() {
+            var cfg = UIButton.Configuration.filled()
+            cfg.title = b.0
+            cfg.cornerStyle = .capsule
+            cfg.baseBackgroundColor = .tertiarySystemFill
+            cfg.baseForegroundColor = b.1 ? .systemRed : .label
+            let btn = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+            btn.frame = CGRect(x: pad, y: y, width: W - pad * 2, height: 48)
+            view.addSubview(btn)
+            y += 48 + (i < buttons.count - 1 ? 8 : 0)
+        }
+        preferredContentSize = CGSize(width: W, height: y + pad)
     }
 }
