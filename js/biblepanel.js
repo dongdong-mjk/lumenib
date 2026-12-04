@@ -28,8 +28,10 @@ export class BiblePanel {
     this.render({ scrollTo: opts.start?.verse });
   }
 
-  setLocation(book, ch, sel = null, scrollTo) {
+  // scrollEnd: 그 절의 아래 끝이 화면 아래쪽(70%)에 오게 (본문 편집에서 마지막 절이 보이게, 12/4)
+  setLocation(book, ch, sel = null, scrollTo, scrollEnd = false) {
     this.book = book; this.ch = ch; this.view = 'verses'; this.sel = sel; this.picked = true;
+    this._scrollEnd = scrollEnd;
     this.render({ scrollTo: scrollTo || sel?.from });
     this.o.onChange?.();
   }
@@ -189,7 +191,8 @@ export class BiblePanel {
     const body = this.el.querySelector('.bp-body');
     if (scrollTo) {
       const t = body.querySelector(`.verse[data-n="${scrollTo}"]`);
-      if (t) body.scrollTop = Math.max(0, t.offsetTop - body.clientHeight * 0.3);
+      if (t) body.scrollTop = this._scrollEnd ? Math.max(0, t.offsetTop + t.offsetHeight - body.clientHeight * 0.7) : Math.max(0, t.offsetTop - body.clientHeight * 0.3);
+      this._scrollEnd = false;
     } else if (keepScroll != null) body.scrollTop = keepScroll;
     this._painted = `${this.book}:${this.ch}`;
     this.renderFloat();
@@ -283,7 +286,7 @@ export class BiblePanel {
       if (!drag.mode) {
         const dx = Math.abs(e.clientX - drag.x0), dy = Math.abs(e.clientY - drag.y0);
         if (Math.hypot(dx, dy) < 8) return;
-        drag.mode = dy > dx * 1.7 ? 'scroll' : 'drag'; // 거의 세로일 때만 스크롤
+        drag.mode = dy > dx * 1.7 || this.o.onDrag.enabled?.() === false ? 'scroll' : 'drag'; // 거의 세로일 때만 스크롤. 끌기를 꺼 둔 때(본문 편집 중)는 늘 스크롤
         suppressClick = true;
         if (drag.mode === 'drag') this.o.onDrag.start?.(this.selection);
       }

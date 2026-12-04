@@ -641,6 +641,31 @@ export async function run() {
     if (!ok) return '본문을 빼니 본문 추가 단추가 사라져요';
     return same || '취소했는데 본문이 바뀌었어요';
   });
+  await check('노트 위 여백(12/4): 예전 노트는 글씨·인용이 늘어난 여백만큼 같이 내려가고, 한 번만', async () => {
+    const { padTop, PAPER_TOP } = await import('../js/ink.js');
+    const n = { pages: [{ strokes: [{ tool: 'pen', pts: [10, 200, 0.5, 20, 300, 0.5] }] }], citations: [{ y: 500, page: 0 }] };
+    padTop(n); const d = PAPER_TOP - 11.2;
+    if (Math.abs(n.pages[0].strokes[0].pts[1] - (200 + d)) > 0.11 || Math.abs(n.citations[0].y - (500 + d)) > 0.11) return '같이 안 내려가요 ' + [n.pages[0].strokes[0].pts[1], n.citations[0].y];
+    padTop(n);
+    return Math.abs(n.citations[0].y - (500 + d)) < 0.11 || '두 번 내려가요';
+  });
+  await check('본문 편집 중엔 고른 구절을 옆으로 끌어도 인용 넣기가 안 뜨고 스크롤만 (12/4)', async () => {
+    const P = window.__lumenibPaper;
+    P.setPassages([{ book: 43, ch: 3, from: 1, to: 2, text: [{ n: 1, t: '점검 1' }, { n: 2, t: '점검 2' }] }]); await settle();
+    const eb = $('.pb-edit'); if (!eb) { undo(); return '본문 편집 단추 없음'; }
+    eb.click(); await settle();
+    const v = $('.bp-body .verse.sel'); if (!v) { $('[data-act="pe-cancel"]')?.click(); await settle(); undo(); return '고른 구절 없음'; }
+    const r = v.getBoundingClientRect(), x = r.left + 40, y = r.top + 10;
+    const body = $('.bp-body');
+    const ev = (t, dx) => body.dispatchEvent(new PointerEvent(t, { clientX: x + dx, clientY: y, pointerId: 990, pointerType: 'touch', bubbles: true, button: 0, buttons: t === 'pointerup' ? 0 : 1 }));
+    v.dispatchEvent(new PointerEvent('pointerdown', { clientX: x, clientY: y, pointerId: 990, pointerType: 'touch', bubbles: true, button: 0, buttons: 1 }));
+    ev('pointermove', 30); ev('pointermove', 80); await wait(300); // 끌기 그림은 구절을 불러온 뒤에 떠요
+    const ghost = !!$('.drag-ghost');
+    ev('pointerup', 80); await settle();
+    $('[data-act="pe-cancel"]')?.click(); await settle();
+    undo(); await settle();
+    return !ghost || '본문 편집 중인데 인용 넣기 끌기가 떠요';
+  });
   await check('형광펜이 급히 되돌아 꺾여도 안쪽에 흰 틈이 없음', async () => {
     const P = window.__lumenibPaper, pg = P.pages[0], arr = P.note.pages[0].strokes;
     // 오른쪽으로 가다 굵기보다 좁게 U턴해서 돌아오는 형광펜

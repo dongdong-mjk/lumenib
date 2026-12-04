@@ -2731,7 +2731,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     const last = main.passages.at(-1);
     pe = { list: main.passages.slice(0, -1).map((p) => ({ ...p })) };
     app.querySelector('.screen')?.classList.add('pe-mode');
-    if (last) bp.setLocation(last.book, last.ch, { from: last.from, to: last.to }, last.from); else bp.clearSel();
+    if (last) bp.setLocation(last.book, last.ch, { from: last.from, to: last.to }, last.to, true); else bp.clearSel(); // 마지막 절이 보이게 (12/4 민정님)
     drawPE();
     syncTopBar(); sendInkConfig();
   }
@@ -2797,6 +2797,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     let ghost = null, line = null;
     const clearMarks = () => { line?.remove(); line = null; scrollEl.querySelectorAll('.drop-on').forEach((e) => e.classList.remove('drop-on')); };
     return {
+      enabled: () => !pe, // 본문 편집 중엔 본문을 다시 고르는 거라 인용 넣기(끌기)는 꺼요 (12/4 민정님)
       start: async (sel) => {
         const v = await B.getVerses(sel.book, sel.ch, sel.from, sel.from);
         ghost = document.createElement('div');

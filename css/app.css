@@ -354,7 +354,7 @@ button { touch-action: manipulation; }
 .page canvas.carryhl, .page canvas.carryink { pointer-events: none; will-change: transform; } /* 인용과 같이 옮기는 글씨 (끄는 동안만) */
 .page canvas.hllive { pointer-events: none; } /* 쓰는 중 형광펜: 곱하기(위 규칙)로 글씨 밑에 깔린 것처럼 */
 .page canvas.hlfade { pointer-events: none; transition: opacity .16s linear; }
-.passage-block { position: absolute; left: 18.7px; right: 18.7px; top: 11.2px; }
+.passage-block { position: absolute; left: 18.7px; right: 18.7px; top: 32px; } /* 노트 위 여백 (12/4 민정님: 11.2 → 32, js/ink.js PAPER_TOP과 같이) */
 .passage-block h4 { margin: 0 0 8px; font-size: 17px; line-height: 26px; font-weight: 600; color: #111; }
 .passage-verses { background: var(--paper-block); border-radius: 8px; padding: 12px; font-size: 13px; line-height: 18px; color: #222; display: flex; flex-direction: column; gap: 4px; }
 .passage-verses .row { display: flex; gap: 7.5px; }
@@ -1248,15 +1248,15 @@ button.st-row:active { background: var(--bg-hover); }
 .native-top .tr-head .tr-right { gap: 0; }
 
 /* ---------- 본문 바꾸기 (12/3 피그마 T4.노트 쓰기-본문 바꾸기) ---------- */
-.pb-edit { position: absolute; top: 7px; right: 18.7px; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid #d4d4d4; background: #fff; font-size: 13px; font-weight: 600; color: #111; pointer-events: auto; }
+.pb-edit { position: absolute; top: 27.8px; right: 18.7px; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid #d4d4d4; background: #fff; font-size: 13px; font-weight: 600; color: #111; pointer-events: auto; }
 .pb-edit[hidden] { display: none; }
-.pb-editor { position: absolute; left: 18.7px; right: 18.7px; top: 11.2px; background: #fff; pointer-events: auto; display: flex; flex-direction: column; gap: 14px; }
+.pb-editor { position: absolute; left: 18.7px; right: 18.7px; top: 32px; pointer-events: auto; display: flex; flex-direction: column; gap: 14px; }
 .pbe-row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .pbe-row h4 { margin: 0; font-size: 17px; line-height: 26px; font-weight: 600; color: #111; }
 .pbe-x { width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; background: #eee; color: #555; }
 .pbe-done { margin-left: auto; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid #d4d4d4; background: #fff; font-size: 13px; font-weight: 600; color: #111; }
 .pbe-empty span { font-size: 14px; color: #777; }
-.pbe-verses { margin-top: 6px; border-left: 2px solid #111; padding-left: 14px; font-size: 12.5px; line-height: 22px; color: #333; }
+.pbe-verses { margin-top: 6px; border-left: 2px solid #111; padding: 4px 8px 4px 14px; background: #fff; /* 배경은 본문 글자 칸만 (12/4 민정님) */ font-size: 12.5px; line-height: 22px; color: #333; }
 .pbe-verses .row { display: flex; gap: 10px; }
 .pbe-verses .vn { color: #888; flex: none; min-width: 16px; }
 .pbe-add { align-self: flex-start; height: 34px; padding: 0 16px; border-radius: 999px; border: 1px solid #d4d4d4; background: #fff; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #111; }

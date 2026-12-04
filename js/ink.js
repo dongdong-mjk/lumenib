@@ -60,7 +60,7 @@ export class Paper {
   constructor(scrollEl, note, opts = {}) {
     this.scrollEl = scrollEl;
     this.note = note;
-    toSheet(note); // 통으로 한 장 (12/4 민정님): 예전 여러 장 노트는 열 때 긴 종이 한 장으로 이어 붙여요
+    toSheet(note); padTop(note); // 노트 위 여백을 늘리면 예전 노트 내용도 같이 내려요 (12/4). 통으로 한 장 (12/4 민정님): 예전 여러 장 노트는 열 때 긴 종이 한 장으로 이어 붙여요
     this.readonly = !!opts.readonly;
     // 아이패드 앱: 글씨는 앱이 처음부터 끝까지 그려요 (쓸 때와 뗄 때 똑같게, 11/24). 웹은 저장·지우개·올가미 계산만
     // iPadOS 18 이하(웹 엔진이 옛것)에서는 앱 글씨 판에 획이 안 보이고 사라졌어요 (12/1 테스터 제보, 26·27은 정상). 그 기기는 예전처럼 웹이 그려요
@@ -343,7 +343,7 @@ export class Paper {
     }
     page.inner.appendChild(box);
     const h = box.offsetHeight || 120;
-    page.linesTop = Math.max(140.3, 11.2 + h + 9);
+    page.linesTop = Math.max(140.3 + PAPER_TOP - 11.2, PAPER_TOP + h + 9);
     // 본문 편집 단추: 본문 제목 줄 오른쪽 (종이 위 단추라 글씨 판 위 층에 둬요)
     page.ui.querySelector('.pb-edit')?.remove();
     if (!this.readonly && n.passages.length && this.onPassageEdit) {
@@ -395,7 +395,7 @@ export class Paper {
     page.ui.appendChild(ed);
     this._peShift.ed = ed;
     // 편집 칸(본문 추가 단추 포함)이 늘거나 줄면 아래 노트도 같이 내려가거나 올라오고,
-    this.peLinesTop(Math.max(140.3, 11.2 + (ed.offsetHeight || 120) + 9));
+    this.peLinesTop(Math.max(140.3 + PAPER_TOP - 11.2, PAPER_TOP + (ed.offsetHeight || 120) + 9));
   }
 
   // 본문 편집 중 미리 보기: 기억해 둔 모양에서 다시 계산해요 (되돌리기 기록엔 안 남아요)
@@ -2016,6 +2016,23 @@ export class Paper {
 }
 
 // 통으로 한 장 (12/4 민정님): 예전 노트의 2·3…장 글씨·인용을 긴 종이 한 장 자리로 옮겨요 (위치는 그대로, 장 높이만큼 아래로)
+// 노트 위 여백 (본문 칸이 시작하는 높이). 바꾸면 예전 노트는 열 때 내용 전체를 차이만큼 같이 옮겨요 (n.top에 적어 둬서 한 번만)
+export const PAPER_TOP = 32;
+export function padTop(n) {
+  if (!n || n.top === PAPER_TOP) return false;
+  const d = PAPER_TOP - (n.top ?? 11.2);
+  n.top = PAPER_TOP;
+  if (!d) return false;
+  for (const pg of n.pages || []) {
+    pg.strokes = (pg.strokes || []).map((q) => {
+      const pts = q.pts.slice();
+      for (let k = 1; k < pts.length; k += 3) pts[k] = Math.round((pts[k] + d) * 10) / 10;
+      return { ...q, pts };
+    });
+  }
+  for (const c of n.citations || []) c.y = Math.round((c.y + d) * 10) / 10;
+  return true;
+}
 export function toSheet(n) {
   if (!n || !Array.isArray(n.pages) || !n.pages.length) { if (n) n.pages = [{ strokes: [] }]; return false; }
   const many = n.pages.length > 1 || (n.citations || []).some((c) => c.page) || n.pages[0].spill != null;
