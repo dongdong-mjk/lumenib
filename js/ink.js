@@ -319,12 +319,18 @@ export class Paper {
     this.scrollEl.classList.toggle('pe-editing', !!st);
     const eb = page.ui.querySelector('.pb-edit'); if (eb) eb.hidden = !!st;
     if (box) box.style.visibility = st ? 'hidden' : '';
-    if (!st) { // 편집 끝: 아래 글씨를 편집 전 자리로 (완료면 이어서 setPassages가 새 본문 높이만큼 옮겨요)
-      if (this._peShift) { this.peLinesTop(this._peShift.base); this._peShift = null; }
+    if (!st) { // 편집 끝: 노트를 편집 전 모양으로 (완료면 이어서 setPassages가 새 본문 높이에 맞춰 옮겨요)
+      const sh = this._peShift;
+      this._peShift = null;
+      if (sh) { this.peRestore(sh); this.peRedraw(sh.base); }
       return;
     }
-    if (!this._peShift) { // 편집 시작 때 자리를 기억해 두고, 편집 칸 높이가 바뀔 때마다 거기서부터 다시 계산해요
-      this._peShift = { base: page.linesTop, strokes: this.note.pages[0].strokes, cy: new Map(this.note.citations.filter((c) => c.page === 0).map((c) => [c, c.y])) };
+    if (!this._peShift) { // 편집 시작 때 노트 모양을 기억해 두고, 편집 칸 높이가 바뀔 때마다 거기서부터 다시 계산해요
+      this._peShift = {
+        base: page.linesTop, cur: page.linesTop,
+        pages: this.note.pages.map((p) => ({ ...p })),
+        cites: this.note.citations.map((c) => [c, c.page, c.y, c.sp]),
+      };
     }
     const ed = document.createElement('div');
     ed.className = 'pb-editor';
@@ -338,26 +344,64 @@ export class Paper {
     ed.querySelector('.pbe-add')?.addEventListener('click', () => st.onAdd());
     ed.querySelector('.pbe-done').addEventListener('click', () => st.onDone());
     page.ui.appendChild(ed);
-    // 편집 칸(본문 추가 단추 포함)이 늘거나 줄면 아래 노트도 같이 내려가거나 올라와요 (12/4 민정님: 겹치지 않게)
+    this._peShift.ed = ed;
+    // 편집 칸(본문 추가 단추 포함)이 늘거나 줄면 아래 노트도 같이 내려가거나 올라오고,
+    // 첫 장 밖으로 밀리는 글씨는 편집 중에도 바로 다음 장에 보여요 (12/4 민정님: 완료 전까지 가려지면 당황해요)
     this.peLinesTop(Math.max(140.3, 11.2 + (ed.offsetHeight || 120) + 9));
   }
 
-  // 본문 편집 중 미리 옮기기: 기억해 둔 원래 글씨에서 (target - 원래 줄 시작)만큼 옮긴 모양으로 보여줘요 (되돌리기 기록엔 안 남아요)
+  // 본문 편집 중 미리 보기: 기억해 둔 모양에서 다시 계산해요 (되돌리기 기록엔 안 남아요)
   peLinesTop(target) {
-    const page = this.pages[0], sh = this._peShift;
-    if (!page || !sh || page.linesTop === target) return;
-    const d = target - sh.base, cut = sh.base - 30;
-    this.note.pages[0].strokes = !d ? sh.strokes : sh.strokes.map((st) => {
-      if (!st.pts.some((v, i) => i % 3 === 1 && v > cut)) return st;
-      const pts = st.pts.slice();
+    const sh = this._peShift;
+    if (!this.pages[0] || !sh || sh.cur === target) return;
+    sh.cur = target;
+    this.peRestore(sh);
+    this.shiftPage0(sh.base, target - sh.base);
+    this.reflow();
+    this.peRedraw(target);
+  }
+  peRestore(sh) {
+    this.note.pages = sh.pages.map((p) => ({ ...p }));
+    for (const [c, pg, y, sp] of sh.cites) { c.page = pg; c.y = y; if (sp) c.sp = sp; else delete c.sp; }
+  }
+  // 미리 보기를 화면에 (장 수가 바뀌면 다시 그리고 편집 칸을 다시 붙여요). target = 첫 장 줄 시작 (null이면 본문 그대로)
+  peRedraw(target) {
+    const ed = this._peShift?.ed;
+    const n = this.note.pages.length;
+    const want = n + (this.readonly || this.note.readonlySeed ? 0 : (this.note.pages[n - 1].strokes.length || this.note.citations.some((c) => c.page === n - 1) ? 1 : 0));
+    if (this.pages.length !== want) {
+      this.render();
+      if (ed) {
+        this.pages[0].ui.appendChild(ed);
+        const box = this.pages[0].inner.querySelector('.passage-block'); if (box) box.style.visibility = 'hidden';
+      }
+    } else {
+      for (const p of this.pages.slice(0, 3)) { this.renderCitations(p); this.drawPage(p); }
+    }
+    const p0 = this.pages[0];
+    if (target != null && p0.linesTop !== target) { p0.linesTop = target; this.drawBackground(p0); this.drawPage(p0); }
+  }
+
+  // 본문 높이가 d만큼 바뀌면 첫 장의 그 아래 글씨·인용을 같이 옮겨요 (획은 고치지 않고 새로 만들어 바꿔 끼워요: 되돌리기 기록이 옛 획을 들고 있어요)
+  shiftPage0(before, d) {
+    if (!d) return;
+    const cut = before - 30;
+    this.note.pages[0].strokes = this.note.pages[0].strokes.map((s) => {
+      if (!s.pts.some((v, i) => i % 3 === 1 && v > cut)) return s;
+      const pts = s.pts.slice();
       for (let i = 1; i < pts.length; i += 3) if (pts[i] > cut) pts[i] += d;
-      return { ...st, pts };
+      return { ...s, pts };
     });
-    for (const [c, y] of sh.cy) c.y = y > cut ? y + d : y;
-    page.linesTop = target;
-    this.renderCitations(page);
-    this.drawBackground(page);
-    this.drawPage(page);
+    for (const c of this.note.citations) if (c.page === 0 && c.y > cut) c.y += d;
+    const p1 = this.note.pages[1];
+    if (p1 && p1.spill != null) this.note.pages[1] = { ...p1, spill: p1.spill + d }; // 넘긴 글씨가 돌아갈 자리도 같이
+  }
+
+  // 본문이 바뀐 뒤 정리: 자리가 나면 넘겼던 글씨를 돌려오고, 넘치면 다음 장으로 넘겨요. 'back' | 'spill' | false
+  reflow() {
+    if (this.pullBack()) return 'back';
+    if (this.spillOverflow(true)) return 'spill';
+    return false;
   }
 
   // 본문 바꾸기 끝: 여러 본문을 한 번에 바꿔요 (되돌리기 가능, 아래 글씨는 높이가 바뀐 만큼 같이 움직여요)
@@ -365,15 +409,45 @@ export class Paper {
     this.pushHistory();
     this.note.passages = list;
     this.renderPassageAndShift();
-    const moved = this.spillOverflow();
+    const moved = this.reflow();
+    if (moved) this.render();
     this.onChange({ structure: true });
     this.onHistory();
     return moved;
   }
 
+  // 본문이 다시 짧아져 첫 장에 자리가 나면, 넘겼던 글씨·인용을 원래 자리로 돌려와요 (12/4 민정님).
+  // 넘긴 것이 다 들어갈 때만, 넘겼던 것만 (그 장에 새로 쓴 글씨는 그대로). 장이 비면 그 장은 빼요
+  pullBack() {
+    const pages = this.note.pages, p1 = pages[1];
+    if (!p1 || p1.spill == null) return false;
+    const off = p1.spill, LIM = PAGE_H - 6;
+    const ss = p1.strokes.filter((s) => s.sp), cs = this.note.citations.filter((c) => c.page === 1 && c.sp);
+    if (!ss.length && !cs.length) { const { spill, ...rest } = p1; pages[1] = rest; return false; }
+    let maxY = -Infinity;
+    for (const s of ss) for (let i = 1; i < s.pts.length; i += 3) maxY = Math.max(maxY, s.pts[i] + off);
+    for (const c of cs) { const b = this.citeBox(c); maxY = Math.max(maxY, c.y + off + (b ? b[3] - b[1] : 60)); }
+    if (maxY > LIM) return false;
+    const set = new Set(ss);
+    pages[0] = { ...pages[0], strokes: [...pages[0].strokes, ...ss.map((s) => {
+      const { sp, ...r } = s; const pts = s.pts.slice();
+      for (let i = 1; i < pts.length; i += 3) pts[i] = Math.round((pts[i] + off) * 10) / 10;
+      return { ...r, pts };
+    })] };
+    const { spill, ...rest } = p1;
+    pages[1] = { ...rest, strokes: p1.strokes.filter((s) => !set.has(s)) };
+    for (const c of cs) { c.page = 0; c.y = Math.round(c.y + off); delete c.sp; }
+    if (!pages[1].strokes.length && !this.note.citations.some((c) => c.page === 1)) {
+      pages.splice(1, 1);
+      for (const c of this.note.citations) if (c.page > 1) c.page -= 1;
+    }
+    return true;
+  }
+
   // 본문이 길어져 첫 장 아래로 밀려난 글씨·인용은 바로 다음에 새 장을 끼워 그리로 옮겨요 (12/4 정책: 잘리지 않게)
-  // 옮긴 것끼리의 자리는 그대로, 새 장 위쪽부터. 되돌리기 한 번이면 본문 바꾸기 전으로 돌아가요
-  spillOverflow() {
+  // 옮긴 것끼리의 자리는 그대로, 새 장 위쪽부터. 되돌리기 한 번이면 본문 바꾸기 전으로 돌아가요.
+  // 옮긴 것에는 표시(sp)를 남겨, 본문이 다시 짧아지면 pullBack이 돌려와요. noRender면 다시 그리기는 부른 쪽이
+  spillOverflow(noRender) {
     const page0 = this.note.pages[0], LIM = PAGE_H - 6, TOP = 40;
     const over = page0.strokes.filter((s) => s.pts.some((v, i) => i % 3 === 1 && v > LIM));
     const cites = this.note.citations.filter((c) => c.page === 0 && (() => { const b = this.citeBox(c); return b && b[3] > LIM; })());
@@ -383,13 +457,13 @@ export class Paper {
     for (const c of cites) minY = Math.min(minY, c.y);
     const off = minY - TOP;
     // 새 장을 1번 자리에 끼우고, 그 뒤 장의 인용은 한 칸씩 뒤로
-    this.note.pages.splice(1, 0, { strokes: [] });
+    this.note.pages.splice(1, 0, { strokes: [], spill: off });
     for (const c of this.note.citations) if (c.page >= 1) c.page += 1;
     const set = new Set(over);
-    page0.strokes = page0.strokes.filter((s) => !set.has(s));
-    this.note.pages[1].strokes = over.map((s) => { const pts = s.pts.slice(); for (let i = 1; i < pts.length; i += 3) pts[i] = Math.round((pts[i] - off) * 10) / 10; return { ...s, pts }; });
-    for (const c of cites) { c.page = 1; c.y = Math.round(c.y - off); }
-    this.render();
+    this.note.pages[0] = { ...page0, strokes: page0.strokes.filter((s) => !set.has(s)) };
+    this.note.pages[1].strokes = over.map((s) => { const pts = s.pts.slice(); for (let i = 1; i < pts.length; i += 3) pts[i] = Math.round((pts[i] - off) * 10) / 10; return { ...s, pts, sp: 1 }; });
+    for (const c of cites) { c.page = 1; c.y = Math.round(c.y - off); c.sp = 1; }
+    if (!noRender) this.render();
     return true;
   }
 
@@ -1826,17 +1900,7 @@ export class Paper {
     this.drawBackground(page);
     const d = page.linesTop - before;
     // 본문 블록 높이가 바뀌면 그 아래 글씨도 같이 내려요
-    if (d) {
-      // 되돌리기 기록이 옛 획을 그대로 들고 있어서, 획은 고치지 않고 새로 만들어 바꿔 끼워요
-      this.note.pages[0].strokes = this.note.pages[0].strokes.map((s) => {
-        if (!s.pts.some((v, i) => i % 3 === 1 && v > before - 30)) return s;
-        const pts = s.pts.slice();
-        for (let i = 1; i < pts.length; i += 3) if (pts[i] > before - 30) pts[i] += d;
-        return { ...s, pts };
-      });
-      for (const c of this.note.citations) if (c.page === 0 && c.y > before - 30) c.y += d;
-      this.renderCitations(page);
-    }
+    if (d) { this.shiftPage0(before, d); this.renderCitations(page); }
     this.drawPage(page);
   }
 

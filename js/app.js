@@ -2754,7 +2754,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     if (apply && !same) {
       const spilled = ns.paper.setPassages(list);
       track('passage_edit_done');
-      toast(spilled ? '본문이 길어져 아래 글씨를 다음 장으로 옮겼어요 (되돌리기로 되돌릴 수 있어요)' : list.length ? `본문을 ${list.map((p) => B.refText(p, true)).join(', ')}로 바꿨어요` : '본문을 뺐어요');
+      toast(spilled === 'spill' ? '본문이 길어져 아래 글씨를 다음 장으로 옮겼어요 (되돌리기로 되돌릴 수 있어요)' : spilled === 'back' ? '본문이 짧아져 넘겼던 글씨를 다시 첫 장으로 옮겼어요' : list.length ? `본문을 ${list.map((p) => B.refText(p, true)).join(', ')}로 바꿨어요` : '본문을 뺐어요');
     }
     bp.sel = null; // 바꾸는 동안 골라 둔 구절은 풀어요
     bp.render({ keepScroll: true });
