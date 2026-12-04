@@ -242,8 +242,8 @@ function openMenu(anchor, items, onPick) {
 let sheetPick = null;
 // 앱이 잰 시간 (예: 확인 창이 뜨는 데 걸린 ms): Clarity 태그 + 시험용 표시를 켠 기기에서는 화면 아래에 바로 보여요
 const debugOn = () => { try { return localStorage.getItem('lumenib.debug') === '1'; } catch { return false; } };
-const VARIANT_NAME = { morph: '단추에서 펼쳐짐', rect: '일반 창', instant: '움직임 없이' };
-window.lumenibPerf = (k, ms, v) => { tag('perf_' + k, Math.round(ms)); track('perf_' + k); if (debugOn()) toast(`[시험${v ? ' · ' + (VARIANT_NAME[v] || v) : ''}] ${k === 'sheet' ? '바깥 터치가 되기까지' : k} ${Math.round(ms)}ms`); };
+const VARIANT_NAME = { morph: '기본', snap: '뒤 화면 정지 그림', rect: '일반 창', instant: '움직임 없이' };
+window.lumenibPerf = (k, ms, v, wait, anim) => { tag('perf_' + k, Math.round(ms)); track('perf_' + k); if (debugOn()) toast(`[시험${v ? ' · ' + (VARIANT_NAME[v] || v) : ''}] ${k === 'sheet' ? '바깥 터치가 되기까지' : k} ${Math.round(ms)}ms${wait != null ? ` (기다림 ${wait} · 움직임 ${anim})` : ''}`); };
 // 시험용 표시 켜고 끄기: 설정 맨 아래 버전 글자를 다섯 번 연달아 누르기 (12/3)
 { let n = 0, t = 0;
   document.addEventListener('click', (e) => {

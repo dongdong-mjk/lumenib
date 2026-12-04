@@ -1518,41 +1518,58 @@ final class NativeTopBar: UIView {
 // 사진 바꾸기: 보관함은 iPad 기본 사진 고르기 창(PHPicker), 사진 찍기는 기본 카메라. 고른 사진은 정사각형 512 JPEG로 웹에 넘겨요
 extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
     // 웹 단추 자리에서 뜨는 iPad 기본 액션시트 (12/1 피그마 Action Sheet: 안내 문장 + 단추). 고르면 웹에 알려요
-    // 확인 창 (12/4): 사진 앱처럼 ⋯ 알약에서 펼쳐지지만, 앱이 직접 그려서 뜨는 중에도 바깥을 누르면 바로 접혀요.
-    // (iPad 기본 액션시트는 다 뜰 때까지 1초 넘게 손을 안 받았어요: 79에서 잰 값)
-    private static var sheet: LumenSheet?
+    // 확인 창: iPad 기본 액션시트, 사진 앱처럼 ⋯ 시스템 바 단추에서 펼쳐져요 (12/4 민정님: 기본 기능으로)
+    // 우리 앱에선 다 뜨기까지 1초 넘게 걸려 그동안 바깥 터치가 안 됐어요(79). 어디서 시간이 드는지 재요:
+    //  대기 = 띄우라고 한 때 → 실제로 뜨기 시작한 때 (메뉴가 접히길 기다리는 시간) · 움직임 = 뜨기 시작 → 다 뜸
+    //  시험용 표시를 켜면 '뒤 화면 정지 그림(snap)'을 번갈아 써 봐요: 유리 창이 웹 화면 전체를 흐리게 그리느라 느린지 확인
+    private static var sheetTry = 0
+    private static var sheetSnap: UIView?
     private func presentActionSheet(_ b: [String: Any]) {
         guard let web = webView else { return }
-        Self.sheet?.dismiss(animated: false)
-        // 기준 자리: ⋯가 든 알약(묶음) 전체. 못 찾으면 웹이 알려준 단추 자리
-        var anchor = CGRect.zero
-        let id = (b["anchor"] as? String) ?? ""
-        if !id.isEmpty, let r = topBar.groupRect(containing: id) ?? topBar.itemRects[id] {
-            anchor = topBar.convert(r, to: view)
-        } else if let a = b["rect"] as? [Any], a.count == 4 {
-            let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
-            anchor = web.convert(CGRect(x: v[0], y: v[1], width: v[2], height: v[3]), to: view)
-        }
+        let msg = (b["message"] as? String) ?? ""
+        let ac = TimedAlert(title: nil, message: msg.isEmpty ? nil : msg, preferredStyle: .actionSheet)
         let confirm = b["confirm"] as? String
-        let buttons: [(String, String, Bool)] = ((b["buttons"] as? [[String: Any]]) ?? []).map {
-            ($0["id"] as? String ?? "", $0["title"] as? String ?? "", ($0["danger"] as? Bool) == true)
+        let cleanup = { Self.sheetSnap?.removeFromSuperview(); Self.sheetSnap = nil }
+        for btn in (b["buttons"] as? [[String: Any]]) ?? [] {
+            let id = btn["id"] as? String ?? ""
+            let style: UIAlertAction.Style = (btn["danger"] as? Bool) == true ? .destructive : .default
+            ac.addAction(UIAlertAction(title: btn["title"] as? String ?? "", style: style) { [weak self] _ in
+                cleanup()
+                if let confirm { self?.js("window.lumenibMenuPick && window.lumenibMenuPick('\(confirm)')") }
+                else { self?.js("window.lumenibSheetPick && window.lumenibSheetPick('\(id)')") }
+            })
         }
-        let groupHidden = topBar.setGroupHidden(containing: id, true) // 알약이 창으로 바뀌는 느낌: 뜨는 동안 알약은 숨겨요
-        let sh = LumenSheet(message: (b["message"] as? String) ?? "", buttons: buttons, anchor: anchor, in: view)
-        sh.overrideUserInterfaceStyle = topBar.overrideUserInterfaceStyle
-        sh.onClose = { [weak self] picked in
-            guard let self else { return }
-            if groupHidden { _ = self.topBar.setGroupHidden(containing: id, false) }
-            Self.sheet = nil
-            if let picked {
-                if let confirm { self.js("window.lumenibMenuPick && window.lumenibMenuPick('\(confirm)')") }
-                else { self.js("window.lumenibSheetPick && window.lumenibSheetPick('\(picked)')") }
+        // iPad 창 바깥을 눌러 닫으면 '취소' (창에는 안 보여요)
+        ac.addAction(UIAlertAction(title: "취소", style: .cancel) { [weak self] _ in cleanup(); self?.js("window.lumenibSheetPick && window.lumenibSheetPick('')") })
+        let debug = (b["debug"] as? Bool) == true
+        let variant = debug && Self.sheetTry % 2 == 1 ? "snap" : "morph"
+        if debug { Self.sheetTry += 1 }
+        if variant == "snap", let shot = web.snapshotView(afterScreenUpdates: false) {
+            shot.frame = web.bounds; shot.isUserInteractionEnabled = false
+            web.addSubview(shot); web.bringSubviewToFront(topBar)
+            Self.sheetSnap = shot
+        }
+        if let pop = ac.popoverPresentationController {
+            if let id = b["anchor"] as? String, !id.isEmpty, let item = topBar.anchorItem(id) {
+                pop.sourceItem = item // 사진 앱처럼 시스템 바 단추에서 펼쳐져요
+            } else if let id = b["anchor"] as? String, !id.isEmpty, let v = topBar.anchorView(id), !v.isHidden {
+                pop.sourceItem = v
             } else {
-                self.js("window.lumenibSheetPick && window.lumenibSheetPick('')")
+                pop.sourceView = web
+                if let a = b["rect"] as? [Any], a.count == 4 {
+                    let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
+                    pop.sourceRect = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+                }
             }
+            pop.permittedArrowDirections = []
         }
-        Self.sheet = sh
-        sh.show()
+        ac.t0 = CACurrentMediaTime()
+        present(ac, animated: true) { [weak self, weak ac] in
+            guard let ac else { return }
+            let now = CACurrentMediaTime()
+            let wait = Int(((ac.tWill ?? now) - ac.t0) * 1000), anim = Int((now - (ac.tWill ?? ac.t0)) * 1000)
+            self?.js("window.lumenibPerf && window.lumenibPerf('sheet', \(wait + anim), '\(variant)', \(wait), \(anim))")
+        }
     }
 
     func menuPicked(_ id: String) {
@@ -1768,4 +1785,11 @@ final class LumenSheet: UIView {
         dismiss(animated: true)
         onClose?(picked)
     }
+}
+
+/// 언제 뜨기 시작했는지 재는 액션시트 (시간 재기용, 12/4)
+final class TimedAlert: UIAlertController {
+    var t0: CFTimeInterval = 0
+    var tWill: CFTimeInterval?
+    override func viewWillAppear(_ animated: Bool) { tWill = CACurrentMediaTime(); super.viewWillAppear(animated) }
 }
