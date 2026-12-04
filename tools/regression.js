@@ -50,6 +50,14 @@ function pinch(scaleOut) {
   })();
 }
 
+// 메뉴를 웹 메뉴로 띄워 누르며 점검해요: 앱(또는 미리보기 ?mocktop)이 아이패드 기본 메뉴 통로를 주면 잠깐 빼고, 끝나면 되돌려요
+function withWebMenus(fn) {
+  return async () => {
+    const h = window.webkit?.messageHandlers, mm = h?.lumenibMenu;
+    if (mm) { delete h.lumenibMenu; window.__lumenibGo?.('notes'); await wait(300); }
+    try { return await fn(); } finally { if (mm) { h.lumenibMenu = mm; window.__lumenibGo?.('notes'); } }
+  };
+}
 export async function run() {
   const out = [];
   const check = async (name, fn) => {
@@ -798,7 +806,7 @@ export async function run() {
     return !!$(`.recent-card[data-note="${n.id}"]`) || '홈 최근 노트에 안 보여요';
   });
 
-  await check('노트 목록: 날짜별·본문별·정렬·검색·선택 삭제와 되돌리기·노트 없음 (T8)', async () => {
+  await check('노트 목록: 날짜별·본문별·정렬·검색·선택 삭제와 되돌리기·노트 없음 (T8)', withWebMenus(async () => {
     // 점검용 노트 (예시 노트는 앱에서 뺐어요): 시편 2개, 로마서 1개
     S.newNote({ date: '2026-11-15', title: '점검 시편 1', preacher: '점검', passages: [{ book: 19, ch: 118, from: 1, to: 4 }] });
     S.newNote({ date: '2025-03-02', title: '점검 시편 2', passages: [{ book: 19, ch: 118, from: 5, to: 9 }] });
@@ -812,10 +820,17 @@ export async function run() {
     $('[data-view="passage"]').click(); await wait(200);
     if (!$$('.nl-gh').some((h) => /장|편/.test(h.textContent))) return '본문별 묶음이 안 보여요';
     // 정렬은 더보기(⋯) 메뉴 안 (12/1 피그마 Menu · 그룹): 정렬 3 + 구분선 + 휴지통
-    $('[data-act="more"]').click(); await wait(150);
-    if ($$('.pop .nl-mi').length !== 4 || !$('.pop .nl-mdiv') || $$('.pop .nl-mi')[3].textContent !== '휴지통') return '더보기 메뉴(정렬 3 · 구분선 · 휴지통)가 달라요';
-    $$('.pop .nl-mi')[2].click(); await wait(150);
-    if ($('.pop')) return '고르면 메뉴가 안 닫혀요';
+    // 앱(아이패드 기본 메뉴)이면 메뉴 항목이 단추의 data-native-menu에 있어요 (미리보기 ?mocktop도 이쪽). 웹 메뉴면 눌러서 봐요
+    const mb = $('[data-act="more"]');
+    if (mb.hasAttribute('data-native-menu')) {
+      const it = JSON.parse(mb.getAttribute('data-native-menu')), t = it.filter((m) => !m.divider).map((m) => m.title);
+      if (t.length !== 4 || t[3] !== '휴지통') /* 구분선은 아이패드 메뉴 종류에 따라 앱이 넣어요 (menuAttr) */ return '더보기 메뉴(본문별: 정렬 3 · 구분선 · 휴지통)가 달라요 ' + t;
+    } else {
+      mb.click(); await wait(150);
+      if ($$('.pop .nl-mi').length !== 4 || !$('.pop .nl-mdiv') || $$('.pop .nl-mi')[3].textContent !== '휴지통') return '더보기 메뉴(본문별: 정렬 3 · 구분선 · 휴지통)가 달라요';
+      $$('.pop .nl-mi')[2].click(); await wait(150);
+      if ($('.pop')) return '고르면 메뉴가 안 닫혀요';
+    }
     const heads = $$('.nl-gh').filter((h) => !h.textContent.startsWith('본문 없음'));
     const counts = heads.map((h) => +h.querySelector('span').textContent);
     if (counts.some((c, i) => i && c > counts[i - 1])) return '노트 많은 순이 아니에요 ' + counts;
@@ -824,7 +839,7 @@ export async function run() {
     if ($('.nl-head .nl-search')) return '목록 머리에 예전 검색창이 남아 있어요';
     const sb = $('.home-nav [data-act="search"]'); if (!sb) return '위에 검색 아이콘이 없어요';
     const w = $('.home-nav [data-act="write-note"]').getBoundingClientRect(), g = $('.home-nav [data-act="settings"]').getBoundingClientRect(), sr = sb.getBoundingClientRect();
-    if (!(w.right <= sr.left && sr.right <= g.left) || Math.round(g.left - sr.right) !== 4) return '검색 아이콘 자리가 노트 쓰기와 설정 사이가 아니에요';
+    if (!(w.right <= sr.left && sr.right <= g.left) || Math.round(g.left - sr.right) !== 12) return '검색 아이콘 자리가 노트 쓰기와 설정 사이(간격 12)가 아니에요';
     const rs0 = localStorage.getItem('lumenib.recentSearch.notes');
     localStorage.setItem('lumenib.recentSearch.notes', '[]');
     sb.click(); await wait(200);
@@ -895,7 +910,7 @@ export async function run() {
     if (S.trashedNotes().length !== tr0) return '완전히 삭제가 안 돼요';
     $('[data-act="tr-back"]').click(); await wait(200);
     return !!$('.nl-head') || '휴지통에서 노트 목록으로 안 돌아가요';
-  });
+  }));
 
   await check('성경 탭(T9): 장 열기 · 다 읽었어요/되돌리기 · 권 완독 · 이전/다음 끝 장 · 구절 선택 · 권 목록 · 읽기 기록 초기화', async () => {
     const W = wait;
@@ -1038,7 +1053,7 @@ export async function run() {
     const pen = $('.home-nav [data-act="write-note"]'), gear = $('.home-nav [data-act="search"]');
     if (!pen) return '펜 버튼이 없어요';
     const pr = pen.getBoundingClientRect(), gr = gear.getBoundingClientRect();
-    if (Math.round(gr.left - pr.right) !== 4 || Math.round(pr.width) !== 40) return `펜 버튼 자리·크기가 시안과 달라요 (간격 ${gr.left - pr.right}, 폭 ${pr.width})`;
+    if (Math.round(gr.left - pr.right) !== 12 || Math.round(pr.width) !== 44) return `펜 버튼 자리·크기가 시안과 달라요 (간격 ${gr.left - pr.right}, 폭 ${pr.width})`;
     pen.click(); await W(800);
     if ($('.pill-back')?.textContent.trim() !== '노트') return '본문 고르기 뒤로 버튼 이름이 "노트"가 아니에요';
     $('[data-act="home"]').click(); await W(700);
@@ -1094,7 +1109,7 @@ export async function run() {
       // 검색 (11/26 피그마 T10): 위 검색 아이콘(설정 왼쪽) → 검색 화면 → 결과 "북마크 N" → 취소
       if ($('.nl-head .nl-search')) return '북마크 머리에 예전 검색창이 남아 있어요';
       const sb = $('.home-nav [data-act="search"]'); if (!sb) return '북마크 탭에 검색 아이콘이 없어요';
-      if (Math.round($('.home-nav [data-act="settings"]').getBoundingClientRect().left - sb.getBoundingClientRect().right) !== 4) return '검색 아이콘이 설정 바로 왼쪽이 아니에요';
+      if (Math.round($('.home-nav [data-act="settings"]').getBoundingClientRect().left - sb.getBoundingClientRect().right) !== 12) return '검색 아이콘이 설정 바로 왼쪽(간격 12)이 아니에요';
       sb.click(); await W(200);
       const inp = $('.ns-bar input'); inp.value = '독생자'; inp.dispatchEvent(new Event('input')); await W(200);
       if ($$('.ns-list .bm-card').length !== 1) return '본문 검색이 안 돼요 ' + $$('.bm-card').length;
