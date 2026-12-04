@@ -1587,10 +1587,10 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
     }
 
     // 앱이 그린 확인 창: ⋯ 알약 자리에서 펼쳐지고, 뜨는 중에도 바깥을 누르면 바로 접혀요
-    private var sheet: LumenSheet?
+    private static var sheet: LumenSheet?
     private func presentCustomSheet(_ b: [String: Any]) {
         guard let web = webView else { return }
-        sheet?.dismiss(animated: false)
+        Self.sheet?.dismiss(animated: false)
         var anchor = CGRect.zero
         let id = (b["anchor"] as? String) ?? ""
         if !id.isEmpty, let r = topBar.groupRect(containing: id) ?? topBar.itemRects[id] {
@@ -1609,7 +1609,7 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         sh.onClose = { [weak self] picked in
             guard let self else { return }
             if groupHidden { _ = self.topBar.setGroupHidden(containing: id, false) }
-            self.sheet = nil
+            Self.sheet = nil
             if let picked {
                 if let confirm { self.js("window.lumenibMenuPick && window.lumenibMenuPick('\(confirm)')") }
                 else { self.js("window.lumenibSheetPick && window.lumenibSheetPick('\(picked)')") }
@@ -1617,7 +1617,7 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
                 self.js("window.lumenibSheetPick && window.lumenibSheetPick('')")
             }
         }
-        sheet = sh
+        Self.sheet = sh
         sh.show()
         js("window.lumenibPerf && window.lumenibPerf('sheet', 0, 'custom', 0, 0)") // 뜨자마자 바깥 터치가 돼요
     }
