@@ -808,7 +808,7 @@ function NotesScreen() {
     menuPick.trash = (id) => pickMore(id);
     const catBtn = app.querySelector('[data-act="catf"]');
     catBtn?.addEventListener('click', () => { if (!catBtn.hasAttribute('data-native-menu')) openMenu(catBtn, catItems(), pickCat); });
-    menuPick.catf = (id) => pickCat(id);
+    menuPick.catf = (id) => setTimeout(() => pickCat(id), 250); // 앱 메뉴가 단추로 접히는 동안 글자(폭)가 바뀌면 단추가 잘려 보여요 (101, 정렬과 같이)
     app.querySelector('[data-act="select"]')?.addEventListener('click', () => { st.selecting = true; st.menu = false; st.sel.clear(); render(); });
     app.querySelector('[data-act="cancel"]')?.addEventListener('click', () => { st.selecting = false; st.sel.clear(); render(); });
     app.querySelector('[data-act="all"]')?.addEventListener('click', () => {
