@@ -913,13 +913,13 @@ export async function run() {
     if (rs0 !== null) localStorage.setItem('lumenib.recentSearch.notes', rs0);
     $('[data-act="search-cancel"]').click(); await wait(200);
     if (!$('.nl-head') || $$('.nl-card').length !== total) return '취소하면 원래 목록으로 안 돌아가요';
-    // 세그먼트 색 = 피그마 bg/segmented · 고른 칸 bg/default
+    // 세그먼트 색 = 피그마 bg/segmented · 고른 칸 bg/segmented-selected
     const cs = getComputedStyle(document.documentElement);
     const rgb = (v) => { const d = document.createElement('i'); d.style.color = v; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; };
     if (getComputedStyle($('.nl-seg')).backgroundColor !== rgb(cs.getPropertyValue('--bg-segmented'))) return '세그먼트 바탕이 bg/segmented가 아니에요';
-    // 고른 칸 배경은 미끄러지는 한 장(.seg-ind)이 그려요 (11/28): 색 = bg/default, 자리 = 고른 단추
+    // 고른 칸 배경은 미끄러지는 한 장(.seg-ind)이 그려요 (11/28): 색 = bg/segmented-selected, 자리 = 고른 단추
     const ind = $('.nl-seg .seg-ind'), onB = $('.nl-seg button.on');
-    if (!ind || getComputedStyle(ind).backgroundColor !== rgb(cs.getPropertyValue('--bg-default'))) return '고른 칸이 bg/default가 아니에요';
+    if (!ind || getComputedStyle(ind).backgroundColor !== rgb(cs.getPropertyValue('--bg-segmented-selected'))) return '고른 칸이 bg/segmented-selected가 아니에요';
     if (ind.style.transform !== `translateX(${onB.offsetLeft}px)`) return '고른 칸 배경이 고른 단추 자리에 있지 않아요';
     $('[data-act="select"]').click(); await wait(150);
     $$('.nl-card')[0].click(); await wait(100);
@@ -964,6 +964,114 @@ export async function run() {
     if (S.trashedNotes().length !== tr0) return '완전히 삭제가 안 돼요';
     $('[data-act="tr-back"]').click(); await wait(200);
     return !!$('.nl-head') || '휴지통에서 노트 목록으로 안 돌아가요';
+  }));
+
+  await check('노트 분류(12/5 정책 13): 새 노트는 선택 안 함 · 칩 고르기/다시 눌러 풀기 · + 추가 팝오버(빈칸이면 ✓ 흐림) · 한 줄 넘으면 더보기(고른 건 더보기 앞) · 길게 눌러 편집/삭제(노트는 그대로) · 접으면 배지 · 목록 필터/배지/빈 결과 · 같은 본문 N 없음 · 다크 토큰', withWebMenus(async () => {
+    const L = S.catList(), snap = JSON.parse(JSON.stringify(L)), set0 = S.settings.notesCat;
+    try {
+      // 1) 본문 고르기 화면: 설교 정보 분류 줄 — 처음엔 아무것도 안 골라져 있어요
+      window.__lumenibGo?.('pick'); await wait(900);
+      if (!$('.cat-row')) return '본문 고르기 설교 정보에 분류 줄이 없어요';
+      const names = $$('.cat-row [data-cat]').map((b) => b.textContent);
+      if (names.slice(0, 3).join() !== '주일예배,수요예배,금요예배') return '기본 분류 3개(순서)가 달라요 ' + names;
+      if ($('.cat-row .cat-chip.on')) return '새 노트인데 분류가 미리 골라져 있어요';
+      if ($('.cat-row [data-cat-add]')?.textContent.trim() !== '추가' || $('.cat-row').lastElementChild !== $('.cat-row [data-cat-add]')) return "칩 줄 끝이 '+ 추가'가 아니에요";
+      $$('.cat-row [data-cat]').find((b) => b.textContent === '수요예배').click(); await wait(100);
+      if ($('.cat-row .cat-chip.on')?.textContent !== '수요예배') return '칩을 눌러도 안 골라져요';
+      $('.cat-row .cat-chip.on').click(); await wait(100);
+      if ($('.cat-row .cat-chip.on')) return '한 번 더 눌러도 안 풀려요';
+      $$('.cat-row [data-cat]').find((b) => b.textContent === '금요예배').click(); await wait(100);
+      $$('button').find((b) => b.textContent.includes('본문 없이 먼저 쓰기'))?.click(); await wait(1500);
+      const nn = S.allNotes().find((x) => !before.has(x.id) && S.categoryOf(x)?.name === '금요예배');
+      if (!nn) return '본문 고르기에서 고른 분류가 새 노트에 안 들어가요';
+      // 2) 노트 화면: 접으면 제목 앞 배지, 펴면 분류 줄
+      if ($('.info-head .cat-badge')?.textContent !== '금요예배') return '접은 설교 정보에 분류 배지가 없어요';
+      $('[data-act="info"]').click(); await wait(250);
+      const row = () => $('.info-slot .cat-row');
+      if (row()?.querySelector('.cat-chip.on')?.textContent !== '금요예배') return '노트 화면 분류 줄에 고른 분류가 안 보여요';
+      // + 추가 팝오버
+      row().querySelector('[data-cat-add]').click(); await wait(200);
+      const pop = $('.pop.cat-pop');
+      if (!pop || pop.querySelector('h6').textContent !== '새 분류' || pop.querySelector('input').placeholder !== '예: 새벽기도회') return '새 분류 팝오버(제목·안내 글자)가 달라요';
+      if (!pop.querySelector('[data-pp="ok"]').disabled || !pop.querySelector('[data-pp="close"]')) return '빈칸인데 ✓가 켜져 있거나 ×가 없어요';
+      if (Math.abs(pop.getBoundingClientRect().top - row().getBoundingClientRect().bottom - 8) > 2) return '팝오버가 칩 줄 바로 아래가 아니에요';
+      const inp = pop.querySelector('input'); inp.value = '점검 새벽기도회'; inp.dispatchEvent(new Event('input'));
+      pop.querySelector('[data-pp="ok"]').click(); await wait(200);
+      if ($('.pop') || row().querySelector('.cat-chip.on')?.textContent !== '점검 새벽기도회') return '추가한 분류가 칩으로 들어가 골라지지 않아요';
+      // 한 줄 넘치면 더보기 (만든 순서), 더보기 안 분류를 고르면 더보기 바로 앞에
+      ['점검 청년부 예배', '점검 특별새벽기도', '점검 부흥회 모임', '점검 성경공부 모임', '점검 구역예배', '점검 중보기도'].forEach((x) => S.addCategory(x));
+      $('[data-act="info"]').click(); await wait(150); $('[data-act="info"]').click(); await wait(250);
+      const more = row().querySelector('[data-cat-more]');
+      if (!more || more.hidden || more.textContent.trim() !== '더보기') return "한 줄이 넘치는데 '더보기'가 없어요";
+      const rr = row().getBoundingClientRect();
+      if ([...row().children].some((e) => !e.hidden && e.getBoundingClientRect().right > rr.right + 0.5)) return '칩이 한 줄 밖으로 나가요';
+      more.click(); await wait(150);
+      const mi = $$('.pop .nl-mi').map((b) => b.textContent);
+      if (!mi.length || mi.at(-1) !== '점검 중보기도') return '더보기 메뉴가 만든 순서가 아니에요 ' + mi;
+      $$('.pop .nl-mi').at(-1).click(); await wait(200);
+      const vis = [...row().children].filter((e) => !e.hidden).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+      const iMore = vis.findIndex((e) => e.matches('[data-cat-more]'));
+      if (vis[iMore - 1]?.textContent !== '점검 중보기도' || !vis[iMore - 1].classList.contains('on')) return '더보기 안 분류를 고르면 더보기 바로 앞에 안 보여요';
+      // 길게 눌러 편집 · 삭제
+      const lp = async (b) => { b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await wait(650); b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); b.click(); await wait(100); };
+      await lp(row().querySelector('.cat-chip.on'));
+      const m2 = $$('.pop .nl-mi');
+      if (m2.map((b) => b.textContent).join() !== '편집,삭제' || !m2[1].classList.contains('danger')) return '길게 누른 메뉴(편집 / 삭제 빨강)가 달라요';
+      if (row().querySelector('.cat-chip.on')?.textContent !== '점검 중보기도') return '길게 누르면 고른 게 풀려요';
+      m2[0].click(); await wait(200);
+      if ($('.cat-pop h6')?.textContent !== '분류 편집' || $('.cat-pop input').value !== '점검 중보기도') return '분류 편집 팝오버가 달라요';
+      $('.cat-pop input').value = '점검 기도모임'; $('.cat-pop input').dispatchEvent(new Event('input')); $('.cat-pop [data-pp="ok"]').click(); await wait(200);
+      if (S.categoryOf(S.getNote(nn.id))?.name !== '점검 기도모임' || row().querySelector('.cat-chip.on')?.textContent !== '점검 기도모임') return '이름을 바꿔도 노트에 반영이 안 돼요';
+      await lp(row().querySelector('.cat-chip.on'));
+      $$('.pop .nl-mi')[1].click(); await wait(200);
+      if (!/^'점검 기도모임' 분류를 지울까요\? 이 분류로 묶인 노트 1개는 '분류 없음'이 돼요\.$/.test($('.pop .as-msg')?.textContent || '')) return '삭제 확인 문구가 달라요 ' + $('.pop .as-msg')?.textContent;
+      $('.pop .as-btn').click(); await wait(200);
+      if (!S.getNote(nn.id) || S.categoryOf(S.getNote(nn.id)) || S.categories().some((c) => c.name === '점검 기도모임')) return '분류를 지우면 노트가 지워지거나 분류가 남아요';
+      if (row().querySelector('.cat-chip.on')) return '지운 분류가 아직 골라져 있어요';
+      $('[data-act="info"]').click(); await wait(150);
+      if ($('.info-head .cat-badge')) return '분류가 없는데 배지가 보여요';
+      // 3) 노트 목록: [분류: 전체 ⌄] · 카드 배지 · 같은 본문 N 없음 · 빈 결과
+      S.setNoteCategory(S.getNote(nn.id), 'c-sun');
+      S.newNote({ date: '2026-11-15', title: '점검 같은 본문', passages: [{ book: 19, ch: 118, from: 1, to: 4 }] });
+      S.newNote({ date: '2026-11-16', title: '점검 같은 본문2', passages: [{ book: 19, ch: 118, from: 1, to: 4 }] });
+      S.settings.notesCat = 'all';
+      window.__lumenibGo?.('notes'); await wait(500);
+      $('[data-view="date"]')?.click(); await wait(150);
+      if ($$('.nl-card').some((c) => /같은 본문 \d/.test(c.textContent))) return "노트 카드에 '같은 본문 N'이 남아 있어요";
+      const card = $(`.nl-card[data-id="${nn.id}"]`);
+      if (card?.querySelector('.nl-dp')?.firstElementChild?.textContent !== '주일예배') return '카드 아래 줄 맨 앞에 분류 배지가 없어요';
+      if ($$('.nl-card').some((c) => !S.categoryOf(S.getNote(c.dataset.id)) && c.querySelector('.cat-badge'))) return '분류 없는 카드에 배지가 보여요';
+      const dd = $('[data-act="catf"]');
+      if (!dd || dd.textContent.trim() !== '분류: 전체') return '정렬 줄에 [분류: 전체] 단추가 없어요';
+      dd.click(); await wait(150);
+      const fi = $$('.pop .nl-mi').map((b) => b.textContent);
+      if (fi[0] !== '전체' || fi.at(-1) !== '분류 없음' || fi.slice(1, 4).join() !== '주일예배,수요예배,금요예배' || $$('.pop .nl-mdiv').length !== 2) return '분류 메뉴(전체 ─ 분류 ─ 분류 없음)가 달라요 ' + fi;
+      $$('.pop .nl-mi')[1].click(); await wait(200);
+      if (!$$('.nl-card').length || $$('.nl-card').some((c) => S.categoryOf(S.getNote(c.dataset.id))?.id !== 'c-sun')) return '주일예배로 걸러지지 않아요';
+      if ($('[data-act="catf"]').textContent.trim() !== '분류: 주일예배') return '단추 글자가 고른 분류로 안 바뀌어요';
+      $('[data-act="catf"]').click(); await wait(150);
+      $$('.pop .nl-mi').find((b) => b.textContent === '분류 없음').click(); await wait(200);
+      if ($$('.nl-card').some((c) => S.categoryOf(S.getNote(c.dataset.id)))) return '분류 없음 거르기가 달라요';
+      if (!S.allNotes().some((x) => S.categoryOf(x)?.id === 'c-wed')) {
+        $('[data-act="catf"]').click(); await wait(150);
+        $$('.pop .nl-mi').find((b) => b.textContent === '수요예배').click(); await wait(200);
+        if ($('.cat-empty p')?.textContent !== '수요예배로 묶인 노트가 없어요') return '빈 결과 문구가 달라요 ' + $('.cat-empty p')?.textContent;
+        $('[data-act="cat-all"]').click(); await wait(200);
+        if ($('[data-act="catf"]').textContent.trim() !== '분류: 전체' || $$('.nl-card').length !== S.allNotes().length) return "'전체 보기'가 안 돼요";
+      }
+      // 4) 다크 토큰 (12/5 피그마): bg/segmented #333 · segmented-selected #111 · tab-active #222 · chip 투명 · border/chip #555
+      const th = document.documentElement.dataset.theme;
+      document.documentElement.dataset.theme = 'dark';
+      const cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim().toLowerCase();
+      const want = { '--bg-segmented': '#333333', '--bg-segmented-selected': '#111111', '--bg-tab-active': '#222222', '--bg-chip': 'transparent', '--border-chip': '#555555' };
+      const bad = Object.entries(want).filter(([k, x]) => v(k) !== x);
+      if (th) document.documentElement.dataset.theme = th; else delete document.documentElement.dataset.theme;
+      if (bad.length) return '다크 토큰이 피그마와 달라요 ' + bad.map(([k]) => k + '=' + v(k));
+      return true;
+    } finally {
+      L.splice(0, L.length, ...snap); S.saveCategories();
+      S.settings.notesCat = set0; S.saveSettings();
+    }
   }));
 
   await check('성경 탭(T9): 장 열기 · 다 읽었어요/되돌리기 · 권 완독 · 이전/다음 끝 장 · 구절 선택 · 권 목록 · 읽기 기록 초기화', async () => {

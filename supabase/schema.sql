@@ -92,3 +92,5 @@ create or replace view public.tester_usage with (security_invoker = true) as
          round(sum(file_bytes) / 1024.0 / 1024.0, 2) as mb, max(created_at) as last_note
   from public.notes group by user_id;
 revoke all on public.tester_usage from anon;
+
+-- 8) 노트 분류 (12/5): supabase/migrations/20261205_categories.sql 을 이어서 실행해요
