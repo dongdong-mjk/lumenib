@@ -111,6 +111,17 @@ export async function run() {
   });
   await check('툴바 가운데 영역 너비 고정(268)', () => Math.round($('.tb-opts').getBoundingClientRect().width) === 268 || $('.tb-opts').getBoundingClientRect().width);
 
+  await check('긴 본문(12/5): 쓰기 전에도 본문 끝 아래 빈 종이가 한 장 더 · 본문을 빼면 다시 줄어듦', async () => {
+    const P = window.__lumenibPaper, I = await import('../js/ink.js');
+    const tiles = () => P.pages[0].tiles.length;
+    if (P.note.pages[0].strokes.length) return '점검 노트에 이미 글씨가 있어요';
+    P.setPassages([{ book: 19, ch: 119, from: 1, to: 120, text: Array.from({ length: 120 }, (_, i) => ({ n: i + 1, t: '행위가 온전하여 여호와의 율법을 따라 행하는 자들은 복이 있음이여 점검 구절' })) }]); await wait(800);
+    const lt = P.pages[0].linesTop, want = Math.floor(lt / I.PAGE_H) + 2;
+    if (lt < I.PAGE_H) return '긴 본문인데 본문 칸이 한 장보다 짧아요 ' + lt;
+    if (tiles() < want) return `본문 끝(${Math.round(lt)}) 아래 빈 종이가 없어요: ${tiles()}장 (${want}장이어야)`;
+    undo(); await wait(500);
+    return tiles() === (P.note.passages.length ? Math.floor(P.pages[0].linesTop / I.PAGE_H) + 2 : 1) || '본문을 되돌려도 종이가 안 줄어요 ' + tiles();
+  });
   await check('펜 쓰기 · 되돌리기 · 다시 하기', async () => {
     tool('pen'); await settle();
     const p0 = pixels(ink());
