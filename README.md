@@ -41,6 +41,7 @@ js/store.js           노트 저장(localStorage), 예시 노트, 설정
 js/cloud.js           로그인 + 노트 서버 보관 (Supabase: 표 notes + 저장소 ink, 노트마다 압축 파일 하나)
 js/config.js          Supabase 주소 · 공개 키, 보관 안내 문구 (비어 있으면 로그인 숨김)
 supabase/schema.sql   Supabase에 한 번 실행할 표 · 권한 · 용량 제한
+supabase/migrations/  schema.sql 뒤에 차례로 한 번씩 실행할 추가 SQL (예: 20261205_categories.sql = 노트 분류)
 js/bible.js           성경 데이터 불러오기
 data/bible/krv/       개역한글 66권 (books.json + 01.json … 66.json)
 fonts/wanted-sans/    Wanted Sans (SIL OFL 1.1)
@@ -71,3 +72,11 @@ python3 -m http.server 8000
 6. iPad: 설정 > 개인정보 보호 및 보안 > 개발자 모드 켜기(재시동), 설정 > 일반 > VPN 및 기기 관리에서 내 Apple ID 신뢰
 
 무료 Apple ID로 설치한 앱은 7일 뒤에 열리지 않아요. 다시 ▶ 실행하면 7일 연장돼요. 테스터에게 나눠 주려면(TestFlight) 유료 개발자 계정(연 $99)이 필요해요.
+
+## 앱 최소 빌드 (옛 앱 + 새 웹)
+iPad 앱은 진짜 사이트를 그때그때 불러와요. 그래서 웹을 올리면 업데이트 안 한 앱도 바로 새 웹을 받아요.
+- 기본: 새 iPad 기능은 앱이 넣어 주는 표시(`window.__lumenibCatPop` 등)가 있을 때만 쓰고, 없으면 웹이 대신 그려요. 새 기능을 만들 때 이 짝을 꼭 같이 만들어요.
+- 꼭 새 앱이 필요할 때: `js/config.js`의 숫자를 올려요. **그 빌드를 TestFlight(외부 포함)에 먼저 올린 뒤에** 올려야 해요.
+  - `MIN_APP_BUILD = 105` → 104 이하 앱은 켤 때 한 번 "새 버전이 나왔어요. TestFlight에서 업데이트해 주세요." 안내 (쓰는 건 막지 않아요)
+  - `FEATURE_MIN_BUILD = { catManage: 105 }` + 웹 코드에 `if (!appCan('catManage')) return;` → 104 이하 앱에서 그 기능을 누르면 같은 안내를 띄우고 열지 않아요
+- 웹(브라우저)에서는 안내가 뜨지 않아요. 빌드 번호는 앱이 알려 주는 `__lumenibVersion`("1.0 (104)")에서 읽어요.

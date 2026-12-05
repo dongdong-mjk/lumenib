@@ -913,13 +913,13 @@ export async function run() {
     if (rs0 !== null) localStorage.setItem('lumenib.recentSearch.notes', rs0);
     $('[data-act="search-cancel"]').click(); await wait(200);
     if (!$('.nl-head') || $$('.nl-card').length !== total) return '취소하면 원래 목록으로 안 돌아가요';
-    // 세그먼트 색 = 피그마 bg/segmented · 고른 칸 bg/default
+    // 세그먼트 색 = 피그마 bg/segmented · 고른 칸 bg/segmented-selected
     const cs = getComputedStyle(document.documentElement);
     const rgb = (v) => { const d = document.createElement('i'); d.style.color = v; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; };
     if (getComputedStyle($('.nl-seg')).backgroundColor !== rgb(cs.getPropertyValue('--bg-segmented'))) return '세그먼트 바탕이 bg/segmented가 아니에요';
-    // 고른 칸 배경은 미끄러지는 한 장(.seg-ind)이 그려요 (11/28): 색 = bg/default, 자리 = 고른 단추
+    // 고른 칸 배경은 미끄러지는 한 장(.seg-ind)이 그려요 (11/28): 색 = bg/segmented-selected, 자리 = 고른 단추
     const ind = $('.nl-seg .seg-ind'), onB = $('.nl-seg button.on');
-    if (!ind || getComputedStyle(ind).backgroundColor !== rgb(cs.getPropertyValue('--bg-default'))) return '고른 칸이 bg/default가 아니에요';
+    if (!ind || getComputedStyle(ind).backgroundColor !== rgb(cs.getPropertyValue('--bg-segmented-selected'))) return '고른 칸이 bg/segmented-selected가 아니에요';
     if (ind.style.transform !== `translateX(${onB.offsetLeft}px)`) return '고른 칸 배경이 고른 단추 자리에 있지 않아요';
     $('[data-act="select"]').click(); await wait(150);
     $$('.nl-card')[0].click(); await wait(100);
@@ -965,6 +965,305 @@ export async function run() {
     $('[data-act="tr-back"]').click(); await wait(200);
     return !!$('.nl-head') || '휴지통에서 노트 목록으로 안 돌아가요';
   }));
+
+  await check('노트 분류(12/5 정책 13): 새 노트는 선택 안 함 · 칩 고르기/다시 눌러 풀기 · + 추가 팝오버(빈칸이면 ✓ 흐림) · 한 줄 넘으면 더보기(고른 건 더보기 앞) · 길게 눌러 편집/삭제(노트는 그대로) · 접으면 배지 · 목록 필터/배지/빈 결과 · 같은 본문 N 없음 · 다크 토큰', withWebMenus(async () => {
+    const L = S.catList(), snap = JSON.parse(JSON.stringify(L)), set0 = S.settings.notesCat;
+    try {
+      // 1) 본문 고르기 화면: 설교 정보 분류 줄 — 처음엔 아무것도 안 골라져 있어요
+      window.__lumenibGo?.('pick'); await wait(900);
+      if (!$('.cat-row')) return '본문 고르기 설교 정보에 분류 줄이 없어요';
+      const names = $$('.cat-row [data-cat]').map((b) => b.textContent);
+      if (names.slice(0, 3).join() !== '주일예배,수요예배,금요예배') return '기본 분류 3개(순서)가 달라요 ' + names;
+      if ($('.cat-row .cat-chip.on')) return '새 노트인데 분류가 미리 골라져 있어요';
+      if ($('.cat-row [data-cat-add]')?.textContent.trim() !== '추가' || $('.cat-row').lastElementChild !== $('.cat-row [data-cat-add]')) return "칩 줄 끝이 '+ 추가'가 아니에요";
+      $$('.cat-row [data-cat]').find((b) => b.textContent === '수요예배').click(); await wait(100);
+      if ($('.cat-row .cat-chip.on')?.textContent !== '수요예배') return '칩을 눌러도 안 골라져요';
+      $('.cat-row .cat-chip.on').click(); await wait(100);
+      if ($('.cat-row .cat-chip.on')) return '한 번 더 눌러도 안 풀려요';
+      $$('.cat-row [data-cat]').find((b) => b.textContent === '금요예배').click(); await wait(100);
+      $$('button').find((b) => b.textContent.includes('본문 없이 먼저 쓰기'))?.click(); await wait(1500);
+      const nn = S.allNotes().find((x) => !before.has(x.id) && S.categoryOf(x)?.name === '금요예배');
+      if (!nn) return '본문 고르기에서 고른 분류가 새 노트에 안 들어가요';
+      // 2) 노트 화면: 접으면 제목 앞 배지, 펴면 분류 줄
+      if ($('.info-head .cat-badge')?.textContent !== '금요예배') return '접은 설교 정보에 분류 배지가 없어요';
+      $('[data-act="info"]').click(); await wait(250);
+      const row = () => $('.info-slot .cat-row');
+      if (row()?.querySelector('.cat-chip.on')?.textContent !== '금요예배') return '노트 화면 분류 줄에 고른 분류가 안 보여요';
+      // + 추가 팝오버
+      row().querySelector('[data-cat-add]').click(); await wait(200);
+      const pop = $('.pop.cat-pop');
+      if (!pop || pop.querySelector('h6').textContent !== '새 분류' || pop.querySelector('input').placeholder !== '예: 새벽기도회') return '새 분류 팝오버(제목·안내 글자)가 달라요';
+      if (!pop.querySelector('[data-pp="ok"]').disabled || !pop.querySelector('[data-pp="close"]')) return '빈칸인데 ✓가 켜져 있거나 ×가 없어요';
+      if (Math.abs(pop.getBoundingClientRect().top - row().getBoundingClientRect().bottom - 8) > 2) return '팝오버가 칩 줄 바로 아래가 아니에요';
+      const inp = pop.querySelector('input'); inp.value = '점검 새벽기도회'; inp.dispatchEvent(new Event('input'));
+      pop.querySelector('[data-pp="ok"]').click(); await wait(200);
+      if ($('.pop') || row().querySelector('.cat-chip.on')?.textContent !== '점검 새벽기도회') return '추가한 분류가 칩으로 들어가 골라지지 않아요';
+      // 한 줄 넘치면 더보기 (만든 순서), 더보기 안 분류를 고르면 더보기 바로 앞에
+      ['점검 청년부 예배', '점검 특별새벽기도', '점검 부흥회 모임', '점검 성경공부 모임', '점검 구역예배', '점검 중보기도'].forEach((x) => S.addCategory(x));
+      $('[data-act="info"]').click(); await wait(150); $('[data-act="info"]').click(); await wait(250);
+      const more = row().querySelector('[data-cat-more]');
+      if (!more || more.hidden || more.textContent.trim() !== '더보기') return "한 줄이 넘치는데 '더보기'가 없어요";
+      const rr = row().getBoundingClientRect();
+      if ([...row().children].some((e) => !e.hidden && e.getBoundingClientRect().right > rr.right + 0.5)) return '칩이 한 줄 밖으로 나가요';
+      more.click(); await wait(150);
+      const mi = $$('.pop .nl-mi').map((b) => b.textContent);
+      if (!mi.length || mi.at(-2) !== '점검 중보기도' || mi.at(-1) !== '분류 편집') return '더보기 메뉴가 만든 순서가 아니에요 ' + mi;
+      $$('.pop .nl-mi').at(-2).click(); await wait(200);
+      const vis = [...row().children].filter((e) => !e.hidden).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+      const iMore = vis.findIndex((e) => e.matches('[data-cat-more]'));
+      if (vis[iMore - 1]?.textContent !== '점검 중보기도' || !vis[iMore - 1].classList.contains('on')) return '더보기 안 분류를 고르면 더보기 바로 앞에 안 보여요';
+      // 길게 눌러 편집 · 삭제
+      const lp = async (b) => { b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await wait(650); b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); b.click(); await wait(100); };
+      await lp(row().querySelector('.cat-chip.on'));
+      const m2 = $$('.pop .nl-mi');
+      if (m2.map((b) => b.textContent).join() !== '편집,삭제' || !m2[1].classList.contains('danger')) return '길게 누른 메뉴(편집 / 삭제 빨강)가 달라요';
+      if (row().querySelector('.cat-chip.on')?.textContent !== '점검 중보기도') return '길게 누르면 고른 게 풀려요';
+      m2[0].click(); await wait(200);
+      if ($('.cat-pop h6')?.textContent !== '분류 편집' || $('.cat-pop input').value !== '점검 중보기도') return '분류 편집 팝오버가 달라요';
+      $('.cat-pop input').value = '점검 기도모임'; $('.cat-pop input').dispatchEvent(new Event('input')); $('.cat-pop [data-pp="ok"]').click(); await wait(200);
+      if (S.categoryOf(S.getNote(nn.id))?.name !== '점검 기도모임' || row().querySelector('.cat-chip.on')?.textContent !== '점검 기도모임') return '이름을 바꿔도 노트에 반영이 안 돼요';
+      await lp(row().querySelector('.cat-chip.on'));
+      $$('.pop .nl-mi')[1].click(); await wait(200);
+      if (!/^'점검 기도모임' 분류를 지울까요\? 이 분류로 묶인 노트 1개는 '분류 없음'이 돼요\.$/.test($('.pop .as-msg')?.textContent || '')) return '삭제 확인 문구가 달라요 ' + $('.pop .as-msg')?.textContent;
+      $('.pop .as-btn').click(); await wait(200);
+      if (!S.getNote(nn.id) || S.categoryOf(S.getNote(nn.id)) || S.categories().some((c) => c.name === '점검 기도모임')) return '분류를 지우면 노트가 지워지거나 분류가 남아요';
+      if (row().querySelector('.cat-chip.on')) return '지운 분류가 아직 골라져 있어요';
+      $('[data-act="info"]').click(); await wait(150);
+      if ($('.info-head .cat-badge')) return '분류가 없는데 배지가 보여요';
+      // 3) 노트 목록: [분류: 전체 ⌄] · 카드 배지 · 같은 본문 N 없음 · 빈 결과
+      S.setNoteCategory(S.getNote(nn.id), 'c-sun');
+      S.newNote({ date: '2026-11-15', title: '점검 같은 본문', passages: [{ book: 19, ch: 118, from: 1, to: 4 }] });
+      S.newNote({ date: '2026-11-16', title: '점검 같은 본문2', passages: [{ book: 19, ch: 118, from: 1, to: 4 }] });
+      S.settings.notesCat = 'all';
+      window.__lumenibGo?.('notes'); await wait(500);
+      $('[data-view="date"]')?.click(); await wait(150);
+      if ($$('.nl-card').some((c) => /같은 본문 \d/.test(c.textContent))) return "노트 카드에 '같은 본문 N'이 남아 있어요";
+      const card = $(`.nl-card[data-id="${nn.id}"]`);
+      if (card?.querySelector('.nl-dp')?.firstElementChild?.textContent !== '주일예배') return '카드 아래 줄 맨 앞에 분류 배지가 없어요';
+      if ($$('.nl-card').some((c) => !S.categoryOf(S.getNote(c.dataset.id)) && c.querySelector('.cat-badge'))) return '분류 없는 카드에 배지가 보여요';
+      const dd = $('[data-act="catf"]');
+      if (!dd || dd.textContent.trim() !== '분류: 전체') return '정렬 줄에 [분류: 전체] 단추가 없어요';
+      dd.click(); await wait(150);
+      const fi = $$('.pop .nl-mi').map((b) => b.textContent);
+      if (fi[0] !== '전체' || fi.at(-2) !== '분류 없음' || fi.at(-1) !== '분류 편집' || fi.slice(1, 4).join() !== '주일예배,수요예배,금요예배' || $$('.pop .nl-mdiv').length !== 3) return '분류 메뉴(전체 ─ 분류 ─ 분류 없음)가 달라요 ' + fi;
+      $$('.pop .nl-mi')[1].click(); await wait(200);
+      if (!$$('.nl-card').length || $$('.nl-card').some((c) => S.categoryOf(S.getNote(c.dataset.id))?.id !== 'c-sun')) return '주일예배로 걸러지지 않아요';
+      if ($('[data-act="catf"]').textContent.trim() !== '분류: 주일예배') return '단추 글자가 고른 분류로 안 바뀌어요';
+      $('[data-act="catf"]').click(); await wait(150);
+      $$('.pop .nl-mi').find((b) => b.textContent === '분류 없음').click(); await wait(200);
+      if ($$('.nl-card').some((c) => S.categoryOf(S.getNote(c.dataset.id)))) return '분류 없음 거르기가 달라요';
+      if (!S.allNotes().some((x) => S.categoryOf(x)?.id === 'c-wed')) {
+        $('[data-act="catf"]').click(); await wait(150);
+        $$('.pop .nl-mi').find((b) => b.textContent === '수요예배').click(); await wait(200);
+        if ($('.cat-empty p')?.textContent !== '수요예배로 묶인 노트가 없어요') return '빈 결과 문구가 달라요 ' + $('.cat-empty p')?.textContent;
+        $('[data-act="cat-all"]').click(); await wait(200);
+        if ($('[data-act="catf"]').textContent.trim() !== '분류: 전체' || $$('.nl-card').length !== S.allNotes().length) return "'전체 보기'가 안 돼요";
+      }
+      // 4) 다크 토큰 (12/5 피그마): bg/segmented #333 · segmented-selected #111 · tab-active #222 · chip 투명 · border/chip #555
+      const th = document.documentElement.dataset.theme;
+      document.documentElement.dataset.theme = 'dark';
+      const cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim().toLowerCase();
+      const want = { '--bg-segmented': '#333333', '--bg-segmented-selected': '#111111', '--bg-tab-active': '#222222', '--bg-chip': 'transparent', '--border-chip': '#555555' };
+      const bad = Object.entries(want).filter(([k, x]) => v(k) !== x);
+      if (th) document.documentElement.dataset.theme = th; else delete document.documentElement.dataset.theme;
+      if (bad.length) return '다크 토큰이 피그마와 달라요 ' + bad.map(([k]) => k + '=' + v(k));
+      return true;
+    } finally {
+      L.splice(0, L.length, ...snap); S.saveCategories();
+      S.settings.notesCat = set0; S.saveSettings();
+    }
+  }));
+
+  await check('분류 편집 시트(12/5 피그마 ④): 목록 [분류 ⌄] 맨 아래 분류 편집 · 줄 [이름 | 노트 N | >] · 누르면 분류 이름 화면(이름 · 안내 · 분류 삭제) · + 새 분류(✓ 흐림) · 목록 ✓ 저장 / × 버림 · 칩 더보기에도', withWebMenus(async () => {
+    const L = S.catList(), snap = JSON.parse(JSON.stringify(L)), set0 = S.settings.notesCat;
+    try {
+      const a = S.addCategory('점검 관리A'), c = S.addCategory('점검 관리C');
+      S.settings.notesCat = 'all';
+      window.__lumenibGo?.('notes'); await wait(500);
+      $('[data-act="catf"]').click(); await wait(150);
+      const mi = $$('.pop .nl-mi'), last = mi.at(-1);
+      if (last?.textContent !== '분류 편집' || !last.previousElementSibling?.matches('.nl-mdiv') || !last.querySelector('svg')) return "[분류 ⌄] 메뉴 맨 아래(구분선 뒤)에 '분류 편집'(연필)이 없어요";
+      last.click(); await wait(300);
+      const sh = () => $('.cm-sheet');
+      if (!sh() || sh().querySelector('h6').textContent !== '분류 편집' || Math.round(sh().getBoundingClientRect().width) !== 580) return '분류 편집 시트(580)가 안 떠요';
+      const rows = () => $$('.cm-sheet .cm-row[data-i]');
+      if (rows().length !== S.categories().length) return '시트 줄 수가 분류 수와 달라요';
+      if (rows().some((r) => Math.round(r.getBoundingClientRect().height) !== 52)) return '줄 높이가 52가 아니에요';
+      if (sh().querySelector('.cm-help')?.textContent !== '줄을 누르면 이름을 바꾸거나 지울 수 있어요. 순서는 만든 순서예요.') return '목록 안내 글이 달라요';
+      const rowOf = (id) => rows()[S.categories().findIndex((k) => k.id === id)];
+      if (rowOf(a.id).querySelector('.cm-count').textContent !== '노트 0' || !rowOf(a.id).querySelector('.cm-chev svg') || sh().querySelector('[data-cm="del"]')) return "줄이 [이름 | 노트 N | >]가 아니에요 (휴지통 없이)";
+      // 줄 → 분류 이름 화면
+      rowOf(a.id).click(); await wait(150);
+      if (sh().querySelector('h6').textContent !== '분류 이름' || !sh().querySelector('[data-cm="back"]') || document.activeElement !== sh().querySelector('.cm-input') || sh().querySelector('.cm-input').value !== '점검 관리A') return "줄을 누르면 '분류 이름' 화면(뒤로 · 커서)이 아니에요";
+      if (sh().querySelector('.cm-help')?.textContent !== '노트 0개에 쓰인 분류예요. 이름을 바꾸면 그 노트에도 바로 반영돼요.' || sh().querySelector('[data-cm="del"]')?.textContent !== '분류 삭제') return '분류 이름 화면 안내 · 분류 삭제가 달라요';
+      if (!sh().querySelector('[data-cm="ok"]').disabled) return '이름이 그대로인데 ✓가 켜져 있어요';
+      const inp = sh().querySelector('.cm-input'); inp.value = '점검 관리B'; inp.dispatchEvent(new Event('input'));
+      sh().querySelector('[data-cm="ok"]').click(); await wait(100);
+      if (sh().querySelector('h6').textContent !== '분류 편집' || rowOf(a.id).querySelector('.cm-name').textContent !== '점검 관리B') return '✓를 누르면 목록으로 돌아와 이름이 바뀌어야 해요';
+      if (S.findCategory(a.id).name !== '점검 관리A') return '목록 ✓ 전에 저장돼 버렸어요';
+      // 분류 삭제 → 확인 → 목록에서 빠짐
+      rowOf(c.id).click(); await wait(150);
+      sh().querySelector('[data-cm="del"]').click(); await wait(150);
+      if (!/^'점검 관리C' 분류를 지울까요\? 이 분류로 묶인 노트 0개는 '분류 없음'이 돼요\.$/.test($('.pop .as-msg')?.textContent || '') || $('.pop .as-btn')?.textContent !== '삭제') return '분류 삭제 확인이 달라요';
+      $('.pop .as-btn').click(); await wait(150);
+      if (sh().querySelector('h6').textContent !== '분류 편집' || rows().length !== S.categories().length - 1) return '지우면 목록으로 돌아와 줄이 빠져야 해요';
+      // + 새 분류: 빈칸이면 ✓ 흐림, 같은 이름은 안 돼요
+      sh().querySelector('[data-cm="add"]').click(); await wait(150);
+      const ni = sh().querySelector('.cm-input');
+      if (sh().querySelector('h6').textContent !== '새 분류' || ni.placeholder !== '예: 새벽기도회' || !sh().querySelector('[data-cm="ok"]').disabled || sh().querySelector('[data-cm="del"]')) return "'새 분류' 화면이 달라요";
+      ni.value = '주일예배'; ni.dispatchEvent(new Event('input')); sh().querySelector('[data-cm="ok"]').click(); await wait(100);
+      if (sh().querySelector('h6').textContent !== '새 분류') return '같은 이름인데 저장돼 버렸어요';
+      ni.value = '점검 관리D'; ni.dispatchEvent(new Event('input')); sh().querySelector('[data-cm="ok"]').click(); await wait(100);
+      if (rows().at(-1)?.querySelector('.cm-name').textContent !== '점검 관리D') return '새 분류가 목록 맨 아래에 안 붙어요';
+      // × 는 버려요
+      sh().querySelector('[data-cm="close"]').click(); await wait(300);
+      if (S.findCategory(a.id).name !== '점검 관리A' || !S.findCategory(c.id) || S.categories().some((k) => k.name === '점검 관리D')) return '×를 눌렀는데 저장됐어요';
+      // 다시: 이름 바꾸기 · 지우기 · 새 분류 → 목록 ✓
+      $('[data-act="catf"]').click(); await wait(150); $$('.pop .nl-mi').at(-1).click(); await wait(300);
+      rowOf(a.id).click(); await wait(100);
+      const i2 = sh().querySelector('.cm-input'); i2.value = '점검 관리B'; i2.dispatchEvent(new Event('input')); sh().querySelector('[data-cm="ok"]').click(); await wait(100);
+      rowOf(c.id).click(); await wait(100); sh().querySelector('[data-cm="del"]').click(); await wait(150); $('.pop .as-btn').click(); await wait(150);
+      sh().querySelector('[data-cm="add"]').click(); await wait(100);
+      const i3 = sh().querySelector('.cm-input'); i3.value = '점검 관리D'; i3.dispatchEvent(new Event('input')); sh().querySelector('[data-cm="ok"]').click(); await wait(100);
+      sh().querySelector('[data-cm="ok"]').click(); await wait(300);
+      if (S.findCategory(a.id)?.name !== '점검 관리B' || S.findCategory(c.id) || !S.categories().some((k) => k.name === '점검 관리D')) return '목록 ✓로 이름 바꿈 · 지움 · 새 분류가 저장 안 돼요';
+      // 칩 더보기 메뉴 맨 아래에도 분류 편집
+      ['점검 청년부 예배1', '점검 특별새벽기도1', '점검 부흥회 모임1', '점검 성경공부 모임1', '점검 구역예배1'].forEach((x) => S.addCategory(x));
+      window.__lumenibGo?.('pick'); await wait(900);
+      const more = $('.cat-row [data-cat-more]');
+      if (!more || more.hidden) return '칩이 넘치는데 더보기가 없어요';
+      more.click(); await wait(150);
+      if ($$('.pop .nl-mi').at(-1)?.textContent !== '분류 편집') return "칩 더보기 맨 아래에 '분류 편집'이 없어요";
+      $$('.pop .nl-mi').at(-1).click(); await wait(300);
+      if (!sh()) return '칩 더보기에서 분류 편집 시트가 안 떠요';
+      sh().querySelector('[data-cm="close"]').click(); await wait(300);
+      return true;
+    } finally {
+      L.splice(0, L.length, ...snap); S.saveCategories();
+      S.settings.notesCat = set0; S.saveSettings();
+    }
+  }));
+
+  await check('앱 최소 빌드(12/5): 웹은 안내 없음 · 기준보다 낮은 앱 빌드는 켤 때 한 번 업데이트 안내 · 기능별 최소 빌드 · 지금 기준 95', async () => {
+    const U = window.__lumenibUpdate, v0 = window.__lumenibVersion, f0 = window.__lumenibForceApp;
+    if (!U) return '최소 빌드 점검 함수가 없어요';
+    const shown = () => $('#toast')?.classList.contains('show') && $('#toast').textContent === U.MSG;
+    try {
+      if (U.appBuild() !== Infinity || U.checkMinBuild(1e9)) return '웹에서 업데이트 안내가 떠요';
+      window.__lumenibForceApp = true;
+      window.__lumenibVersion = '1.0 (95)'; U.reset();
+      if (U.appBuild() !== 95 || U.checkMinBuild()) return '95 앱에 지금 기준(95)으로 안내가 떠요';
+      window.__lumenibVersion = '1.0 (104)'; U.reset();
+      if (!U.checkMinBuild(105)) return '104 앱에 기준 105면 안내가 떠야 해요';
+      await wait(700);
+      if (!shown()) return "안내 글이 '" + U.MSG + "'가 아니에요";
+      if (U.checkMinBuild(105)) return '안내는 켤 때 한 번만이어야 해요';
+      window.__lumenibVersion = undefined; U.reset();
+      if (U.appBuild() !== 0) return '빌드 번호를 모르는 옛 앱은 0으로 봐야 해요';
+      window.__lumenibVersion = '1.0 (104)';
+      if (!U.appCan('없는기능')) return '기준 없는 기능은 열려야 해요';
+      return true;
+    } finally {
+      window.__lumenibVersion = v0; window.__lumenibForceApp = f0; U.reset();
+      $('#toast')?.classList.remove('show');
+    }
+  });
+
+  await check('세그먼트(12/5): 다른 탭에서 노트 · 북마크 탭으로 돌아오면 본문별 칸이 처음부터 그 자리 (날짜별에서 미끄러지지 않음) · 누르면 미끄러짐', async () => {
+    const v0 = S.settings.notesView, b0 = S.settings.bmView;
+    const sliding = () => document.getAnimations().some((a) => a.effect?.target?.classList?.contains('seg-ind'));
+    try {
+      for (const [tab, key, attr] of [['notes', 'notesView', 'notes'], ['bookmarks', 'bmView', 'bm']]) {
+        S.settings[key] = 'passage'; S.saveSettings();
+        window.__lumenibGo?.('home'); await wait(400);
+        window.__lumenibGo?.(tab); await wait(30);
+        const ind = $(`.nl-seg[data-seg="${attr}"] .seg-ind`), on = $(`.nl-seg[data-seg="${attr}"] button.on`);
+        if (!ind || on?.dataset.view !== 'passage') return `${tab}: 본문별이 골라져 있지 않아요`;
+        if (sliding()) return `${tab}: 돌아오자마자 고른 칸이 미끄러져요`;
+        if (ind.style.transform !== `translateX(${on.offsetLeft}px)`) return `${tab}: 고른 칸이 본문별 자리에 없어요`;
+        await wait(100);
+        $(`.nl-seg[data-seg="${attr}"] [data-view="date"]`).click(); await wait(30);
+        if (!sliding()) return `${tab}: 눌렀을 때는 미끄러져야 해요`;
+        await wait(400);
+      }
+      return true;
+    } finally {
+      S.settings.notesView = v0; S.settings.bmView = b0; S.saveSettings();
+    }
+  });
+
+  await check('피그마 여백(12/5): 설교 정보 줄 44 · 이름 칸 88 · 칩 30 · 칩 오른쪽 정렬 · 분류 거르기 왼쪽 · 날짜 고르기 오른쪽 · 길게 눌러 iPad 기본 메뉴 · 본문 설교 정보 아래 20 · 노트 카드 안쪽 16 · 홈 최근 노트에 같은 본문 없음 + 분류 배지', async () => {
+    const n = S.newNote({ date: '2026-11-20', title: '점검 카드', preacher: '점검', passages: [{ book: 19, ch: 118, from: 1, to: 4 }], category: 'c-sun' });
+    S.newNote({ date: '2026-11-21', title: '점검 카드2', passages: [{ book: 19, ch: 118, from: 1, to: 4 }] });
+    window.__lumenibGo?.('home'); await wait(700);
+    const rc = $(`.recent-card[data-note="${n.id}"]`);
+    if (!rc) return '홈 최근 노트에 점검 노트가 없어요';
+    if ($$('.recent-card').some((c) => /같은 본문 \d/.test(c.querySelector('.meta').textContent))) return "홈 최근 노트에 '같은 본문'이 남아 있어요";
+    if (rc.querySelector('.meta')?.firstElementChild?.textContent !== '주일예배' || !rc.querySelector('.meta').textContent.includes('점검')) return '홈 카드 아래 줄이 [배지] 날짜 · 설교자가 아니에요';
+    window.__lumenibGo?.('notes'); await wait(500);
+    const card = $(`.nl-card[data-id="${n.id}"]`), cs = getComputedStyle(card);
+    if (cs.paddingTop !== '16px' || cs.paddingLeft !== '16px' || cs.borderTopLeftRadius !== '16px') return '노트 카드 안쪽·둥글기가 16이 아니에요 ' + [cs.paddingTop, cs.paddingLeft, cs.borderTopLeftRadius];
+    const bd = card.querySelector('.cat-badge');
+    if (Math.round(bd.getBoundingClientRect().height) !== 24) return '카드 배지 높이가 24가 아니에요';
+    const seg = $('.nl-seg[data-seg="notes"]'), dd = $('[data-act="catf"]');
+    if (!dd || Math.round(dd.getBoundingClientRect().left - seg.getBoundingClientRect().right) !== 12) return '[분류: 전체]가 날짜별/본문별 바로 오른쪽(12)이 아니에요';
+    window.__lumenibGo?.('pick'); await wait(900);
+    const info = $('.right-panel .info'), panel = $('.right-panel');
+    const ir = info.getBoundingClientRect(), pr = panel.getBoundingClientRect();
+    if (Math.round(ir.left - pr.left) !== 9 || Math.round(pr.right - ir.right) !== 9) return '설교 정보 좌우 여백이 8이 아니에요 ' + [ir.left - pr.left, pr.right - ir.right]; // 테두리 1 + 8
+    const rows = $$('.info-fields .field');
+    if (rows.length !== 4 || rows.some((r) => Math.round(r.getBoundingClientRect().height) !== 44)) return '설교 정보 줄이 4개 · 44가 아니에요 ' + rows.map((r) => r.getBoundingClientRect().height);
+    if (rows.some((r) => Math.round(r.querySelector('label').getBoundingClientRect().width) !== 88)) return '이름 칸이 88이 아니에요';
+    if (getComputedStyle(rows[3]).borderBottomWidth !== '0px' || getComputedStyle(rows[0]).borderBottomWidth !== '1px') return '구분선이 줄 사이에만 있어야 해요';
+    if ($('.info-fields input[data-f="title"]').placeholder !== '입력(선택)' || getComputedStyle($('.info-fields input[data-f="title"]')).textAlign !== 'right') return "빈 칸 안내 '입력(선택)' 오른쪽 정렬이 아니에요";
+    const chips = $$('.cat-row .cat-chip:not([hidden])'), row = $('.cat-row').getBoundingClientRect();
+    if (chips.some((c) => Math.round(c.getBoundingClientRect().height) !== 30)) return '칩 높이가 30이 아니에요';
+    if (Math.abs(chips.at(-1).getBoundingClientRect().right - row.right) > 1) return '칩이 오른쪽 정렬이 아니에요';
+    if (getComputedStyle($('[data-cat-add]')).borderTopStyle !== 'dashed') return "'+ 추가'가 점선이 아니에요";
+    const di = $('.info-fields input[data-f="date"]'), ds = $('.info-fields .date-show'), drow = rows[0].getBoundingClientRect();
+    if (!di || !ds.contains(di) || Math.abs(di.getBoundingClientRect().right - drow.right) > 3 || di.getBoundingClientRect().left < drow.left + 88 + 12) return '날짜 고르기 자리가 오른쪽 날짜 글자에 안 맞아요 ' + [di?.getBoundingClientRect().left, di?.getBoundingClientRect().right, drow.left, drow.right];
+    const pl = $('[data-cat-add] .cat-plus');
+    if (!pl || Math.round(pl.getBoundingClientRect().width) !== 12 || $('[data-cat-add]').textContent.trim() !== '추가' || getComputedStyle($('[data-cat-add]')).fontSize !== '13px') return "'+ 추가' 칩(더하기 12 · 13px)이 달라요";
+    // 앱 새 빌드: 길게 누르면 iPad 기본 메뉴를 부르고, 고른 항목은 메뉴가 닫힌 뒤에 해요
+    const hs = window.webkit?.messageHandlers;
+    if (hs) {
+      const sent = [], nat0 = hs.lumenibNative, f0 = window.__lumenibCtxMenu;
+      hs.lumenibNative = { postMessage: (m) => sent.push(m) }; window.__lumenibCtxMenu = true;
+      const press = async (ch) => { ch.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await wait(650); ch.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); ch.click(); await wait(100); };
+      try {
+        await press($('.cat-row [data-cat]'));
+        const m = sent.find((x) => x.action === 'ctxMenu');
+        if (!m || m.items.map((x) => x.title).join() !== '편집,삭제' || !m.items[1].danger || m.items[0].sf !== 'pencil' || m.items[1].sf !== 'trash' || $('.pop')) return '길게 누르면 iPad 기본 메뉴(편집 연필 · 삭제 빨강 휴지통)를 안 불러요';
+        if ($('.cat-row [data-cat]').classList.contains('on')) return '길게 누르면 칩이 골라져요';
+        // 98~: 고르는 즉시 앱이 띄울 다음 창 내용(편집 팝오버 · 삭제 확인)을 같이 보내고, 팝오버 결과로 이름이 바뀌어요
+        const cid = $('.cat-row [data-cat]').dataset.cat, cname = S.findCategory(cid).name;
+        if (m.items[0].pop?.title !== '분류 편집' || m.items[0].pop.style !== 'popover' || m.items[0].pop.value !== cname || !/분류를 지울까요\? 이 분류로 묶인 노트 \d+개는 '분류 없음'이 돼요\.$/.test(m.items[1].sheet?.message || '') || !m.items[1].sheet.buttons?.[0]?.danger || m.items[1].alert?.title !== `'${cname}' 분류를 지울까요?` || !/^이 분류로 묶인 노트 \d+개는 '분류 없음'이 돼요\.$/.test(m.items[1].alert.message) || m.items[1].alert.ok !== '삭제' || m.items[1].alert.cancel !== '취소') return '기본 메뉴에 바로 띄울 편집 팝오버 · 삭제 확인 내용이 없어요';
+        window.lumenibCatPop('점검 이름바꿈'); await wait(100);
+        const renamedOk = S.findCategory(cid).name === '점검 이름바꿈' && $(`.cat-row [data-cat="${cid}"]`)?.textContent === '점검 이름바꿈';
+        S.renameCategory(cid, cname);
+        if (!renamedOk) return '기본 메뉴의 편집 팝오버로 이름이 안 바뀌어요';
+        window.dispatchEvent(new Event('resize')); window.__lumenibGo?.('pick'); await wait(700);
+        await press($('.cat-row [data-cat]'));
+        window.lumenibMenuPick('catm:del'); window.lumenibCtxMenuDone(true); await wait(150);
+        if (!sent.some((x) => x.action === 'actionSheet') && !$('.pop .as-msg')) return '기본 메뉴에서 삭제를 골라도 확인 창이 안 떠요';
+        window.dispatchEvent(new Event('resize')); await wait(50);
+        await press($('.cat-row [data-cat]'));
+        window.lumenibCtxMenuDone(false); await wait(100);
+        if ($$('.pop .nl-mi').map((b) => b.textContent).join() !== '편집,삭제') return '기본 메뉴가 안 뜨면 웹 메뉴로 대신 안 떠요';
+      } finally { hs.lumenibNative = nat0; window.__lumenibCtxMenu = f0; window.dispatchEvent(new Event('resize')); await wait(50); }
+    }
+    $$('button').find((b) => b.textContent.trim() === '창세기')?.click(); await wait(400);
+    $$('button').find((b) => b.textContent.trim() === '1장')?.click(); await wait(600);
+    $('.verse[data-n="1"]')?.click(); await wait(400);
+    const body = $('.pick-body');
+    if (!body) return '본문을 골라도 본문 칸이 안 보여요';
+    if (Math.round(body.getBoundingClientRect().top - info.getBoundingClientRect().bottom + parseFloat(getComputedStyle(body).paddingTop)) !== 40 && Math.round(parseFloat(getComputedStyle(body).paddingTop)) !== 20) return '본문이 설교 정보 아래 20이 아니에요';
+    if (Math.round($('.pick-ref').getBoundingClientRect().height) !== 44) return '본문 제목 줄이 44가 아니에요';
+    const am = $('.pick-addmore');
+    if (am && (Math.round(am.getBoundingClientRect().height) !== 36 || getComputedStyle(am).fontSize !== '13px')) return '본문 추가 단추가 36 · 13이 아니에요';
+    $('.bp-cancel')?.click(); await wait(200);
+    return true;
+  });
 
   await check('성경 탭(T9): 장 열기 · 다 읽었어요/되돌리기 · 권 완독 · 이전/다음 끝 장 · 구절 선택 · 권 목록 · 읽기 기록 초기화', async () => {
     const W = wait;
