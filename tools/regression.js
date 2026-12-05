@@ -1074,6 +1074,45 @@ export async function run() {
     }
   }));
 
+  await check('피그마 여백(12/5): 설교 정보 줄 44 · 이름 칸 88 · 칩 30 · 칩 오른쪽 정렬 · 본문 설교 정보 아래 20 · 노트 카드 안쪽 16 · 홈 최근 노트에 같은 본문 없음 + 분류 배지', async () => {
+    const n = S.newNote({ date: '2026-11-20', title: '점검 카드', preacher: '점검', passages: [{ book: 19, ch: 118, from: 1, to: 4 }], category: 'c-sun' });
+    S.newNote({ date: '2026-11-21', title: '점검 카드2', passages: [{ book: 19, ch: 118, from: 1, to: 4 }] });
+    window.__lumenibGo?.('home'); await wait(700);
+    const rc = $(`.recent-card[data-note="${n.id}"]`);
+    if (!rc) return '홈 최근 노트에 점검 노트가 없어요';
+    if ($$('.recent-card').some((c) => /같은 본문 \d/.test(c.querySelector('.meta').textContent))) return "홈 최근 노트에 '같은 본문'이 남아 있어요";
+    if (rc.querySelector('.meta')?.firstElementChild?.textContent !== '주일예배' || !rc.querySelector('.meta').textContent.includes('점검')) return '홈 카드 아래 줄이 [배지] 날짜 · 설교자가 아니에요';
+    window.__lumenibGo?.('notes'); await wait(500);
+    const card = $(`.nl-card[data-id="${n.id}"]`), cs = getComputedStyle(card);
+    if (cs.paddingTop !== '16px' || cs.paddingLeft !== '16px' || cs.borderTopLeftRadius !== '16px') return '노트 카드 안쪽·둥글기가 16이 아니에요 ' + [cs.paddingTop, cs.paddingLeft, cs.borderTopLeftRadius];
+    const bd = card.querySelector('.cat-badge');
+    if (Math.round(bd.getBoundingClientRect().height) !== 24) return '카드 배지 높이가 24가 아니에요';
+    window.__lumenibGo?.('pick'); await wait(900);
+    const info = $('.right-panel .info'), panel = $('.right-panel');
+    const ir = info.getBoundingClientRect(), pr = panel.getBoundingClientRect();
+    if (Math.round(ir.left - pr.left) !== 9 || Math.round(pr.right - ir.right) !== 9) return '설교 정보 좌우 여백이 8이 아니에요 ' + [ir.left - pr.left, pr.right - ir.right]; // 테두리 1 + 8
+    const rows = $$('.info-fields .field');
+    if (rows.length !== 4 || rows.some((r) => Math.round(r.getBoundingClientRect().height) !== 44)) return '설교 정보 줄이 4개 · 44가 아니에요 ' + rows.map((r) => r.getBoundingClientRect().height);
+    if (rows.some((r) => Math.round(r.querySelector('label').getBoundingClientRect().width) !== 88)) return '이름 칸이 88이 아니에요';
+    if (getComputedStyle(rows[3]).borderBottomWidth !== '0px' || getComputedStyle(rows[0]).borderBottomWidth !== '1px') return '구분선이 줄 사이에만 있어야 해요';
+    if ($('.info-fields input[data-f="title"]').placeholder !== '입력(선택)' || getComputedStyle($('.info-fields input[data-f="title"]')).textAlign !== 'right') return "빈 칸 안내 '입력(선택)' 오른쪽 정렬이 아니에요";
+    const chips = $$('.cat-row .cat-chip:not([hidden])'), row = $('.cat-row').getBoundingClientRect();
+    if (chips.some((c) => Math.round(c.getBoundingClientRect().height) !== 30)) return '칩 높이가 30이 아니에요';
+    if (Math.abs(chips.at(-1).getBoundingClientRect().right - row.right) > 1) return '칩이 오른쪽 정렬이 아니에요';
+    if (getComputedStyle($('[data-cat-add]')).borderTopStyle !== 'dashed') return "'+ 추가'가 점선이 아니에요";
+    $$('button').find((b) => b.textContent.trim() === '창세기')?.click(); await wait(400);
+    $$('button').find((b) => b.textContent.trim() === '1장')?.click(); await wait(600);
+    $('.verse[data-n="1"]')?.click(); await wait(400);
+    const body = $('.pick-body');
+    if (!body) return '본문을 골라도 본문 칸이 안 보여요';
+    if (Math.round(body.getBoundingClientRect().top - info.getBoundingClientRect().bottom + parseFloat(getComputedStyle(body).paddingTop)) !== 40 && Math.round(parseFloat(getComputedStyle(body).paddingTop)) !== 20) return '본문이 설교 정보 아래 20이 아니에요';
+    if (Math.round($('.pick-ref').getBoundingClientRect().height) !== 44) return '본문 제목 줄이 44가 아니에요';
+    const am = $('.pick-addmore');
+    if (am && (Math.round(am.getBoundingClientRect().height) !== 36 || getComputedStyle(am).fontSize !== '13px')) return '본문 추가 단추가 36 · 13이 아니에요';
+    $('.bp-cancel')?.click(); await wait(200);
+    return true;
+  });
+
   await check('성경 탭(T9): 장 열기 · 다 읽었어요/되돌리기 · 권 완독 · 이전/다음 끝 장 · 구절 선택 · 권 목록 · 읽기 기록 초기화', async () => {
     const W = wait;
     const read0 = JSON.stringify(Object.fromEntries([...Array(17)].map((_, c) => [c, S.isRead(57, c)]))); // 빌레몬서(1장)와 디도서(3장)로 점검

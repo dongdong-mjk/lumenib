@@ -244,10 +244,11 @@ svg { display: block; }
 .back-today { position: absolute; left: 50%; transform: translateX(-50%); bottom: 12px; z-index: 3; height: 40px; padding: 0 16px; border-radius: 999px; background: var(--action-primary); color: var(--text-on-primary); font-size: 14px; font-weight: 600; box-shadow: var(--shadow-floating); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 
 /* ---------- 오른쪽: 설교 정보 ---------- */
-.info { flex: none; margin: 8px; border-radius: 12px; background: var(--bg-panel); }
+.info { flex: none; margin: 8px 8px 0; padding: 4px 20px; border-radius: var(--radius-bar); background: var(--bg-panel); } /* 피그마 Sermon Info Bar 12/5: 좌우 8 · 안쪽 4/20 · radius/bar 12 */
+.right-panel.dashed .info { background: var(--bg-default); }
 .right-panel.note .info { background: var(--bg-panel); }
-.info-head { width: 100%; height: 40px; display: flex; align-items: center; padding: 0 12px 0 20px; font-size: 14px; font-weight: 600; gap: 8px; }
-.info-head .chev { margin-left: auto; color: var(--icon-primary); width: 20px; height: 20px; }
+.info-head { width: calc(100% + 10px); height: 40px; display: flex; align-items: center; padding: 0; margin-right: -10px; font-size: 15px; line-height: 22px; font-weight: 600; gap: 8px; }
+.info-head .chev { flex: none; margin-left: auto; color: var(--icon-primary); width: 20px; height: 20px; margin-right: 10px; } /* 접기 단추 40×40 칸 가운데 */
 .info-head .sub { font-weight: 400; color: var(--text-secondary); }
 .info-head .sub::before { content: "•"; margin-right: 8px; color: var(--text-tertiary); }
 .info-head .muted { color: var(--text-tertiary); font-weight: 400; }
@@ -260,15 +261,16 @@ svg { display: block; }
 .field input[type="date"] { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
 
 .pick-empty { flex: 1; display: grid; place-items: center; color: var(--text-tertiary); font-size: 15px; }
-.pick-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 20px 100px; }
-.pick-ref { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; margin: 8px 0 12px; }
+.pick-body { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 20px 100px; } /* 피그마 12/5: 설교 정보 아래 20 · 좌우 20 */
+.pick-ref { display: flex; align-items: center; gap: 8px; height: 44px; font-size: 17px; font-weight: 600; margin: 0 0 8px; }
 .x-btn { width: 24px; height: 24px; border-radius: 50%; background: var(--bg-panel-inset); display: grid; place-items: center; color: var(--icon-secondary); }
-.pick-verses { border-left: 2px solid var(--marker-today); padding: 2px 0 2px 16px; font-size: 13px; line-height: 22px; color: var(--text-body); }
+.pick-verses { border-left: 2px solid var(--marker-today); padding: 4px 12px 4px 14px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 18px; color: var(--text-body); }
 /* 구절 번호: 피그마처럼 Wanted Sans 12 굵게 · 26 칸 고정, 둘째 줄도 번호 칸 안으로 안 들어오게 (12/4) */
 .pick-verses > div { display: flex; }
 .pick-verses .vn { flex: none; width: 26px; color: var(--text-tertiary); font-family: var(--font-ui); font-size: 12px; font-weight: 600; letter-spacing: 0; }
 .pick-verses .vt { flex: 1; min-width: 0; }
-.pick-sub { font-size: 14px; font-weight: 600; margin: 28px 0 12px; }
+.pick-sub { font-size: 15px; line-height: 22px; font-weight: 600; color: var(--text-primary); margin: 28px 0 8px; }
+.pick-addmore { margin-top: 8px; height: 36px; padding: 0 16px; display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; border: 1px solid var(--border-strong); font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-primary); --sl: var(--text-primary); }
 .note-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .note-card { text-align: left; background: var(--bg-card); border: 1px solid var(--border-card); border-radius: 14px; padding: 14px 16px; min-height: 76px; }
 .note-card .meta { font-size: 12px; color: var(--text-secondary); }
@@ -498,10 +500,11 @@ button { touch-action: manipulation; }
 .dots i::after { content: ""; width: 3px; height: 3px; border-radius: 50%; background: var(--chart-dot-empty); }
 .dots i.r::after { width: 4px; height: 4px; background: var(--accent-mid); }
 .recent-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-.recent-card { height: 129px; border-radius: 20px; background: var(--bg-panel); border: 1px solid var(--border-panel); padding: 19px 23px; text-align: left; display: flex; flex-direction: column; min-width: 0; transition: box-shadow .3s; }
+.recent-card { height: 129px; border-radius: 16px; background: var(--bg-panel); border: 1px solid var(--border-panel); padding: 15px; /* 피그마 Note Card 12/5: 16 (테두리 1 포함) */ text-align: left; display: flex; flex-direction: column; min-width: 0; transition: box-shadow .3s; }
 .recent-card .ref { font-size: 13px; line-height: 18px; color: var(--text-secondary); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* 본문 많아도 한 줄 (노트 탭과 같게, 12/4) */
 .recent-card .ttl { font-size: 16px; line-height: 24px; font-weight: 600; margin-top: 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent-card .meta { margin-top: auto; font-size: 13px; line-height: 18px; color: var(--text-primary); display: flex; align-items: center; }
+.recent-card .meta { margin-top: auto; height: 24px; font-size: 13px; line-height: 18px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; }
+.recent-card .meta i { flex: none; width: 3px; height: 3px; border-radius: 50%; background: var(--text-tertiary); }
 .recent-card .meta em { font-style: normal; color: var(--text-secondary); }
 .recent-card.new { box-shadow: 0 0 0 1px var(--text-primary); }
 /* 큰 화면 (아이패드 프로 13인치 시안 1376×1032) */
@@ -736,7 +739,7 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.12); }
 .nl-gh { margin: 0; padding: 0 8px; display: flex; align-items: baseline; gap: 8px; font-size: 17px; line-height: 26px; font-weight: 600; color: var(--text-primary); }
 .nl-gh span { color: var(--text-tertiary); }
 .nl-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.nl-card { position: relative; height: 129px; box-sizing: border-box; padding: 20px 24px; border-radius: 20px; background: var(--bg-panel); border: 1px solid var(--border-panel); /* 피그마 Note Card: bg/panel + border/panel (11/25 변경) */ display: flex; flex-direction: column; justify-content: space-between; text-align: left; min-width: 0; overflow: hidden; }
+.nl-card { position: relative; height: 129px; box-sizing: border-box; padding: 16px; border-radius: 16px; /* 피그마 Note Card 12/5: 안쪽 16 · radius/lg 16 */ background: var(--bg-panel); border: 1px solid var(--border-panel); /* 피그마 Note Card: bg/panel + border/panel (11/25 변경) */ display: flex; flex-direction: column; justify-content: space-between; text-align: left; min-width: 0; overflow: hidden; }
 .nl-card.on { border-color: var(--border-strong); }
 .nl-top { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .nl-ref { font-size: 13px; line-height: 18px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -744,7 +747,7 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.12); }
 .nl-card:has(.nl-check) .nl-top { padding-right: 24px; }
 .nl-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .nl-dp { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--text-secondary); white-space: nowrap; min-width: 0; overflow: hidden; }
-.nl-dot { flex: none; width: 3px; height: 3px; border-radius: 50%; background: var(--text-secondary); }
+.nl-dot { flex: none; width: 3px; height: 3px; border-radius: 50%; background: var(--text-tertiary); }
 .nl-same { flex: none; font-size: 13px; line-height: 18px; color: var(--text-tertiary); white-space: nowrap; }
 .nl-check { position: absolute; right: 12.5px; top: 12px; width: 20px; height: 24px; display: flex; align-items: center; justify-content: center; }
 .nl-empty { margin: 0; padding: 80px 0; text-align: center; font-size: 17px; line-height: 26px; color: var(--text-disabled); }
@@ -1292,17 +1295,27 @@ button.st-row:active { background: var(--bg-hover); }
 
 /* ===== 노트 분류 (12/5 피그마 · 정책 13) ===== */
 /* 배지: 바탕 bg/segmented, 글자 text/secondary */
-.cat-badge { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 6px; background: var(--bg-segmented); color: var(--text-secondary); font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.cat-badge { flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 6px; border-radius: 6px; background: var(--bg-segmented); color: var(--text-secondary); font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 .info-head .cat-badge { margin-right: -2px; }
 .info-head .ttl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nl-dp .nl-cat { margin-right: 2px; }
+.nl-dp { height: 24px; }
 /* 설교 정보 펼침: 분류 줄 (칩 + 더보기 + '+ 추가', 한 줄) */
-.info-fields .cat-field { grid-column: 1 / -1; height: auto; gap: 6px; padding-bottom: 10px; }
-.cat-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
-.cat-chip { flex: none; height: 32px; display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; border-radius: 999px; background: var(--bg-chip); border: 1px solid var(--border-chip); font-size: 14px; line-height: 20px; color: var(--text-primary); white-space: nowrap; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; --sl: var(--text-primary); }
+/* 피그마(12/5): 설교 정보 펼침 = 줄 목록. 왼쪽 이름 · 오른쪽 값(오른쪽 정렬), 줄 사이 구분선 */
+.info-fields { display: flex; flex-direction: column; gap: 0; padding: 0; }
+.info-fields .field { height: 44px; padding: 0 2px 0 0; border-radius: 0; background: none; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border-default); } /* 피그마 12/5: 줄 44 · 이름 칸 88 + 12 · 오른쪽 2 */
+.info-fields .field:last-child { border-bottom: 0; }
+.info-fields .field label { flex: none; width: 88px; font-size: 15px; line-height: 22px; color: var(--text-primary); }
+.info-fields .field input:not([type="date"]) { flex: 1; min-width: 0; text-align: right; font-size: 15px; line-height: 22px; color: var(--text-body); }
+.info-fields .field .date-show { flex: 1; gap: 8px; font-size: 15px; color: var(--text-body); justify-content: flex-end; }
+.info-fields .field .date-show svg { color: var(--icon-primary); }
+.info-fields .cat-field { gap: 12px; }
+.cat-row { flex: 1; display: flex; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
+.cat-chip { flex: none; height: 30px; display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; border-radius: 999px; background: var(--bg-chip); border: 1px solid var(--border-chip); font-size: 14px; line-height: 20px; color: var(--text-primary); white-space: nowrap; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; --sl: var(--text-primary); }
 .cat-chip[hidden] { display: none; }
 .cat-chip.on { background: var(--action-primary); border-color: var(--action-primary); color: var(--text-on-primary); font-weight: 600; --sl: var(--text-on-primary); }
 .cat-chip.more, .cat-chip.add { color: var(--text-secondary); }
+.cat-chip.add { border-style: dashed; background: none; gap: 2px; } /* 피그마: '+ 추가'는 점선 */
+.cat-chip[data-pop-open]:not(.on) { background: var(--bg-segmented); border-color: var(--bg-segmented); } /* 길게 눌러 메뉴가 열린 칩: 회색 채움, 테두리 없음 */
 .cat-chip.more .nl-ico { width: 12px; height: 12px; color: var(--icon-secondary); }
 .cat-chip.add svg { color: var(--icon-secondary); }
 .cat-chip.ro { height: 28px; }

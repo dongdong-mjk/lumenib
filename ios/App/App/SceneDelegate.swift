@@ -99,8 +99,8 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         webView?.configuration.userContentController.add(self, name: "lumenibMenuButton") // 메뉴 단추 자체를 앱이 그려요 (55~)
         // 설정 화면에 보이는 버전: 앱이 실제 버전·빌드 번호를 알려줘요 (예전엔 웹에 1.0 (40)으로 고정, 56~)
         let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") + " (" + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") + ")"
-        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true;", completionHandler: nil)
+        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true;", completionHandler: nil)
         if let web = webView {
             topBar.frame = web.bounds
             topBar.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -792,6 +792,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             return
         }
         if action == "actionSheet" { presentActionSheet(body); return } // 피그마 Action Sheet → iPad 기본 액션시트 (72~)
+        if action == "catPopover" { presentCatPopover(body); return } // 노트 분류 새 분류 · 분류 편집 → iPad 기본 팝오버 (12/5)
         if action == "keepAwake" { UIApplication.shared.isIdleTimerDisabled = (body["value"] as? Bool) ?? false; return } // 노트 쓰는 동안 화면 켜 두기 (설정, 11/26)
         if action == "penSettings" { presentPenSettings(body); return }
         if action == "sizeSlider" { presentSizeSlider(body); return }
@@ -1712,4 +1713,90 @@ final class TimedAlert: UIAlertController {
     var t0: CFTimeInterval = 0
     var tWill: CFTimeInterval?
     override func viewWillAppear(_ animated: Bool) { tWill = CACurrentMediaTime(); super.viewWillAppear(animated) }
+}
+
+
+// MARK: - 노트 분류 팝오버 (12/5): '+ 추가'·'편집'을 누르면 iPad 기본 팝오버
+// 헤더 = 왼쪽 닫기(×) · 가운데 제목('새 분류' / '분류 편집') · 오른쪽 확인(✓, 비어 있으면 흐림), 아래 글자 칸 하나.
+// 확인(또는 키보드 return) → window.lumenibCatPop('이름'), 닫기·바깥 누름 → window.lumenibCatPop(null)
+final class CatPopoverController: UIViewController, UITextFieldDelegate, UIPopoverPresentationControllerDelegate {
+    let field = UITextField()
+    var initial = ""
+    var onDone: ((String?) -> Void)?
+    private var finished = false
+    private lazy var okItem = UIBarButtonItem(image: UIImage(systemName: "checkmark"), style: .prominent, target: self, action: #selector(ok))
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "xmark"), style: .plain, target: self, action: #selector(close))
+        navigationItem.rightBarButtonItem = okItem
+        field.text = initial
+        field.font = .systemFont(ofSize: 17)
+        field.clearButtonMode = .whileEditing
+        field.returnKeyType = .done
+        field.autocorrectionType = .no
+        field.delegate = self
+        field.backgroundColor = .tertiarySystemFill
+        field.layer.cornerRadius = 12
+        field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1)); field.leftViewMode = .always
+        field.addTarget(self, action: #selector(changed), for: .editingChanged)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(field)
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            field.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            field.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4),
+            field.heightAnchor.constraint(equalToConstant: 44),
+        ])
+        changed()
+    }
+    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); field.becomeFirstResponder(); if !initial.isEmpty { field.selectAll(nil) } }
+    private var value: String { (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    @objc private func changed() {
+        if let t = field.text, t.count > 20 { field.text = String(t.prefix(20)) }
+        okItem.isEnabled = !value.isEmpty && value != initial
+    }
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool { if okItem.isEnabled { ok() }; return false }
+    @objc private func ok() { finish(value) }
+    @objc private func close() { finish(nil) }
+    private func finish(_ v: String?) {
+        guard !finished else { return }
+        finished = true
+        dismiss(animated: true)
+        onDone?(v)
+    }
+    // 바깥을 눌러 닫으면 취소
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { if !finished { finished = true; onDone?(nil) } }
+    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle { .none }
+}
+
+extension PencilBridgeViewController {
+    fileprivate func presentCatPopover(_ b: [String: Any]) {
+        guard let web = webView else { return }
+        let vc = CatPopoverController()
+        vc.title = (b["title"] as? String) ?? "새 분류"
+        vc.initial = (b["value"] as? String) ?? ""
+        vc.field.placeholder = (b["placeholder"] as? String) ?? ""
+        vc.onDone = { [weak self] v in
+            var arg = "null"
+            if let v, let d = try? JSONSerialization.data(withJSONObject: [v]), let s = String(data: d, encoding: .utf8) { arg = String(s.dropFirst().dropLast()) }
+            self?.js("window.lumenibCatPop && window.lumenibCatPop(\(arg))")
+        }
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .popover
+        nav.preferredContentSize = CGSize(width: 320, height: 56)
+        vc.preferredContentSize = CGSize(width: 320, height: 56)
+        if let pop = nav.popoverPresentationController {
+            pop.delegate = vc
+            pop.sourceView = web
+            if let a = b["rect"] as? [Any], a.count == 4 {
+                let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
+                pop.sourceRect = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+            }
+            pop.permittedArrowDirections = [.up, .down]
+        }
+        nav.presentationController?.delegate = vc
+        present(nav, animated: true)
+    }
 }
