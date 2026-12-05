@@ -1559,8 +1559,11 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         let anchorId = (b["anchor"] as? String) ?? ""
         let pillHidden = !anchorId.isEmpty && topBar.setGroupHidden(containing: anchorId, true)
         let topBar = self.topBar
+        let srcView = b["sourceView"] as? UIView
         let cleanup = {
             if pillHidden { _ = topBar.setGroupHidden(containing: anchorId, false) }
+            // 기준 뷰는 창이 다 사라진 뒤에 치워요 (사라지는 중에 치우면 애니메이션이 어긋나요)
+            if let srcView { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { srcView.removeFromSuperview() } }
         }
         for btn in (b["buttons"] as? [[String: Any]]) ?? [] {
             let id = btn["id"] as? String ?? ""
@@ -1575,7 +1578,9 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
         let cancelled = { [weak self] in cleanup(); self?.js("window.lumenibSheetPick && window.lumenibSheetPick('')") }
         ac.addAction(UIAlertAction(title: "취소", style: .cancel) { _ in cancelled() })
         if let pop = ac.popoverPresentationController {
-            if let id = b["anchor"] as? String, !id.isEmpty, let item = topBar.anchorItem(id) {
+            if let v = srcView {
+                pop.sourceItem = v // 분류 칩: 칩 모습을 찍은 뷰에서 펼쳐지고 그 자리로 접혀요 (99 → 100)
+            } else if let id = b["anchor"] as? String, !id.isEmpty, let item = topBar.anchorItem(id) {
                 pop.sourceItem = item // 사진 앱처럼 시스템 바 단추에서 펼쳐져요
             } else if let id = b["anchor"] as? String, !id.isEmpty, let v = topBar.anchorView(id), !v.isHidden {
                 pop.sourceItem = v
@@ -1586,8 +1591,7 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
                     pop.sourceRect = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
                 }
             }
-            // 분류 칩처럼 웹 안 자리에서 띄우는 확인 창은 iPad 기본 그대로(화살표 · 기본 나타남/사라짐) (98 → 99, 민정님)
-            pop.permittedArrowDirections = (b["arrow"] as? Bool) == true ? .any : []
+            pop.permittedArrowDirections = []
         }
         ac.t0 = CACurrentMediaTime()
         let presenter = ((b["anchor"] as? String).flatMap { topBar.presenter(for: $0) }) ?? self // 단추가 든 내비게이션 화면에서 띄워요 (82~)
@@ -1821,7 +1825,14 @@ extension PencilBridgeViewController {
         let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
         let btn = MenuButton(type: .custom)
         btn.frame = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
-        btn.backgroundColor = UIColor.white.withAlphaComponent(0.011) // 거의 투명 (완전히 투명하면 안 눌리는 단추로 봐요)
+        btn.backgroundColor = .clear
+        let chipRect = btn.frame
+        let snapChip: () -> UIView? = { [weak web] in // 그 자리 웹 화면을 비추는 가벼운 복사 뷰 (메뉴 단추와 같은 방식)
+            guard let web, let v = web.resizableSnapshotView(from: chipRect, afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
+            v.frame = chipRect; v.isUserInteractionEnabled = false
+            return v
+        }
+        if let v = snapChip() { v.frame = btn.bounds; btn.addSubview(v) } // 메뉴가 칩 모습에서 펼쳐지고 그 자리로 접혀요
         var picked: String?
         var shown = false
         var next: (() -> Void)? // 바로 띄운 다음 창이 메뉴가 닫히는 중이라 안 떴으면, 다 닫힌 뒤 한 번 더
@@ -1831,8 +1842,14 @@ extension PencilBridgeViewController {
             guard let self else { return }
             let it = items.first(where: { ($0["id"] as? String) == id })
             if var sheet = it?["sheet"] as? [String: Any] { // 삭제 → iPad 기본 액션시트, 고르는 즉시 (98~)
-                sheet["rect"] = rect; sheet["confirm"] = id + "!"; sheet["arrow"] = true
-                next = { [weak self] in self?.presentActionSheet(sheet) }
+                sheet["rect"] = rect; sheet["confirm"] = id + "!"
+                next = { [weak self, weak web] in
+                    var sh = sheet
+                    let v = snapChip()
+                    if let web, let v { web.addSubview(v); sh["sourceView"] = v }
+                    self?.presentActionSheet(sh)
+                    if self?.ctxNextShown() != true { v?.removeFromSuperview() } // 안 떴으면(메뉴가 닫히는 중) 다음 번에 다시 만들어요
+                }
             } else if var pop = it?["pop"] as? [String: Any] { // 편집 → iPad 기본 팝오버, 고르는 즉시 (98~)
                 pop["rect"] = rect
                 next = { [weak self] in self?.presentCatPopover(pop) }
