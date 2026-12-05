@@ -99,8 +99,8 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         webView?.configuration.userContentController.add(self, name: "lumenibMenuButton") // 메뉴 단추 자체를 앱이 그려요 (55~)
         // 설정 화면에 보이는 버전: 앱이 실제 버전·빌드 번호를 알려줘요 (예전엔 웹에 1.0 (40)으로 고정, 56~)
         let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") + " (" + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") + ")"
-        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true;", completionHandler: nil)
+        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true;", completionHandler: nil)
         if let web = webView {
             topBar.frame = web.bounds
             topBar.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -793,6 +793,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         }
         if action == "actionSheet" { presentActionSheet(body); return } // 피그마 Action Sheet → iPad 기본 액션시트 (72~)
         if action == "catPopover" { presentCatPopover(body); return } // 노트 분류 새 분류 · 분류 편집 → iPad 기본 팝오버 (12/5)
+        if action == "ctxMenu" { presentCtxMenu(body); return } // 길게 누른 분류 칩: iPad 기본 메뉴 (12/5)
         if action == "keepAwake" { UIApplication.shared.isIdleTimerDisabled = (body["value"] as? Bool) ?? false; return } // 노트 쓰는 동안 화면 켜 두기 (설정, 11/26)
         if action == "penSettings" { presentPenSettings(body); return }
         if action == "sizeSlider" { presentSizeSlider(body); return }
@@ -1785,8 +1786,7 @@ extension PencilBridgeViewController {
         }
         let nav = UINavigationController(rootViewController: vc)
         nav.modalPresentationStyle = .popover
-        nav.preferredContentSize = CGSize(width: 320, height: 56)
-        vc.preferredContentSize = CGSize(width: 320, height: 56)
+        vc.preferredContentSize = CGSize(width: 320, height: 64) // 글자 칸 44 + 위아래 여백 (헤더 높이는 따로 더해져요. 둘 다 정하면 잘렸어요, 96)
         if let pop = nav.popoverPresentationController {
             pop.delegate = vc
             pop.sourceView = web
@@ -1798,5 +1798,36 @@ extension PencilBridgeViewController {
         }
         nav.presentationController?.delegate = vc
         present(nav, animated: true)
+    }
+}
+
+
+// MARK: - 길게 누른 자리에서 iPad 기본 메뉴 (12/5, 분류 칩 편집 / 삭제)
+// 그 자리에 안 보이는 메뉴 단추를 잠깐 얹고 performPrimaryAction으로 메뉴를 펼쳐요. 고른 항목은 메뉴가 다 닫힌 뒤에 웹에 알려요
+// (메뉴가 접히는 중에 확인 창을 띄우면 안 떠서). 0.6초 안에 안 펼쳐지면 웹이 자기 메뉴로 대신 띄워요(lumenibCtxMenuDone(false))
+extension PencilBridgeViewController {
+    fileprivate func presentCtxMenu(_ b: [String: Any]) {
+        guard let web = webView, let a = b["rect"] as? [Any], a.count == 4 else { return }
+        let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
+        let btn = MenuButton(type: .custom)
+        btn.frame = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+        btn.backgroundColor = UIColor.white.withAlphaComponent(0.011) // 거의 투명 (완전히 투명하면 안 눌리는 단추로 봐요)
+        var picked: String?
+        var shown = false
+        btn.menu = lumenibMenu((b["items"] as? [[String: Any]]) ?? []) { id in picked = id }
+        btn.showsMenuAsPrimaryAction = true
+        btn.onShown = { [weak self, weak btn] open in
+            if open { shown = true; return }
+            btn?.removeFromSuperview()
+            if let id = picked { self?.js("window.lumenibMenuPick && window.lumenibMenuPick('\(id)')") }
+            self?.js("window.lumenibCtxMenuDone && window.lumenibCtxMenuDone(true)")
+        }
+        web.addSubview(btn)
+        btn.performPrimaryAction()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self, weak btn] in
+            guard !shown else { return }
+            btn?.removeFromSuperview()
+            self?.js("window.lumenibCtxMenuDone && window.lumenibCtxMenuDone(false)")
+        }
     }
 }

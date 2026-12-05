@@ -1074,7 +1074,7 @@ export async function run() {
     }
   }));
 
-  await check('피그마 여백(12/5): 설교 정보 줄 44 · 이름 칸 88 · 칩 30 · 칩 오른쪽 정렬 · 본문 설교 정보 아래 20 · 노트 카드 안쪽 16 · 홈 최근 노트에 같은 본문 없음 + 분류 배지', async () => {
+  await check('피그마 여백(12/5): 설교 정보 줄 44 · 이름 칸 88 · 칩 30 · 칩 오른쪽 정렬 · 분류 거르기 왼쪽 · 날짜 고르기 오른쪽 · 길게 눌러 iPad 기본 메뉴 · 본문 설교 정보 아래 20 · 노트 카드 안쪽 16 · 홈 최근 노트에 같은 본문 없음 + 분류 배지', async () => {
     const n = S.newNote({ date: '2026-11-20', title: '점검 카드', preacher: '점검', passages: [{ book: 19, ch: 118, from: 1, to: 4 }], category: 'c-sun' });
     S.newNote({ date: '2026-11-21', title: '점검 카드2', passages: [{ book: 19, ch: 118, from: 1, to: 4 }] });
     window.__lumenibGo?.('home'); await wait(700);
@@ -1087,6 +1087,8 @@ export async function run() {
     if (cs.paddingTop !== '16px' || cs.paddingLeft !== '16px' || cs.borderTopLeftRadius !== '16px') return '노트 카드 안쪽·둥글기가 16이 아니에요 ' + [cs.paddingTop, cs.paddingLeft, cs.borderTopLeftRadius];
     const bd = card.querySelector('.cat-badge');
     if (Math.round(bd.getBoundingClientRect().height) !== 24) return '카드 배지 높이가 24가 아니에요';
+    const seg = $('.nl-seg[data-seg="notes"]'), dd = $('[data-act="catf"]');
+    if (!dd || Math.round(dd.getBoundingClientRect().left - seg.getBoundingClientRect().right) !== 12) return '[분류: 전체]가 날짜별/본문별 바로 오른쪽(12)이 아니에요';
     window.__lumenibGo?.('pick'); await wait(900);
     const info = $('.right-panel .info'), panel = $('.right-panel');
     const ir = info.getBoundingClientRect(), pr = panel.getBoundingClientRect();
@@ -1100,6 +1102,29 @@ export async function run() {
     if (chips.some((c) => Math.round(c.getBoundingClientRect().height) !== 30)) return '칩 높이가 30이 아니에요';
     if (Math.abs(chips.at(-1).getBoundingClientRect().right - row.right) > 1) return '칩이 오른쪽 정렬이 아니에요';
     if (getComputedStyle($('[data-cat-add]')).borderTopStyle !== 'dashed') return "'+ 추가'가 점선이 아니에요";
+    const di = $('.info-fields input[data-f="date"]'), ds = $('.info-fields .date-show'), drow = rows[0].getBoundingClientRect();
+    if (!di || !ds.contains(di) || Math.abs(di.getBoundingClientRect().right - drow.right) > 3 || di.getBoundingClientRect().left < drow.left + 88 + 12) return '날짜 고르기 자리가 오른쪽 날짜 글자에 안 맞아요 ' + [di?.getBoundingClientRect().left, di?.getBoundingClientRect().right, drow.left, drow.right];
+    const pl = $('[data-cat-add] .cat-plus');
+    if (!pl || Math.round(pl.getBoundingClientRect().width) !== 12 || $('[data-cat-add]').textContent.trim() !== '추가' || getComputedStyle($('[data-cat-add]')).fontSize !== '13px') return "'+ 추가' 칩(더하기 12 · 13px)이 달라요";
+    // 앱 새 빌드: 길게 누르면 iPad 기본 메뉴를 부르고, 고른 항목은 메뉴가 닫힌 뒤에 해요
+    const hs = window.webkit?.messageHandlers;
+    if (hs) {
+      const sent = [], nat0 = hs.lumenibNative, f0 = window.__lumenibCtxMenu;
+      hs.lumenibNative = { postMessage: (m) => sent.push(m) }; window.__lumenibCtxMenu = true;
+      const press = async (ch) => { ch.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await wait(650); ch.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); ch.click(); await wait(100); };
+      try {
+        await press($('.cat-row [data-cat]'));
+        const m = sent.find((x) => x.action === 'ctxMenu');
+        if (!m || m.items.map((x) => x.title).join() !== '편집,삭제' || !m.items[1].danger || m.items[0].sf !== 'pencil' || m.items[1].sf !== 'trash' || $('.pop')) return '길게 누르면 iPad 기본 메뉴(편집 연필 · 삭제 빨강 휴지통)를 안 불러요';
+        if ($('.cat-row [data-cat]').classList.contains('on')) return '길게 누르면 칩이 골라져요';
+        window.lumenibMenuPick('catm:del'); window.lumenibCtxMenuDone(true); await wait(150);
+        if (!sent.some((x) => x.action === 'actionSheet') && !$('.pop .as-msg')) return '기본 메뉴에서 삭제를 골라도 확인 창이 안 떠요';
+        window.dispatchEvent(new Event('resize')); await wait(50);
+        await press($('.cat-row [data-cat]'));
+        window.lumenibCtxMenuDone(false); await wait(100);
+        if ($$('.pop .nl-mi').map((b) => b.textContent).join() !== '편집,삭제') return '기본 메뉴가 안 뜨면 웹 메뉴로 대신 안 떠요';
+      } finally { hs.lumenibNative = nat0; window.__lumenibCtxMenu = f0; window.dispatchEvent(new Event('resize')); await wait(50); }
+    }
     $$('button').find((b) => b.textContent.trim() === '창세기')?.click(); await wait(400);
     $$('button').find((b) => b.textContent.trim() === '1장')?.click(); await wait(600);
     $('.verse[data-n="1"]')?.click(); await wait(400);
