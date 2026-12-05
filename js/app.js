@@ -15,6 +15,9 @@ const overlay = document.getElementById('overlay-root');
 // 누르면 화면을 통째로 다시 그려서 그냥 두면 새 자리에 바로 나타나요. 그래서 지난 자리를 기억해 두고 거기서 새 자리로 미끄러지게 해요
 const motionMem = new Map();
 function animateControls() {
+  // 화면에서 사라진 세그먼트는 지난 자리를 잊어요: 다른 탭에 갔다 오면 미끄러지지 않고 고른 칸에 바로 (12/5)
+  const segsNow = new Set([...document.querySelectorAll('.nl-seg[data-seg]')].map((x) => x.dataset.seg));
+  for (const k of motionMem.keys()) if (!k.startsWith('tg:') && !segsNow.has(k)) motionMem.delete(k);
   document.querySelectorAll('.nl-seg[data-seg]').forEach((seg) => {
     const btns = [...seg.querySelectorAll(':scope > button')], idx = btns.findIndex((b) => b.classList.contains('on'));
     if (idx < 0) return;
@@ -24,11 +27,14 @@ function animateControls() {
     const key = seg.dataset.seg, prev = motionMem.get(key);
     motionMem.set(key, idx);
     if (ind.dataset.at === String(idx)) return;
-    if (prev != null && prev !== idx && btns[prev] && !ind.dataset.at) {
-      ind.style.transition = 'none'; place(btns[prev]); void ind.offsetWidth; ind.style.transition = '';
-    }
+    const slideFrom = prev != null && prev !== idx && btns[prev] && !ind.dataset.at ? btns[prev] : null;
+    // 처음 그릴 때(다른 탭에서 돌아올 때 포함)는 고른 칸에 바로 놓아요. 크기를 재는 순간 0 자리에서 미끄러지는 게 보였어요 (12/5)
+    const fresh = !ind.dataset.at && !slideFrom;
+    ind.style.transition = 'none';
+    place(slideFrom || btns[idx]); void ind.offsetWidth;
     ind.dataset.at = String(idx);
-    place(btns[idx]);
+    if (!fresh) { ind.style.transition = ''; place(btns[idx]); }
+    else requestAnimationFrame(() => { ind.style.transition = ''; });
   });
   document.querySelectorAll('.st-toggle[data-tg]').forEach((t) => {
     if (t.dataset.done) return;

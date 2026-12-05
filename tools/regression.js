@@ -1144,6 +1144,29 @@ export async function run() {
     }
   }));
 
+  await check('세그먼트(12/5): 다른 탭에서 노트 · 북마크 탭으로 돌아오면 본문별 칸이 처음부터 그 자리 (날짜별에서 미끄러지지 않음) · 누르면 미끄러짐', async () => {
+    const v0 = S.settings.notesView, b0 = S.settings.bmView;
+    const sliding = () => document.getAnimations().some((a) => a.effect?.target?.classList?.contains('seg-ind'));
+    try {
+      for (const [tab, key, attr] of [['notes', 'notesView', 'notes'], ['bookmarks', 'bmView', 'bm']]) {
+        S.settings[key] = 'passage'; S.saveSettings();
+        window.__lumenibGo?.('home'); await wait(400);
+        window.__lumenibGo?.(tab); await wait(30);
+        const ind = $(`.nl-seg[data-seg="${attr}"] .seg-ind`), on = $(`.nl-seg[data-seg="${attr}"] button.on`);
+        if (!ind || on?.dataset.view !== 'passage') return `${tab}: 본문별이 골라져 있지 않아요`;
+        if (sliding()) return `${tab}: 돌아오자마자 고른 칸이 미끄러져요`;
+        if (ind.style.transform !== `translateX(${on.offsetLeft}px)`) return `${tab}: 고른 칸이 본문별 자리에 없어요`;
+        await wait(100);
+        $(`.nl-seg[data-seg="${attr}"] [data-view="date"]`).click(); await wait(30);
+        if (!sliding()) return `${tab}: 눌렀을 때는 미끄러져야 해요`;
+        await wait(400);
+      }
+      return true;
+    } finally {
+      S.settings.notesView = v0; S.settings.bmView = b0; S.saveSettings();
+    }
+  });
+
   await check('피그마 여백(12/5): 설교 정보 줄 44 · 이름 칸 88 · 칩 30 · 칩 오른쪽 정렬 · 분류 거르기 왼쪽 · 날짜 고르기 오른쪽 · 길게 눌러 iPad 기본 메뉴 · 본문 설교 정보 아래 20 · 노트 카드 안쪽 16 · 홈 최근 노트에 같은 본문 없음 + 분류 배지', async () => {
     const n = S.newNote({ date: '2026-11-20', title: '점검 카드', preacher: '점검', passages: [{ book: 19, ch: 118, from: 1, to: 4 }], category: 'c-sun' });
     S.newNote({ date: '2026-11-21', title: '점검 카드2', passages: [{ book: 19, ch: 118, from: 1, to: 4 }] });
