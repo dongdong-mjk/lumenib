@@ -1748,31 +1748,42 @@ final class CatPopoverController: UIViewController, UITextFieldDelegate, UIPopov
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .clear
+        // 102 → 103 (민정님): 설정 앱 '이름' 고치기처럼 가운데 큰 창(formSheet). 회색 바탕 위 흰 묶음 한 줄 [이름 | 글자 칸]
+        view.backgroundColor = .systemGroupedBackground
         navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "xmark"), style: .plain, target: self, action: #selector(close))
         navigationItem.rightBarButtonItem = okItem
+        let card = UIView()
+        card.backgroundColor = .secondarySystemGroupedBackground
+        card.layer.cornerRadius = 26; card.layer.cornerCurve = .continuous
+        card.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(card)
+        let label = UILabel()
+        label.text = "이름"
+        label.font = .preferredFont(forTextStyle: .body)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(label)
         field.text = initial
-        field.font = .systemFont(ofSize: 17)
+        field.font = .preferredFont(forTextStyle: .body)
         field.clearButtonMode = .whileEditing
         field.returnKeyType = .done
         field.autocorrectionType = .no
         field.delegate = self
-        field.backgroundColor = .tertiarySystemFill
-        field.layer.cornerRadius = 12
-        field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1)); field.leftViewMode = .always
         field.addTarget(self, action: #selector(changed), for: .editingChanged)
         field.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(field)
+        card.addSubview(field)
         NSLayoutConstraint.activate([
-            field.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-            field.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
-            field.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
-            field.heightAnchor.constraint(equalToConstant: 44),
-            field.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -20), // 아래 여백이 너무 없다는 피드백 (97 → 98)
+            card.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            card.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            card.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24),
+            card.heightAnchor.constraint(equalToConstant: 52),
+            label.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
+            label.centerYAnchor.constraint(equalTo: card.centerYAnchor),
+            label.widthAnchor.constraint(equalToConstant: 96),
+            field.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 12),
+            field.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+            field.topAnchor.constraint(equalTo: card.topAnchor),
+            field.bottomAnchor.constraint(equalTo: card.bottomAnchor),
         ])
-        // 크기는 내용(위 8 · 칸 44 · 아래 20)에 맞춰요. 헤더(내비게이션 바) 높이는 시스템이 더해요
-        let fit = view.systemLayoutSizeFitting(CGSize(width: 320, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-        preferredContentSize = CGSize(width: 320, height: max(72, ceil(fit.height)))
         changed()
     }
     override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); field.becomeFirstResponder(); if !initial.isEmpty { field.selectAll(nil) } }
@@ -1807,18 +1818,9 @@ extension PencilBridgeViewController {
             if let v, let d = try? JSONSerialization.data(withJSONObject: [v]), let s = String(data: d, encoding: .utf8) { arg = String(s.dropFirst().dropLast()) }
             self?.js("window.lumenibCatPop && window.lumenibCatPop(\(arg))")
         }
+        _ = web
         let nav = UINavigationController(rootViewController: vc)
-        nav.modalPresentationStyle = .popover
-        vc.loadViewIfNeeded() // 크기(preferredContentSize)는 화면이 만들어질 때 내용에 맞춰 정해요 (98~)
-        if let pop = nav.popoverPresentationController {
-            pop.delegate = vc
-            pop.sourceView = web
-            if let a = b["rect"] as? [Any], a.count == 4 {
-                let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
-                pop.sourceRect = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
-            }
-            pop.permittedArrowDirections = [.up, .down]
-        }
+        nav.modalPresentationStyle = .formSheet // 가운데 큰 창 (설정 앱 이름 고치기처럼, 103~). 아래로 쓸어 닫으면 취소
         nav.presentationController?.delegate = vc
         present(nav, animated: true)
     }
