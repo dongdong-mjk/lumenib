@@ -1847,15 +1847,16 @@ extension PencilBridgeViewController {
         guard let web = webView, let a = b["rect"] as? [Any], a.count == 4 else { return }
         let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
         let btn = MenuButton(type: .custom)
-        btn.frame = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+        let chipRect = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+        // 메뉴는 칩을 덮지 않고 칩 바로 아래에 떠요: 칩 아래 끝에 얇은 투명 단추를 두고 거기서 펼쳐요 (101 → 102, 민정님)
+        // (칩 위에 뜨면 한 번 더 누를 때 바로 '편집'이 눌렸어요)
+        btn.frame = CGRect(x: chipRect.minX, y: chipRect.maxY + 2, width: chipRect.width, height: 2)
         btn.backgroundColor = .clear
-        let chipRect = btn.frame
         let snapChip: () -> UIView? = { [weak web] in // 그 자리 웹 화면을 비추는 가벼운 복사 뷰 (메뉴 단추와 같은 방식)
             guard let web, let v = web.resizableSnapshotView(from: chipRect, afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
             v.frame = chipRect; v.isUserInteractionEnabled = false
             return v
         }
-        if let v = snapChip() { v.frame = btn.bounds; btn.addSubview(v) } // 메뉴가 칩 모습에서 펼쳐지고 그 자리로 접혀요
         var picked: String?
         var shown = false
         var next: (() -> Void)? // 바로 띄운 다음 창이 메뉴가 닫히는 중이라 안 떴으면, 다 닫힌 뒤 한 번 더
