@@ -491,6 +491,13 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
 
     // 창(InkWindow)이 애플펜슬 터치를 웹보다 먼저 받아서 여기로 넘겨요.
     // 펜·형광펜이고 종이 위에서 시작하면 true → 그 획은 웹에 안 가고 네이티브가 그려요.
+    // iPad 기본 메뉴·팝오버·확인 창(날짜 고르기 포함)이 떠 있거나 닫히는 중에 펜슬로 누른 건 필기가 아니에요.
+    // 메뉴 항목을 펜슬로 누르면 그 아래 종이에도 점이 찍혔어요 (100, 민정님)
+    func inkInputAllowed(_ t: UITouch) -> Bool {
+        if presentedViewController != nil || MenuButton.openCount > 0 { return false }
+        if let v = t.view, !v.isDescendant(of: view) { return false } // 앱 화면 밖(메뉴 창 등)에서 시작한 터치
+        return true
+    }
     func inkShouldTake(_ p: CGPoint) -> Bool {
         guard inkConfig.allows(p) else { return false }
         // 펜 설정·굵기 창이 열려 있어도, 창 밖 종이에 펜슬을 대면 창을 닫고 바로 써요 (굿노트처럼)
@@ -912,7 +919,7 @@ final class InkWindow: UIWindow {
                     b.inkCancel(); tracked = nil
                 default: break
                 }
-            } else if pencil.phase == .began, tracked == nil, b.inkShouldTake(pencil.location(in: web)) {
+            } else if pencil.phase == .began, tracked == nil, b.inkInputAllowed(pencil), b.inkShouldTake(pencil.location(in: web)) {
                 tracked = pencil
                 b.inkBegin(point(pencil, in: web))
             } else if pencil.phase == .began, tracked == nil, b.isTopBar(pencil.location(in: web)), web.hitTest(pencil.location(in: web), with: nil)?.isDescendant(of: web.scrollView) == true {
@@ -1655,15 +1662,22 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
 
 // 웹 단추 위에 얹는 iPad 기본 메뉴 단추: 메뉴가 열리고 닫히는 때를 알려요 (11/27)
 final class MenuButton: UIButton {
+    static var openCount = 0 // 지금 떠 있는(닫히는 중 포함) 기본 메뉴 수: 그동안 펜슬은 필기 안 해요
+    private var counted = false
     var onShown: ((Bool) -> Void)?
     var snap: UIView? // 누르는 순간 떠 온 웹 단추 모습
     override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willDisplayMenuFor configuration: UIContextMenuConfiguration, animator: UIContextMenuInteractionAnimating?) {
         super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+        if !counted { counted = true; Self.openCount += 1 }
         onShown?(true)
     }
     override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration, animator: UIContextMenuInteractionAnimating?) {
         super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
-        if let animator { animator.addCompletion { [weak self] in self?.onShown?(false) } } else { onShown?(false) }
+        let done = { [weak self] in
+            if let self, self.counted { self.counted = false; Self.openCount = max(0, Self.openCount - 1) }
+            self?.onShown?(false)
+        }
+        if let animator { animator.addCompletion { done() } } else { done() }
     }
 }
 
@@ -1815,6 +1829,15 @@ extension PencilBridgeViewController {
 // 그 자리에 안 보이는 메뉴 단추를 잠깐 얹고 performPrimaryAction으로 메뉴를 펼쳐요. 고른 항목은 메뉴가 다 닫힌 뒤에 웹에 알려요
 // (메뉴가 접히는 중에 확인 창을 띄우면 안 떠서). 0.6초 안에 안 펼쳐지면 웹이 자기 메뉴로 대신 띄워요(lumenibCtxMenuDone(false))
 extension PencilBridgeViewController {
+    // 가운데 알림: 제목 · 설명 · [취소] [삭제(빨강)]. 삭제는 창이 닫힌 뒤 웹에 알려요
+    fileprivate func presentCatAlert(_ a: [String: Any], confirm: String) {
+        let ac = UIAlertController(title: a["title"] as? String, message: a["message"] as? String, preferredStyle: .alert)
+        ac.addAction(UIAlertAction(title: (a["cancel"] as? String) ?? "취소", style: .cancel))
+        ac.addAction(UIAlertAction(title: (a["ok"] as? String) ?? "삭제", style: .destructive) { [weak self] _ in
+            self?.js("window.lumenibMenuPick && window.lumenibMenuPick('\(confirm)')")
+        })
+        present(ac, animated: true)
+    }
     // 다음 창(액션시트 · 분류 팝오버)이 떴는지 (메뉴 자체는 세지 않아요)
     fileprivate func ctxNextShown() -> Bool {
         let p = presentedViewController
@@ -1841,7 +1864,9 @@ extension PencilBridgeViewController {
         btn.menu = lumenibMenu(items) { [weak self] id in
             guard let self else { return }
             let it = items.first(where: { ($0["id"] as? String) == id })
-            if var sheet = it?["sheet"] as? [String: Any] { // 삭제 → iPad 기본 액션시트, 고르는 즉시 (98~)
+            if let al = it?["alert"] as? [String: Any] { // 삭제 → 가운데 iPad 기본 알림, 고르는 즉시 (101~)
+                next = { [weak self] in self?.presentCatAlert(al, confirm: id + "!") }
+            } else if var sheet = it?["sheet"] as? [String: Any] { // 삭제 → iPad 기본 액션시트, 고르는 즉시 (98~100)
                 sheet["rect"] = rect; sheet["confirm"] = id + "!"
                 next = { [weak self, weak web] in
                     var sh = sheet

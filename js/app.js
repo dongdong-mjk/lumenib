@@ -2102,7 +2102,8 @@ function bindCatRow(row, info, onEdit) {
       };
       window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'ctxMenu', rect: [r.left, r.top, r.width, r.height], items: [
         { id: 'catm:edit', title: '편집', sf: 'pencil', pop: { title: '분류 편집', value: c.name, placeholder: '예: 새벽기도회' } },
-        { id: 'catm:del', title: '삭제', sf: 'trash', danger: true, sheet: delSheet },
+        // 101~ 앱은 가운데 iPad 기본 알림(alert), 98~100 앱은 칩 액션시트(sheet)
+        { id: 'catm:del', title: '삭제', sf: 'trash', danger: true, sheet: delSheet, alert: { title: `'${c.name}' 분류를 지울까요?`, message: `이 분류로 묶인 노트 ${S.categoryCount(id)}개는 '분류 없음'이 돼요.`, cancel: '취소', ok: '삭제' } },
       ] });
       return;
     }
