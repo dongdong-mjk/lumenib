@@ -1119,7 +1119,7 @@ export async function run() {
         if ($('.cat-row [data-cat]').classList.contains('on')) return '길게 누르면 칩이 골라져요';
         // 98~: 고르는 즉시 앱이 띄울 다음 창 내용(편집 팝오버 · 삭제 확인)을 같이 보내고, 팝오버 결과로 이름이 바뀌어요
         const cid = $('.cat-row [data-cat]').dataset.cat, cname = S.findCategory(cid).name;
-        if (m.items[0].pop?.title !== '분류 편집' || m.items[0].pop.value !== cname || !/분류를 지울까요\? 이 분류로 묶인 노트 \d+개는 '분류 없음'이 돼요\.$/.test(m.items[1].sheet?.message || '') || !m.items[1].sheet.buttons?.[0]?.danger) return '기본 메뉴에 바로 띄울 편집 팝오버 · 삭제 확인 내용이 없어요';
+        if (m.items[0].pop?.title !== '분류 편집' || m.items[0].pop.value !== cname || !/분류를 지울까요\? 이 분류로 묶인 노트 \d+개는 '분류 없음'이 돼요\.$/.test(m.items[1].sheet?.message || '') || !m.items[1].sheet.buttons?.[0]?.danger || m.items[1].alert?.title !== `'${cname}' 분류를 지울까요?` || !/^이 분류로 묶인 노트 \d+개는 '분류 없음'이 돼요\.$/.test(m.items[1].alert.message) || m.items[1].alert.ok !== '삭제' || m.items[1].alert.cancel !== '취소') return '기본 메뉴에 바로 띄울 편집 팝오버 · 삭제 확인 내용이 없어요';
         window.lumenibCatPop('점검 이름바꿈'); await wait(100);
         const renamedOk = S.findCategory(cid).name === '점검 이름바꿈' && $(`.cat-row [data-cat="${cid}"]`)?.textContent === '점검 이름바꿈';
         S.renameCategory(cid, cname);
