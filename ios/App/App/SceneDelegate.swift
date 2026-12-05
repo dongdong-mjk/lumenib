@@ -1586,7 +1586,8 @@ extension PencilBridgeViewController: PHPickerViewControllerDelegate, UIImagePic
                     pop.sourceRect = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
                 }
             }
-            pop.permittedArrowDirections = []
+            // 분류 칩처럼 웹 안 자리에서 띄우는 확인 창은 iPad 기본 그대로(화살표 · 기본 나타남/사라짐) (98 → 99, 민정님)
+            pop.permittedArrowDirections = (b["arrow"] as? Bool) == true ? .any : []
         }
         ac.t0 = CACurrentMediaTime()
         let presenter = ((b["anchor"] as? String).flatMap { topBar.presenter(for: $0) }) ?? self // 단추가 든 내비게이션 화면에서 띄워요 (82~)
@@ -1830,7 +1831,7 @@ extension PencilBridgeViewController {
             guard let self else { return }
             let it = items.first(where: { ($0["id"] as? String) == id })
             if var sheet = it?["sheet"] as? [String: Any] { // 삭제 → iPad 기본 액션시트, 고르는 즉시 (98~)
-                sheet["rect"] = rect; sheet["confirm"] = id + "!"
+                sheet["rect"] = rect; sheet["confirm"] = id + "!"; sheet["arrow"] = true
                 next = { [weak self] in self?.presentActionSheet(sheet) }
             } else if var pop = it?["pop"] as? [String: Any] { // 편집 → iPad 기본 팝오버, 고르는 즉시 (98~)
                 pop["rect"] = rect
