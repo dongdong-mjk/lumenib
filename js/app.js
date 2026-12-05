@@ -8,6 +8,7 @@ import { BiblePanel } from './biblepanel.js';
 import { screen as trackScreen, track, tag, isTracking, trackingPref, setTrackingPref } from './analytics.js';
 import * as L from './legal.js';
 import * as C from './cloud.js';
+import { MIN_APP_BUILD, FEATURE_MIN_BUILD } from './config.js';
 
 const app = document.getElementById('app');
 const overlay = document.getElementById('overlay-root');
@@ -3327,6 +3328,30 @@ async function main() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 main();
+
+// 앱 최소 빌드 안내 (12/5, 기준은 js/config.js). 웹이면 늘 통과. 빌드 번호를 못 알려 주는 아주 옛 앱(~55)은 0으로 봐요
+const UPDATE_MSG = '새 버전이 나왔어요. TestFlight에서 업데이트해 주세요.';
+const appBuild = () => {
+  if (!C.isNativeApp() && !window.__lumenibForceApp) return Infinity;
+  const m = /\((\d+)\)/.exec(window.__lumenibVersion || '');
+  return m ? +m[1] : 0;
+};
+const updateNotice = () => toast(UPDATE_MSG, 4000);
+function appCan(feature) {
+  const need = FEATURE_MIN_BUILD[feature];
+  if (!need || appBuild() >= need) return true;
+  updateNotice(); track('app_update_needed_' + feature);
+  return false;
+}
+let updateShown = false;
+function checkMinBuild(min = MIN_APP_BUILD) {
+  if (updateShown || appBuild() >= min) return false;
+  updateShown = true; // 켤 때 한 번만
+  setTimeout(updateNotice, 600); track('app_update_notice');
+  return true;
+}
+checkMinBuild();
+window.__lumenibUpdate = { appBuild, appCan, checkMinBuild, reset: () => { updateShown = false; }, MSG: UPDATE_MSG }; // 회귀 점검용
 
 function hexToHsv(hex) {
   const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
