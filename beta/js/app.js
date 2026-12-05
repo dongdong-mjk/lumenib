@@ -756,16 +756,18 @@ function NotesScreen() {
         ${st.selecting ? `<h1 class="nl-title">${n}개 선택됨</h1>` : `<h1 class="nl-title">노트<span class="nl-count">${all.filter(inCat).length}</span></h1>`}
       </div>
       <div class="nl-controls">
+        <div class="nl-left">
         <div class="nl-seg${st.selecting ? ' off' : ''}" role="tablist" data-seg="notes">
           <button class="${st.view === 'date' ? 'on' : ''}" data-view="date">날짜별</button>
           <button class="${st.view === 'passage' ? 'on' : ''}" data-view="passage">본문별</button>
+        </div>
+        ${st.selecting ? '' : `<button class="nl-dd nl-catdd" data-act="catf"${menuAttr('catf', catItems())}>분류: ${esc(catLabel())}${NOTE_ICON('down')}</button>`}
         </div>
         ${st.selecting ? `<div class="nl-right sel">
           <button class="nl-btn text" data-act="all">${allPicked() ? '선택 해제' : '전체 선택'}</button>
           <button class="nl-btn outline" data-act="cancel">취소</button>
           <button class="nl-btn primary" data-act="del" ${n ? '' : 'disabled'}>삭제</button>
         </div>` : `<div class="nl-right">
-          <button class="nl-dd nl-catdd" data-act="catf"${menuAttr('catf', catItems())}>분류: ${esc(catLabel())}${NOTE_ICON('down')}</button>
           <button class="nl-btn outline nl-more" data-act="more" aria-label="더보기"${menuAttr('more', moreItems(), { icon: 'ellipsis' })}>${SVG.more}</button>
           <button class="nl-btn outline" data-act="select" ${all.length ? '' : 'disabled'}>선택</button>
         </div>`}
@@ -1991,7 +1993,7 @@ function infoHTML(info, open, readonly = false) {
   return `<div class="info">
     <button class="info-head" data-act="info">${open ? '설교 정보' : summary}${open ? icon.chevUp : icon.chevDown}</button>
     ${open ? `<div class="info-fields">
-      <div class="field"><label>날짜</label><div class="date-show"><span class="num">${fmtFull(info.date)}</span>${icon.calendar.replace('width="24" height="24"', 'width="20" height="20"')}</div>${readonly ? '' : `<input type="date" value="${info.date}" data-f="date">`}</div>
+      <div class="field"><label>날짜</label><div class="date-show"><span class="num">${fmtFull(info.date)}</span>${icon.calendar.replace('width="24" height="24"', 'width="20" height="20"')}${readonly ? '' : `<input type="date" value="${info.date}" data-f="date">`}</div></div>
       <div class="field"><label>설교 제목</label><input data-f="title" placeholder="입력(선택)" value="${esc(info.title)}" ${readonly ? 'readonly' : ''}></div>
       <div class="field"><label>설교자</label><input data-f="preacher" placeholder="입력(선택)" value="${esc(info.preacher)}" ${readonly ? 'readonly' : ''}></div>
       <div class="field cat-field"><label>분류</label><div class="cat-row${readonly ? ' ro' : ''}">${catRowHTML(info, readonly)}</div></div>
@@ -1999,7 +2001,7 @@ function infoHTML(info, open, readonly = false) {
 }
 function catRowHTML(info, readonly) {
   if (readonly) { const c = S.findCategory(info.category); return c ? `<span class="cat-chip on ro">${esc(c.name)}</span>` : '<span class="cat-none">분류 없음</span>'; }
-  return `${S.categories().map((c) => `<button class="cat-chip${c.id === info.category ? ' on' : ''}" data-cat="${esc(c.id)}" aria-pressed="${c.id === info.category}">${esc(c.name)}</button>`).join('')}<button class="cat-chip more" data-cat-more hidden>더보기${NOTE_ICON('down')}</button><button class="cat-chip add" data-cat-add>${SVG.plus.replace(/20/g, '16')}추가</button>`;
+  return `${S.categories().map((c) => `<button class="cat-chip${c.id === info.category ? ' on' : ''}" data-cat="${esc(c.id)}" aria-pressed="${c.id === info.category}">${esc(c.name)}</button>`).join('')}<button class="cat-chip more" data-cat-more hidden>더보기${NOTE_ICON('down')}</button><button class="cat-chip add" data-cat-add><i class="nl-ico cat-plus" aria-hidden="true"></i>추가</button>`;
 }
 // 한 줄에 들어가는 칩만 보이고 나머지는 '더보기' 메뉴로. 고른 분류가 더보기 안이면 더보기 바로 앞에 보여요
 function fitCatRow(row, selId) {
@@ -2070,7 +2072,7 @@ function bindCatRow(row, info, onEdit) {
     const c = S.findCategory(id);
     if (!c) return;
     navigator.vibrate?.(10);
-    openMenu(chip, [{ id: 'edit', title: '편집', icon: 'pencil' }, { id: 'del', title: '삭제', icon: 'trash', danger: true }], (act) => {
+    const onAct = (act) => {
       if (act === 'edit') catPopover(chip, row, c, () => { track('category_rename'); onEdit(); redraw(); });
       else {
         const k = S.categoryCount(id);
@@ -2080,7 +2082,26 @@ function bindCatRow(row, info, onEdit) {
           track('category_delete'); toast(`'${c.name}' 분류를 지웠어요`); redraw();
         });
       }
-    });
+    };
+    const web = () => openMenu(chip, [{ id: 'edit', title: '편집', icon: 'pencil' }, { id: 'del', title: '삭제', icon: 'trash', danger: true }], onAct);
+    // 앱(새 빌드)이면 iPad 기본 메뉴(UIMenu)로 띄워요 (편집 연필 · 삭제 빨강 휴지통). 옛 빌드·웹은 아래 웹 메뉴
+    if (window.__lumenibCtxMenu && window.webkit?.messageHandlers?.lumenibNative) {
+      closePop();
+      const r = chip.getBoundingClientRect();
+      chip.setAttribute('data-pop-open', '');
+      let act = null;
+      menuPick.catm = (pid) => { act = pid.split(':')[1]; };
+      window.lumenibCtxMenuDone = (ok) => { // 메뉴가 다 닫힌 뒤에 와요
+        window.lumenibCtxMenuDone = null; chip.removeAttribute('data-pop-open');
+        if (!ok) { web(); placeMenu(); return; } // 메뉴가 안 떴으면 웹 메뉴로
+        if (act && row.isConnected) onAct(act);
+      };
+      window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'ctxMenu', rect: [r.left, r.top, r.width, r.height], items: [{ id: 'catm:edit', title: '편집', sf: 'pencil' }, { id: 'catm:del', title: '삭제', sf: 'trash', danger: true }] });
+      return;
+    }
+    web(); placeMenu();
+  }
+  function placeMenu() {
     if (!popEl) return; // 피그마: 칩 줄 바로 아래, 오른쪽 끝을 분류 줄 끝(+ 추가)에 맞춰요
     popEl.style.top = Math.round(row.getBoundingClientRect().bottom + 12) + 'px';
     popEl.style.right = Math.round(Math.max(12, innerWidth - row.getBoundingClientRect().right)) + 'px';
