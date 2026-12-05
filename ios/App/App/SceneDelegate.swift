@@ -99,8 +99,8 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         webView?.configuration.userContentController.add(self, name: "lumenibMenuButton") // 메뉴 단추 자체를 앱이 그려요 (55~)
         // 설정 화면에 보이는 버전: 앱이 실제 버전·빌드 번호를 알려줘요 (예전엔 웹에 1.0 (40)으로 고정, 56~)
         let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") + " (" + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") + ")"
-        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true;", completionHandler: nil)
+        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", completionHandler: nil)
         if let web = webView {
             topBar.frame = web.bounds
             topBar.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -799,6 +799,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             return
         }
         if action == "actionSheet" { presentActionSheet(body); return } // 피그마 Action Sheet → iPad 기본 액션시트 (72~)
+        if action == "catManage" { presentCatManage(body); return } // 분류 편집 시트 (104~)
         if action == "catPopover" { presentCatPopover(body); return } // 노트 분류 새 분류 · 분류 편집 → iPad 기본 팝오버 (12/5)
         if action == "ctxMenu" { presentCtxMenu(body); return } // 길게 누른 분류 칩: iPad 기본 메뉴 (12/5)
         if action == "keepAwake" { UIApplication.shared.isIdleTimerDisabled = (body["value"] as? Bool) ?? false; return } // 노트 쓰는 동안 화면 켜 두기 (설정, 11/26)
@@ -1742,12 +1743,14 @@ final class TimedAlert: UIAlertController {
 final class CatPopoverController: UIViewController, UITextFieldDelegate, UIPopoverPresentationControllerDelegate {
     let field = UITextField()
     var initial = ""
+    var popover = false // 노트 쓰는 화면: 칩 아래 작은 팝오버 (102와 같이). 아니면 가운데 큰 창 (103~)
     var onDone: ((String?) -> Void)?
     private var finished = false
     private lazy var okItem = UIBarButtonItem(image: UIImage(systemName: "checkmark"), style: .prominent, target: self, action: #selector(ok))
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        if popover { loadPopover(); return }
         // 102 → 103 (민정님): 설정 앱 '이름' 고치기처럼 가운데 큰 창(formSheet). 회색 바탕 위 흰 묶음 한 줄 [이름 | 글자 칸]
         view.backgroundColor = .systemGroupedBackground
         navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "xmark"), style: .plain, target: self, action: #selector(close))
@@ -1786,6 +1789,34 @@ final class CatPopoverController: UIViewController, UITextFieldDelegate, UIPopov
         ])
         changed()
     }
+    // 팝오버 모양 (98~102): 글자 칸 하나 (위 8 · 칸 44 · 아래 20)
+    private func loadPopover() {
+        view.backgroundColor = .clear
+        navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "xmark"), style: .plain, target: self, action: #selector(close))
+        navigationItem.rightBarButtonItem = okItem
+        field.text = initial
+        field.font = .systemFont(ofSize: 17)
+        field.clearButtonMode = .whileEditing
+        field.returnKeyType = .done
+        field.autocorrectionType = .no
+        field.delegate = self
+        field.backgroundColor = .tertiarySystemFill
+        field.layer.cornerRadius = 12
+        field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1)); field.leftViewMode = .always
+        field.addTarget(self, action: #selector(changed), for: .editingChanged)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(field)
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            field.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            field.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            field.heightAnchor.constraint(equalToConstant: 44),
+            field.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -20),
+        ])
+        let fit = view.systemLayoutSizeFitting(CGSize(width: 320, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        preferredContentSize = CGSize(width: 320, height: max(72, ceil(fit.height)))
+        changed()
+    }
     override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); field.becomeFirstResponder(); if !initial.isEmpty { field.selectAll(nil) } }
     private var value: String { (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
     @objc private func changed() {
@@ -1818,9 +1849,23 @@ extension PencilBridgeViewController {
             if let v, let d = try? JSONSerialization.data(withJSONObject: [v]), let s = String(data: d, encoding: .utf8) { arg = String(s.dropFirst().dropLast()) }
             self?.js("window.lumenibCatPop && window.lumenibCatPop(\(arg))")
         }
-        _ = web
+        vc.popover = (b["style"] as? String) != "sheet" // 새 분류 · 칩 편집은 칩 아래 팝오버 (민정님 "편집만 우선", 104)
         let nav = UINavigationController(rootViewController: vc)
-        nav.modalPresentationStyle = .formSheet // 가운데 큰 창 (설정 앱 이름 고치기처럼, 103~). 아래로 쓸어 닫으면 취소
+        if vc.popover { // 노트 쓰는 화면: 칩 아래 작은 팝오버 (민정님, 103 → 104)
+            nav.modalPresentationStyle = .popover
+            vc.loadViewIfNeeded()
+            if let pop = nav.popoverPresentationController {
+                pop.delegate = vc
+                pop.sourceView = web
+                if let a = b["rect"] as? [Any], a.count == 4 {
+                    let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
+                    pop.sourceRect = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+                }
+                pop.permittedArrowDirections = [.up, .down]
+            }
+        } else {
+            nav.modalPresentationStyle = .formSheet // 노트 쓰기 전(본문 고르기): 가운데 큰 창 (설정 앱 이름 고치기처럼, 103~). 아래로 쓸어 닫으면 취소
+        }
         nav.presentationController?.delegate = vc
         present(nav, animated: true)
     }
@@ -1901,5 +1946,210 @@ extension PencilBridgeViewController {
             btn?.removeFromSuperview()
             self?.js("window.lumenibCtxMenuDone && window.lumenibCtxMenuDone(false)")
         }
+    }
+}
+
+
+// MARK: - 분류 편집 (12/5 피그마 '분류 · 남은 화면' ④ · DS Sheet · 헤더): 가운데 폼 시트 + 화면 넘김
+// 목록: × (바꾼 것 취소) · '분류 편집' · ✓ (저장). 분류마다 [이름 | 노트 N | >], 따로 [+ 새 분류], 아래 안내 글.
+// 줄을 누르면 '분류 이름' 화면으로 넘어가요: [이름 | 글자 칸] + 안내 + '분류 삭제'(빨강 → 그 줄에서 확인 액션시트).
+// '+ 새 분류'는 같은 화면(제목 '새 분류', 삭제 없음). 모든 바뀜은 목록의 ✓를 눌러야 저장돼요.
+// 결과는 window.lumenibCatManage([{ id, name }]) (id "" = 새 분류), 취소는 lumenibCatManage(null)
+final class CatManageController: UITableViewController, UIAdaptivePresentationControllerDelegate {
+    final class Row { var id: String; var name: String; var count: Int; init(id: String, name: String, count: Int) { self.id = id; self.name = name; self.count = count } }
+    var rows: [Row] = []
+    var help = ""
+    var placeholder = ""
+    var onDone: (([[String: Any]]?) -> Void)?
+    private var finished = false
+
+    init() { super.init(style: .insetGrouped) }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "분류 편집"
+        navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "xmark"), style: .plain, target: self, action: #selector(close))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "checkmark"), style: .prominent, target: self, action: #selector(save))
+        navigationItem.backButtonDisplayMode = .minimal
+        tableView.rowHeight = 52
+    }
+    override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); tableView.reloadData() }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { section == 0 ? rows.count : 1 }
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? { section == 1 ? help : nil }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        if indexPath.section == 1 {
+            let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+            var c = cell.defaultContentConfiguration()
+            c.text = "새 분류"
+            c.textProperties.font = .systemFont(ofSize: 17, weight: .semibold)
+            c.image = UIImage(systemName: "plus")
+            c.imageProperties.tintColor = .label
+            cell.contentConfiguration = c
+            return cell
+        }
+        let r = rows[indexPath.row]
+        let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
+        var c = UIListContentConfiguration.valueCell()
+        c.text = r.name
+        c.secondaryText = "노트 \(r.count)"
+        cell.contentConfiguration = c
+        cell.accessoryType = .disclosureIndicator
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        let vc = CatNameController()
+        vc.placeholder = placeholder
+        if indexPath.section == 1 {
+            vc.title = "새 분류"
+            vc.taken = rows.map { $0.name }
+            vc.onSave = { [weak self] v in self?.rows.append(Row(id: "", name: v, count: 0)) }
+        } else {
+            let r = rows[indexPath.row]
+            vc.title = "분류 이름"
+            vc.initial = r.name
+            vc.count = r.count
+            vc.taken = rows.filter { $0 !== r }.map { $0.name }
+            vc.onSave = { v in r.name = v }
+            vc.onDelete = { [weak self] in self?.rows.removeAll { $0 === r } }
+        }
+        navigationController?.pushViewController(vc, animated: true)
+    }
+
+    @objc private func save() { view.endEditing(true); finish(rows.map { ["id": $0.id, "name": $0.name] }) }
+    @objc private func close() { finish(nil) }
+    private func finish(_ v: [[String: Any]]?) {
+        guard !finished else { return }
+        finished = true
+        dismiss(animated: true)
+        onDone?(v)
+    }
+    // 아래로 쓸어 닫으면 취소
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { if !finished { finished = true; onDone?(nil) } }
+}
+
+// '분류 이름' / '새 분류' 화면 (피그마 1007:43004 · 1011:43123): < 뒤로 · 제목 · ✓ (비었거나 그대로면 흐림)
+final class CatNameController: UITableViewController, UITextFieldDelegate {
+    var initial = ""
+    var placeholder = ""
+    var count: Int?           // 고칠 때만 (안내 글 · 분류 삭제)
+    var taken: [String] = []  // 같은 이름 막기
+    var onSave: ((String) -> Void)?
+    var onDelete: (() -> Void)?
+    private let field = UITextField()
+    private lazy var okItem = UIBarButtonItem(image: UIImage(systemName: "checkmark"), style: .prominent, target: self, action: #selector(ok))
+
+    init() { super.init(style: .insetGrouped) }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.rightBarButtonItem = okItem
+        tableView.rowHeight = 52
+        field.text = initial
+        field.placeholder = placeholder
+        field.font = .systemFont(ofSize: 17)
+        field.clearButtonMode = .whileEditing
+        field.returnKeyType = .done
+        field.autocorrectionType = .no
+        field.delegate = self
+        field.addTarget(self, action: #selector(changed), for: .editingChanged)
+        changed()
+    }
+    override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); field.becomeFirstResponder() } // 넘어오면 바로 커서 · 키보드
+
+    override func numberOfSections(in tableView: UITableView) -> Int { count == nil ? 1 : 2 }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { 1 }
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        if section == 0, let n = count { return "노트 \(n)개에 쓰인 분류예요. 이름을 바꾸면 그 노트에도 바로 반영돼요." }
+        return nil
+    }
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        if indexPath.section == 1 {
+            var c = cell.defaultContentConfiguration()
+            c.text = "분류 삭제"
+            c.textProperties.color = .systemRed
+            cell.contentConfiguration = c
+            return cell
+        }
+        cell.selectionStyle = .none
+        let label = UILabel()
+        label.text = "이름"
+        label.font = .systemFont(ofSize: 17)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        field.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(label)
+        cell.contentView.addSubview(field)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: cell.contentView.layoutMarginsGuide.leadingAnchor),
+            label.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
+            label.widthAnchor.constraint(equalToConstant: 116),
+            field.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 12),
+            field.trailingAnchor.constraint(equalTo: cell.contentView.layoutMarginsGuide.trailingAnchor),
+            field.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
+            field.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
+        ])
+        return cell
+    }
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.section == 0 { field.becomeFirstResponder(); return }
+        // 분류 삭제 → 그 줄에서 확인 액션시트 (진짜 표 줄이라 iPad가 그 자리에서 펼쳐요)
+        view.endEditing(true)
+        let name = initial
+        let ac = UIAlertController(title: nil, message: "'\(name)' 분류를 지울까요? 이 분류로 묶인 노트 \(count ?? 0)개는 '분류 없음'이 돼요.", preferredStyle: .actionSheet)
+        ac.addAction(UIAlertAction(title: "삭제", style: .destructive) { [weak self] _ in
+            self?.onDelete?()
+            self?.navigationController?.popViewController(animated: true)
+        })
+        ac.addAction(UIAlertAction(title: "취소", style: .cancel))
+        if let pop = ac.popoverPresentationController, let cell = tableView.cellForRow(at: indexPath) { pop.sourceItem = cell }
+        present(ac, animated: true)
+    }
+
+    private var value: String { (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    @objc private func changed() {
+        if let t = field.text, t.count > 20 { field.text = String(t.prefix(20)) }
+        okItem.isEnabled = !value.isEmpty && value != initial
+    }
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool { if okItem.isEnabled { ok() }; return false }
+    @objc private func ok() {
+        let v = value
+        guard !v.isEmpty else { return }
+        if taken.contains(where: { $0.trimmingCharacters(in: .whitespaces).lowercased() == v.lowercased() }) {
+            let ac = UIAlertController(title: "같은 이름의 분류가 있어요", message: nil, preferredStyle: .alert)
+            ac.addAction(UIAlertAction(title: "확인", style: .default))
+            present(ac, animated: true)
+            return
+        }
+        onSave?(v)
+        navigationController?.popViewController(animated: true)
+    }
+}
+
+extension PencilBridgeViewController {
+    fileprivate func presentCatManage(_ b: [String: Any]) {
+        let vc = CatManageController()
+        vc.rows = ((b["items"] as? [[String: Any]]) ?? []).map {
+            .init(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", count: ($0["count"] as? NSNumber)?.intValue ?? 0)
+        }
+        vc.help = (b["help"] as? String) ?? ""
+        vc.placeholder = (b["placeholder"] as? String) ?? ""
+        vc.onDone = { [weak self] v in
+            var arg = "null"
+            if let v, let d = try? JSONSerialization.data(withJSONObject: v), let s = String(data: d, encoding: .utf8) { arg = s }
+            self?.js("window.lumenibCatManage && window.lumenibCatManage(\(arg))")
+        }
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .formSheet
+        nav.preferredContentSize = CGSize(width: 580, height: 620) // 피그마 Sheet 580 × 620
+        nav.presentationController?.delegate = vc
+        present(nav, animated: true)
     }
 }

@@ -1007,8 +1007,8 @@ export async function run() {
       if ([...row().children].some((e) => !e.hidden && e.getBoundingClientRect().right > rr.right + 0.5)) return '칩이 한 줄 밖으로 나가요';
       more.click(); await wait(150);
       const mi = $$('.pop .nl-mi').map((b) => b.textContent);
-      if (!mi.length || mi.at(-1) !== '점검 중보기도') return '더보기 메뉴가 만든 순서가 아니에요 ' + mi;
-      $$('.pop .nl-mi').at(-1).click(); await wait(200);
+      if (!mi.length || mi.at(-2) !== '점검 중보기도' || mi.at(-1) !== '분류 편집') return '더보기 메뉴가 만든 순서가 아니에요 ' + mi;
+      $$('.pop .nl-mi').at(-2).click(); await wait(200);
       const vis = [...row().children].filter((e) => !e.hidden).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
       const iMore = vis.findIndex((e) => e.matches('[data-cat-more]'));
       if (vis[iMore - 1]?.textContent !== '점검 중보기도' || !vis[iMore - 1].classList.contains('on')) return '더보기 안 분류를 고르면 더보기 바로 앞에 안 보여요';
@@ -1045,7 +1045,7 @@ export async function run() {
       if (!dd || dd.textContent.trim() !== '분류: 전체') return '정렬 줄에 [분류: 전체] 단추가 없어요';
       dd.click(); await wait(150);
       const fi = $$('.pop .nl-mi').map((b) => b.textContent);
-      if (fi[0] !== '전체' || fi.at(-1) !== '분류 없음' || fi.slice(1, 4).join() !== '주일예배,수요예배,금요예배' || $$('.pop .nl-mdiv').length !== 2) return '분류 메뉴(전체 ─ 분류 ─ 분류 없음)가 달라요 ' + fi;
+      if (fi[0] !== '전체' || fi.at(-2) !== '분류 없음' || fi.at(-1) !== '분류 편집' || fi.slice(1, 4).join() !== '주일예배,수요예배,금요예배' || $$('.pop .nl-mdiv').length !== 3) return '분류 메뉴(전체 ─ 분류 ─ 분류 없음)가 달라요 ' + fi;
       $$('.pop .nl-mi')[1].click(); await wait(200);
       if (!$$('.nl-card').length || $$('.nl-card').some((c) => S.categoryOf(S.getNote(c.dataset.id))?.id !== 'c-sun')) return '주일예배로 걸러지지 않아요';
       if ($('[data-act="catf"]').textContent.trim() !== '분류: 주일예배') return '단추 글자가 고른 분류로 안 바뀌어요';
@@ -1067,6 +1067,76 @@ export async function run() {
       const bad = Object.entries(want).filter(([k, x]) => v(k) !== x);
       if (th) document.documentElement.dataset.theme = th; else delete document.documentElement.dataset.theme;
       if (bad.length) return '다크 토큰이 피그마와 달라요 ' + bad.map(([k]) => k + '=' + v(k));
+      return true;
+    } finally {
+      L.splice(0, L.length, ...snap); S.saveCategories();
+      S.settings.notesCat = set0; S.saveSettings();
+    }
+  }));
+
+  await check('분류 편집 시트(12/5 피그마 ④): 목록 [분류 ⌄] 맨 아래 분류 편집 · 줄 [이름 | 노트 N | >] · 누르면 분류 이름 화면(이름 · 안내 · 분류 삭제) · + 새 분류(✓ 흐림) · 목록 ✓ 저장 / × 버림 · 칩 더보기에도', withWebMenus(async () => {
+    const L = S.catList(), snap = JSON.parse(JSON.stringify(L)), set0 = S.settings.notesCat;
+    try {
+      const a = S.addCategory('점검 관리A'), c = S.addCategory('점검 관리C');
+      S.settings.notesCat = 'all';
+      window.__lumenibGo?.('notes'); await wait(500);
+      $('[data-act="catf"]').click(); await wait(150);
+      const mi = $$('.pop .nl-mi'), last = mi.at(-1);
+      if (last?.textContent !== '분류 편집' || !last.previousElementSibling?.matches('.nl-mdiv') || !last.querySelector('svg')) return "[분류 ⌄] 메뉴 맨 아래(구분선 뒤)에 '분류 편집'(연필)이 없어요";
+      last.click(); await wait(300);
+      const sh = () => $('.cm-sheet');
+      if (!sh() || sh().querySelector('h6').textContent !== '분류 편집' || Math.round(sh().getBoundingClientRect().width) !== 580) return '분류 편집 시트(580)가 안 떠요';
+      const rows = () => $$('.cm-sheet .cm-row[data-i]');
+      if (rows().length !== S.categories().length) return '시트 줄 수가 분류 수와 달라요';
+      if (rows().some((r) => Math.round(r.getBoundingClientRect().height) !== 52)) return '줄 높이가 52가 아니에요';
+      if (sh().querySelector('.cm-help')?.textContent !== '줄을 누르면 이름을 바꾸거나 지울 수 있어요. 순서는 만든 순서예요.') return '목록 안내 글이 달라요';
+      const rowOf = (id) => rows()[S.categories().findIndex((k) => k.id === id)];
+      if (rowOf(a.id).querySelector('.cm-count').textContent !== '노트 0' || !rowOf(a.id).querySelector('.cm-chev svg') || sh().querySelector('[data-cm="del"]')) return "줄이 [이름 | 노트 N | >]가 아니에요 (휴지통 없이)";
+      // 줄 → 분류 이름 화면
+      rowOf(a.id).click(); await wait(150);
+      if (sh().querySelector('h6').textContent !== '분류 이름' || !sh().querySelector('[data-cm="back"]') || document.activeElement !== sh().querySelector('.cm-input') || sh().querySelector('.cm-input').value !== '점검 관리A') return "줄을 누르면 '분류 이름' 화면(뒤로 · 커서)이 아니에요";
+      if (sh().querySelector('.cm-help')?.textContent !== '노트 0개에 쓰인 분류예요. 이름을 바꾸면 그 노트에도 바로 반영돼요.' || sh().querySelector('[data-cm="del"]')?.textContent !== '분류 삭제') return '분류 이름 화면 안내 · 분류 삭제가 달라요';
+      if (!sh().querySelector('[data-cm="ok"]').disabled) return '이름이 그대로인데 ✓가 켜져 있어요';
+      const inp = sh().querySelector('.cm-input'); inp.value = '점검 관리B'; inp.dispatchEvent(new Event('input'));
+      sh().querySelector('[data-cm="ok"]').click(); await wait(100);
+      if (sh().querySelector('h6').textContent !== '분류 편집' || rowOf(a.id).querySelector('.cm-name').textContent !== '점검 관리B') return '✓를 누르면 목록으로 돌아와 이름이 바뀌어야 해요';
+      if (S.findCategory(a.id).name !== '점검 관리A') return '목록 ✓ 전에 저장돼 버렸어요';
+      // 분류 삭제 → 확인 → 목록에서 빠짐
+      rowOf(c.id).click(); await wait(150);
+      sh().querySelector('[data-cm="del"]').click(); await wait(150);
+      if (!/^'점검 관리C' 분류를 지울까요\? 이 분류로 묶인 노트 0개는 '분류 없음'이 돼요\.$/.test($('.pop .as-msg')?.textContent || '') || $('.pop .as-btn')?.textContent !== '삭제') return '분류 삭제 확인이 달라요';
+      $('.pop .as-btn').click(); await wait(150);
+      if (sh().querySelector('h6').textContent !== '분류 편집' || rows().length !== S.categories().length - 1) return '지우면 목록으로 돌아와 줄이 빠져야 해요';
+      // + 새 분류: 빈칸이면 ✓ 흐림, 같은 이름은 안 돼요
+      sh().querySelector('[data-cm="add"]').click(); await wait(150);
+      const ni = sh().querySelector('.cm-input');
+      if (sh().querySelector('h6').textContent !== '새 분류' || ni.placeholder !== '예: 새벽기도회' || !sh().querySelector('[data-cm="ok"]').disabled || sh().querySelector('[data-cm="del"]')) return "'새 분류' 화면이 달라요";
+      ni.value = '주일예배'; ni.dispatchEvent(new Event('input')); sh().querySelector('[data-cm="ok"]').click(); await wait(100);
+      if (sh().querySelector('h6').textContent !== '새 분류') return '같은 이름인데 저장돼 버렸어요';
+      ni.value = '점검 관리D'; ni.dispatchEvent(new Event('input')); sh().querySelector('[data-cm="ok"]').click(); await wait(100);
+      if (rows().at(-1)?.querySelector('.cm-name').textContent !== '점검 관리D') return '새 분류가 목록 맨 아래에 안 붙어요';
+      // × 는 버려요
+      sh().querySelector('[data-cm="close"]').click(); await wait(300);
+      if (S.findCategory(a.id).name !== '점검 관리A' || !S.findCategory(c.id) || S.categories().some((k) => k.name === '점검 관리D')) return '×를 눌렀는데 저장됐어요';
+      // 다시: 이름 바꾸기 · 지우기 · 새 분류 → 목록 ✓
+      $('[data-act="catf"]').click(); await wait(150); $$('.pop .nl-mi').at(-1).click(); await wait(300);
+      rowOf(a.id).click(); await wait(100);
+      const i2 = sh().querySelector('.cm-input'); i2.value = '점검 관리B'; i2.dispatchEvent(new Event('input')); sh().querySelector('[data-cm="ok"]').click(); await wait(100);
+      rowOf(c.id).click(); await wait(100); sh().querySelector('[data-cm="del"]').click(); await wait(150); $('.pop .as-btn').click(); await wait(150);
+      sh().querySelector('[data-cm="add"]').click(); await wait(100);
+      const i3 = sh().querySelector('.cm-input'); i3.value = '점검 관리D'; i3.dispatchEvent(new Event('input')); sh().querySelector('[data-cm="ok"]').click(); await wait(100);
+      sh().querySelector('[data-cm="ok"]').click(); await wait(300);
+      if (S.findCategory(a.id)?.name !== '점검 관리B' || S.findCategory(c.id) || !S.categories().some((k) => k.name === '점검 관리D')) return '목록 ✓로 이름 바꿈 · 지움 · 새 분류가 저장 안 돼요';
+      // 칩 더보기 메뉴 맨 아래에도 분류 편집
+      ['점검 청년부 예배1', '점검 특별새벽기도1', '점검 부흥회 모임1', '점검 성경공부 모임1', '점검 구역예배1'].forEach((x) => S.addCategory(x));
+      window.__lumenibGo?.('pick'); await wait(900);
+      const more = $('.cat-row [data-cat-more]');
+      if (!more || more.hidden) return '칩이 넘치는데 더보기가 없어요';
+      more.click(); await wait(150);
+      if ($$('.pop .nl-mi').at(-1)?.textContent !== '분류 편집') return "칩 더보기 맨 아래에 '분류 편집'이 없어요";
+      $$('.pop .nl-mi').at(-1).click(); await wait(300);
+      if (!sh()) return '칩 더보기에서 분류 편집 시트가 안 떠요';
+      sh().querySelector('[data-cm="close"]').click(); await wait(300);
       return true;
     } finally {
       L.splice(0, L.length, ...snap); S.saveCategories();
@@ -1119,7 +1189,7 @@ export async function run() {
         if ($('.cat-row [data-cat]').classList.contains('on')) return '길게 누르면 칩이 골라져요';
         // 98~: 고르는 즉시 앱이 띄울 다음 창 내용(편집 팝오버 · 삭제 확인)을 같이 보내고, 팝오버 결과로 이름이 바뀌어요
         const cid = $('.cat-row [data-cat]').dataset.cat, cname = S.findCategory(cid).name;
-        if (m.items[0].pop?.title !== '분류 편집' || m.items[0].pop.value !== cname || !/분류를 지울까요\? 이 분류로 묶인 노트 \d+개는 '분류 없음'이 돼요\.$/.test(m.items[1].sheet?.message || '') || !m.items[1].sheet.buttons?.[0]?.danger || m.items[1].alert?.title !== `'${cname}' 분류를 지울까요?` || !/^이 분류로 묶인 노트 \d+개는 '분류 없음'이 돼요\.$/.test(m.items[1].alert.message) || m.items[1].alert.ok !== '삭제' || m.items[1].alert.cancel !== '취소') return '기본 메뉴에 바로 띄울 편집 팝오버 · 삭제 확인 내용이 없어요';
+        if (m.items[0].pop?.title !== '분류 편집' || m.items[0].pop.style !== 'popover' || m.items[0].pop.value !== cname || !/분류를 지울까요\? 이 분류로 묶인 노트 \d+개는 '분류 없음'이 돼요\.$/.test(m.items[1].sheet?.message || '') || !m.items[1].sheet.buttons?.[0]?.danger || m.items[1].alert?.title !== `'${cname}' 분류를 지울까요?` || !/^이 분류로 묶인 노트 \d+개는 '분류 없음'이 돼요\.$/.test(m.items[1].alert.message) || m.items[1].alert.ok !== '삭제' || m.items[1].alert.cancel !== '취소') return '기본 메뉴에 바로 띄울 편집 팝오버 · 삭제 확인 내용이 없어요';
         window.lumenibCatPop('점검 이름바꿈'); await wait(100);
         const renamedOk = S.findCategory(cid).name === '점검 이름바꿈' && $(`.cat-row [data-cat="${cid}"]`)?.textContent === '점검 이름바꿈';
         S.renameCategory(cid, cname);

@@ -583,8 +583,8 @@ function NotesScreen() {
   const catSel = () => { if (st.cat !== 'all' && st.cat !== 'none' && !S.findCategory(st.cat)) st.cat = 'all'; return st.cat; };
   const inCat = (n) => { const c = catSel(); if (c === 'all') return true; const k = S.categoryOf(n); return c === 'none' ? !k : k?.id === c; };
   const catLabel = () => { const c = catSel(); return c === 'all' ? '전체' : c === 'none' ? '분류 없음' : S.findCategory(c).name; };
-  const catItems = () => { const c = catSel(); return [{ id: 'catf:all', title: '전체', on: c === 'all' }, { divider: true }, ...S.categories().map((k) => ({ id: 'catf:' + k.id, title: k.name, on: c === k.id })), { divider: true }, { id: 'catf:none', title: '분류 없음', on: c === 'none' }]; };
-  const pickCat = (id) => { if (curScreen !== 'notes') return; st.cat = id.slice(5); S.settings.notesCat = st.cat; S.saveSettings(); track('notes_category_filter'); render(); };
+  const catItems = () => { const c = catSel(); return [{ id: 'catf:all', title: '전체', on: c === 'all' }, { divider: true }, ...S.categories().map((k) => ({ id: 'catf:' + k.id, title: k.name, on: c === k.id })), { divider: true }, { id: 'catf:none', title: '분류 없음', on: c === 'none' }, { divider: true }, { id: 'catf:manage', title: '분류 편집', icon: 'pencil', sf: 'pencil' }]; };
+  const pickCat = (id) => { if (curScreen !== 'notes') return; if (id === 'catf:manage') return openCatManage(() => { if (st.cat !== 'all' && st.cat !== 'none' && !S.findCategory(st.cat)) { st.cat = 'all'; S.settings.notesCat = 'all'; S.saveSettings(); } render(); }); st.cat = id.slice(5); S.settings.notesCat = st.cat; S.saveSettings(); track('notes_category_filter'); render(); };
   const remember = () => { S.settings.notesView = st.view; S.settings.notesSort = st.sort; S.saveSettings(); };
   const chapName = (p) => `${B.book(p.book).name} ${p.ch}${p.book === 19 ? '편' : '장'}`;
   const matches = (n) => {
@@ -2062,7 +2062,10 @@ function bindCatRow(row, info, onEdit) {
       b.addEventListener('click', (e) => { if (longed) { e.preventDefault(); longed = false; return; } pick(b.dataset.cat); });
     });
     const more = row.querySelector('[data-cat-more]');
-    more?.addEventListener('click', () => openMenu(more, hidden.map((id) => ({ id, title: S.findCategory(id)?.name || '' })), (id) => pick(id)));
+    more?.addEventListener('click', () => openMenu(more, [...hidden.map((id) => ({ id, title: S.findCategory(id)?.name || '' })), { divider: true }, { id: '__manage', title: '분류 편집', icon: 'pencil' }], (id) => {
+      if (id !== '__manage') return pick(id);
+      openCatManage(() => { if (info.category && !S.findCategory(info.category)) { info.category = null; onEdit(); } if (row.isConnected) redraw(); });
+    }));
     row.querySelector('[data-cat-add]')?.addEventListener('click', (e) => catPopover(e.currentTarget, row, null, (c) => {
       info.category = c.id; track('category_add'); onEdit(); redraw();
     }));
@@ -2101,7 +2104,7 @@ function bindCatRow(row, info, onEdit) {
         if (act && row.isConnected) onAct(act);
       };
       window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'ctxMenu', rect: [r.left, r.top, r.width, r.height], items: [
-        { id: 'catm:edit', title: '편집', sf: 'pencil', pop: { title: '분류 편집', value: c.name, placeholder: '예: 새벽기도회' } },
+        { id: 'catm:edit', title: '편집', sf: 'pencil', pop: { title: '분류 편집', value: c.name, placeholder: '예: 새벽기도회', style: 'popover' } },
         // 101~ 앱은 가운데 iPad 기본 알림(alert), 98~100 앱은 칩 액션시트(sheet)
         { id: 'catm:del', title: '삭제', sf: 'trash', danger: true, sheet: delSheet, alert: { title: `'${c.name}' 분류를 지울까요?`, message: `이 분류로 묶인 노트 ${S.categoryCount(id)}개는 '분류 없음'이 돼요.`, cancel: '취소', ok: '삭제' } },
       ] });
@@ -2132,6 +2135,80 @@ function catSubmit(cat, v, done) {
   if (exists) toast(`'${c.name}' 분류가 이미 있어서 골랐어요`);
   done(c); return true;
 }
+// 분류 편집 시트 (12/5 피그마 '분류 · 남은 화면' ④ · DS Sheet · 헤더): 가운데 580, 뒤는 bg/dim
+// 목록: 분류마다 [이름 | 노트 N | >], 따로 [+ 새 분류], 안내 글. 줄을 누르면 시트 안에서 '분류 이름' 화면으로 넘어가요
+// (이름 고치기 · 분류 삭제). 바꾼 것은 목록의 ✓를 눌러야 저장, ×는 버려요. 앱(105~)은 iPad 기본 폼 시트 + 화면 넘김으로 같은 일을 해요
+const CAT_HELP = '줄을 누르면 이름을 바꾸거나 지울 수 있어요. 순서는 만든 순서예요.';
+const catUsedHelp = (n) => `노트 ${n}개에 쓰인 분류예요. 이름을 바꾸면 그 노트에도 바로 반영돼요.`;
+const catDelMsg = (name, n) => `'${name}' 분류를 지울까요? 이 분류로 묶인 노트 ${n}개는 '분류 없음'이 돼요.`;
+function applyCatManage(list) {
+  const before = S.categories(), keep = new Set(list.filter((x) => x.id).map((x) => x.id));
+  let skipped = 0, changed = 0;
+  before.filter((c) => !keep.has(c.id)).forEach((c) => { S.deleteCategory(c.id); changed++; });
+  list.filter((x) => x.id).forEach((x) => {
+    const c = S.findCategory(x.id), v = String(x.name || '').trim();
+    if (!c || v === c.name) return;
+    if (!v || !S.renameCategory(c.id, v)) skipped++; else changed++;
+  });
+  list.filter((x) => !x.id).forEach((x) => {
+    const v = String(x.name || '').trim();
+    if (!v) return;
+    if (S.categories().some((c) => c.name.trim().toLowerCase() === v.toLowerCase())) { skipped++; return; }
+    S.addCategory(v); changed++;
+  });
+  if (changed) track('category_manage');
+  if (skipped) toast('비어 있거나 같은 이름인 분류는 저장하지 않았어요');
+}
+function openCatManage(done) {
+  closePop();
+  const items = S.categories().map((c) => ({ id: c.id, name: c.name, count: S.categoryCount(c.id) }));
+  if (window.__lumenibCatManage && window.webkit?.messageHandlers?.lumenibNative) {
+    window.lumenibCatManage = (res) => { window.lumenibCatManage = null; if (res) { applyCatManage(res); done?.(); } };
+    window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'catManage', items, help: CAT_HELP, placeholder: '예: 새벽기도회' });
+    return;
+  }
+  const draft = items.map((x) => ({ ...x }));
+  const CHEV = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  modal('<div class="cm-sheet" role="dialog" aria-label="분류 편집"></div>', (d, close) => {
+    const sh = d.querySelector('.cm-sheet');
+    const head = (left, title, okOn) => `<div class="cm-head">${left}<h6>${esc(title)}</h6><button class="cm-ib ok" data-cm="ok" aria-label="저장"${okOn ? '' : ' disabled'}>${NOTE_ICON('tick')}</button></div>`;
+    const showList = () => {
+      sh.innerHTML = `${head(`<button class="cm-ib" data-cm="close" aria-label="닫기">${SVG.close}</button>`, '분류 편집', true)}
+        <div class="cm-body">${draft.length ? `<div class="cm-group">${draft.map((x, i) => `<button class="cm-row" data-i="${i}"><span class="cm-name">${esc(x.name)}</span><span class="cm-count">노트 ${x.count}</span><span class="cm-chev">${CHEV}</span></button>`).join('')}</div>` : ''}
+        <div class="cm-group"><button class="cm-row cm-add" data-cm="add"><i class="nl-ico cat-plus" aria-hidden="true"></i>새 분류</button></div>
+        <p class="cm-help">${esc(CAT_HELP)}</p></div>`;
+      sh.querySelector('[data-cm="close"]').onclick = () => close();
+      sh.querySelector('[data-cm="ok"]').onclick = () => { close(); applyCatManage(draft); done?.(); };
+      sh.querySelector('[data-cm="add"]').onclick = () => showName(null);
+      sh.querySelectorAll('.cm-row[data-i]').forEach((b) => { b.onclick = () => showName(draft[+b.dataset.i]); });
+    };
+    // '분류 이름' / '새 분류' 화면: [이름 | 글자 칸], 고칠 때는 안내 글 + '분류 삭제'(빨강)
+    const showName = (x) => {
+      const isNew = !x;
+      sh.innerHTML = `${head(`<button class="cm-ib" data-cm="back" aria-label="뒤로">${SVG.back}</button>`, isNew ? '새 분류' : '분류 이름', false)}
+        <div class="cm-body"><div class="cm-group"><label class="cm-row cm-field"><span>이름</span><input class="cm-input" type="text" maxlength="20" placeholder="예: 새벽기도회" value="${esc(x?.name || '')}" enterkeyhint="done"></label></div>
+        ${isNew ? '' : `<p class="cm-help">${esc(catUsedHelp(x.count))}</p><div class="cm-group"><button class="cm-row cm-del" data-cm="del">분류 삭제</button></div>`}</div>`;
+      const inp = sh.querySelector('.cm-input'), ok = sh.querySelector('[data-cm="ok"]');
+      const val = () => inp.value.trim();
+      const upd = () => { ok.disabled = !val() || (!isNew && val() === x.name); };
+      const save = () => {
+        if (ok.disabled) return;
+        if (draft.some((y) => y !== x && y.name.trim().toLowerCase() === val().toLowerCase())) { toast('같은 이름의 분류가 있어요'); return; }
+        if (isNew) draft.push({ id: '', name: val(), count: 0 }); else x.name = val();
+        showList();
+      };
+      inp.addEventListener('input', upd);
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+      ok.onclick = save;
+      sh.querySelector('[data-cm="back"]').onclick = () => showList();
+      const del = sh.querySelector('[data-cm="del"]');
+      if (del) del.onclick = () => actionSheet(del, { message: catDelMsg(x.name, x.count), buttons: [{ id: 'yes', title: '삭제', danger: true }] }, () => { draft.splice(draft.indexOf(x), 1); showList(); });
+      upd();
+      setTimeout(() => { inp.focus(); const n = inp.value.length; inp.setSelectionRange(n, n); }, 30);
+    };
+    showList();
+  });
+}
 function catPopover(anchor, row, cat, done) {
   const editing = !!cat;
   if (window.__lumenibCatPop && window.webkit?.messageHandlers?.lumenibNative) {
@@ -2139,7 +2216,7 @@ function catPopover(anchor, row, cat, done) {
     const r = anchor.getBoundingClientRect();
     anchor.setAttribute('data-pop-open', '');
     window.lumenibCatPop = (v) => { window.lumenibCatPop = null; anchor.removeAttribute('data-pop-open'); if (v != null) catSubmit(cat, v, done); };
-    window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'catPopover', title: editing ? '분류 편집' : '새 분류', value: cat?.name || '', placeholder: '예: 새벽기도회', rect: [r.left, r.top, r.width, r.height] });
+    window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'catPopover', title: editing ? '분류 편집' : '새 분류', value: cat?.name || '', placeholder: '예: 새벽기도회', style: 'popover', rect: [r.left, r.top, r.width, r.height] }); // 새 분류 · 칩 편집은 어느 화면이든 칩 아래 팝오버 (민정님 '편집만 우선', 104)
     return;
   }
   openPop(anchor, 'cat-pop', `<div class="pp-head"><button class="pp-ib" data-pp="close" aria-label="닫기">${SVG.close}</button><h6>${editing ? '분류 편집' : '새 분류'}</h6><button class="pp-ib" data-pp="ok" aria-label="${editing ? '저장' : '추가'}" disabled>${NOTE_ICON('tick')}</button></div>

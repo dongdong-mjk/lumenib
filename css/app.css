@@ -1338,3 +1338,27 @@ button.cat-chip:active { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--
 .nl-catdd { border-radius: 999px; }
 .nl-empty.cat-empty { display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .nl-empty.cat-empty p { margin: 0; }
+
+/* 분류 편집 시트 (12/5 피그마 ④ · DS Sheet · 헤더): 580 × 620, 둥글기 38, 위 16 · 옆 20 · 아래 24, 헤더와 내용 사이 24 */
+.cm-sheet { width: 580px; max-width: calc(100vw - 32px); height: 620px; max-height: calc(100vh - 32px); background: var(--bg-app); border-radius: 38px; box-shadow: 0 8px 32px rgba(0, 0, 0, .12); padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 24px; overflow: hidden; }
+.cm-head { display: flex; align-items: center; justify-content: space-between; flex: none; }
+.cm-head h6 { margin: 0; font-size: 17px; line-height: 26px; font-weight: 600; letter-spacing: -0.025em; color: var(--text-primary); }
+.cm-ib { width: 44px; height: 44px; border-radius: 999px; display: grid; place-items: center; background: var(--bg-card); color: var(--text-primary); flex: none; }
+.cm-ib svg { width: 22px; height: 22px; }
+.cm-ib.ok { background: var(--action-primary); color: var(--text-on-primary); }
+.cm-ib.ok:disabled { background: var(--text-disabled); color: var(--text-on-primary); opacity: 1; }
+.cm-ib .nl-ico.nl-tick { width: 22px; height: 22px; color: inherit; }
+.cm-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.cm-group { background: var(--bg-card); border-radius: 26px; padding: 0 20px; flex: none; }
+.cm-row { display: flex; align-items: center; gap: 12px; height: 52px; width: 100%; border-bottom: 1px solid var(--border-default); font-size: 17px; color: var(--text-primary); text-align: left; }
+.cm-row:last-child { border-bottom: 0; }
+.cm-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-count { flex: none; font-size: 15px; color: var(--text-secondary); white-space: nowrap; }
+.cm-chev { flex: none; display: grid; place-items: center; color: var(--text-secondary); margin-right: -4px; }
+.cm-add { font-weight: 600; }
+.cm-add .cat-plus { width: 22px; height: 22px; }
+.cm-field > span { width: 116px; flex: none; }
+.cm-input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; font: inherit; font-size: 17px; color: var(--text-primary); padding: 0; outline: none; }
+.cm-input::placeholder { color: var(--text-tertiary); }
+.cm-del { color: var(--text-danger); }
+.cm-help { margin: 0; padding: 0 20px; font-size: 13px; line-height: 18px; color: var(--text-tertiary); }
