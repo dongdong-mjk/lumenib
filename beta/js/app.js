@@ -2072,16 +2072,17 @@ function bindCatRow(row, info, onEdit) {
     const c = S.findCategory(id);
     if (!c) return;
     navigator.vibrate?.(10);
+    const renamed = () => { track('category_rename'); onEdit(); redraw(); };
+    const delSheet = { message: `'${c.name}' 분류를 지울까요? 이 분류로 묶인 노트 ${S.categoryCount(id)}개는 '분류 없음'이 돼요.`, buttons: [{ id: 'yes', title: '분류 삭제', danger: true }] };
+    const doDelete = () => {
+      if (!S.findCategory(id)) return;
+      S.deleteCategory(id);
+      if (info.category === id) info.category = null;
+      track('category_delete'); toast(`'${c.name}' 분류를 지웠어요`); if (row.isConnected) redraw();
+    };
     const onAct = (act) => {
-      if (act === 'edit') catPopover(chip, row, c, () => { track('category_rename'); onEdit(); redraw(); });
-      else {
-        const k = S.categoryCount(id);
-        actionSheet(chip, { message: `'${c.name}' 분류를 지울까요? 이 분류로 묶인 노트 ${k}개는 '분류 없음'이 돼요.`, buttons: [{ id: 'yes', title: '분류 삭제', danger: true }] }, () => {
-          S.deleteCategory(id);
-          if (info.category === id) info.category = null;
-          track('category_delete'); toast(`'${c.name}' 분류를 지웠어요`); redraw();
-        });
-      }
+      if (act === 'edit') catPopover(chip, row, c, renamed);
+      else actionSheet(chip, delSheet, doDelete);
     };
     const web = () => openMenu(chip, [{ id: 'edit', title: '편집', icon: 'pencil' }, { id: 'del', title: '삭제', icon: 'trash', danger: true }], onAct);
     // 앱(새 빌드)이면 iPad 기본 메뉴(UIMenu)로 띄워요 (편집 연필 · 삭제 빨강 휴지통). 옛 빌드·웹은 아래 웹 메뉴
@@ -2090,13 +2091,19 @@ function bindCatRow(row, info, onEdit) {
       const r = chip.getBoundingClientRect();
       chip.setAttribute('data-pop-open', '');
       let act = null;
-      menuPick.catm = (pid) => { act = pid.split(':')[1]; };
+      // 98~ 앱: 메뉴에서 고르는 즉시 앱이 다음 창을 직접 띄워요 (편집 = 기본 팝오버 → lumenibCatPop, 삭제 = 기본 액션시트 → 'catm:del!')
+      // 97 앱: 메뉴가 닫힌 뒤 'catm:edit' / 'catm:del'을 알려 주면 웹이 띄워요 (act)
+      menuPick.catm = (pid) => { if (pid === 'catm:del!') doDelete(); else act = pid.split(':')[1]; };
+      window.lumenibCatPop = (v) => { window.lumenibCatPop = null; if (v != null) catSubmit(c, v, renamed); };
       window.lumenibCtxMenuDone = (ok) => { // 메뉴가 다 닫힌 뒤에 와요
         window.lumenibCtxMenuDone = null; chip.removeAttribute('data-pop-open');
         if (!ok) { web(); placeMenu(); return; } // 메뉴가 안 떴으면 웹 메뉴로
         if (act && row.isConnected) onAct(act);
       };
-      window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'ctxMenu', rect: [r.left, r.top, r.width, r.height], items: [{ id: 'catm:edit', title: '편집', sf: 'pencil' }, { id: 'catm:del', title: '삭제', sf: 'trash', danger: true }] });
+      window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'ctxMenu', rect: [r.left, r.top, r.width, r.height], items: [
+        { id: 'catm:edit', title: '편집', sf: 'pencil', pop: { title: '분류 편집', value: c.name, placeholder: '예: 새벽기도회' } },
+        { id: 'catm:del', title: '삭제', sf: 'trash', danger: true, sheet: delSheet },
+      ] });
       return;
     }
     web(); placeMenu();
