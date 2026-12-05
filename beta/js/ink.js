@@ -250,6 +250,9 @@ export class Paper {
     let b = -1;
     for (const q of this.note.pages[0].strokes) { const bx = strokeBox(q); if (bx[3] > b) b = bx[3]; }
     for (const c of this.note.citations) { const bx = this.citeBox(c); const y1 = bx ? bx[3] : c.y + 46 + (c.text?.length || 1) * 20; if (y1 > b) b = y1; }
+    // 본문 칸 끝도 쓴 곳처럼 쳐요: 본문이 길면 쓰기 전에도 그 아래 빈 종이가 한 장 더 있어요 (12/5)
+    const lt = this.pages?.[0]?.linesTop;
+    if (this.note.passages?.length && lt > b) b = lt;
     if (b < 0) return 1;
     return Math.floor(b / PAGE_H) + 1 + (this.readonly || this.note.readonlySeed ? 0 : 1);
   }
