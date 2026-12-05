@@ -406,11 +406,11 @@ function Home({ highlight } = {}) {
       <div class="sec-head tall"><h3>최근 노트</h3><button class="more-link" data-act="notes">전체보기 ${chev(12)}</button></div>
       ${recent.length ? '' : '<div class="recent-empty">설교를 기록하면 여기에 최근 노트가 보여요</div>'}
       <div class="recent-grid">${recent.map((n) => {
-        const same = otherNotesFor(n.passages, n.id).length;
+        // 피그마 Note Card (12/5): 아래 줄 = [분류 배지] 날짜 · 설교자. '같은 본문 N'은 뺐어요
         return `<button class="recent-card ${n.id === highlight ? 'new' : ''}" data-note="${n.id}">
           <span class="ref">${esc(refList(n))}</span>
           <span class="ttl">${esc(n.title || '제목 없음')}</span>
-          <span class="meta num">${mixedYears ? fmtShort(n.date) : fmtMD(n.date)}${same ? `<i class="dot4"></i><em>같은 본문 ${same}</em>` : ''}</span></button>`;
+          <span class="meta num">${catBadge(S.categoryOf(n))}<span>${mixedYears ? fmtShort(n.date) : fmtMD(n.date)}</span>${n.preacher ? `<i></i><span>${esc(n.preacher)}</span>` : ''}</span></button>`;
       }).join('')}</div>
     </section>
   </div></div>`;
@@ -1940,7 +1940,7 @@ function Pick(arg = {}) {
       <div class="pick-body">
         ${texts.map((p, i) => `<div class="pick-ref">${esc(B.refText(p))} <button class="x-btn" data-rm="${i}" aria-label="빼기">${icon.x.replace('width="24" height="24"', 'width="14" height="14"')}</button></div>
           <div class="pick-verses">${p.text.map((v) => `<div><span class="vn">${v.n}</span><span class="vt">${esc(v.t)}</span></div>`).join('')}</div>`).join('<div style="height:16px"></div>')}
-        ${bp.selection ? `<div style="margin-top:16px"><button class="btn btn-outline" data-act="addmore" style="height:36px;font-size:14px">${icon.plus.replace('width="24" height="24"', 'width="16" height="16"')} 본문 추가</button></div>` : ''}
+        ${bp.selection ? `<div><button class="pick-addmore" data-act="addmore">${icon.plus.replace('width="24" height="24"', 'width="16" height="16"')}본문 추가</button></div>` : ''}
         ${others.length ? `<div class="pick-sub">이 본문이 포함된 노트 ${others.length}개</div>
           <div class="note-cards">${others.map((n) => `<button class="note-card" data-old="${n.id}"><div class="meta num">${fmtShort(n.date)} · ${esc(refList(n))} · ${esc(n.preacher || '')}</div><div class="ttl">${esc(n.title || '제목 없음')} →</div></button>`).join('')}</div>` : ''}
       </div>
@@ -1992,8 +1992,8 @@ function infoHTML(info, open, readonly = false) {
     <button class="info-head" data-act="info">${open ? '설교 정보' : summary}${open ? icon.chevUp : icon.chevDown}</button>
     ${open ? `<div class="info-fields">
       <div class="field"><label>날짜</label><div class="date-show"><span class="num">${fmtFull(info.date)}</span>${icon.calendar.replace('width="24" height="24"', 'width="20" height="20"')}</div>${readonly ? '' : `<input type="date" value="${info.date}" data-f="date">`}</div>
-      <div class="field"><label>설교 제목</label><input data-f="title" placeholder="설교 제목(선택)" value="${esc(info.title)}" ${readonly ? 'readonly' : ''}></div>
-      <div class="field"><label>설교자</label><input data-f="preacher" placeholder="설교자(선택)" value="${esc(info.preacher)}" ${readonly ? 'readonly' : ''}></div>
+      <div class="field"><label>설교 제목</label><input data-f="title" placeholder="입력(선택)" value="${esc(info.title)}" ${readonly ? 'readonly' : ''}></div>
+      <div class="field"><label>설교자</label><input data-f="preacher" placeholder="입력(선택)" value="${esc(info.preacher)}" ${readonly ? 'readonly' : ''}></div>
       <div class="field cat-field"><label>분류</label><div class="cat-row${readonly ? ' ro' : ''}">${catRowHTML(info, readonly)}</div></div>
     </div>` : ''}</div>`;
 }
@@ -2081,42 +2081,52 @@ function bindCatRow(row, info, onEdit) {
         });
       }
     });
-    if (!popEl) return;
-    popEl.style.right = 'auto'; popEl.style.left = Math.round(Math.min(chip.getBoundingClientRect().left, innerWidth - popEl.offsetWidth - 12)) + 'px'; popEl.style.transformOrigin = 'top left';
+    if (!popEl) return; // 피그마: 칩 줄 바로 아래, 오른쪽 끝을 분류 줄 끝(+ 추가)에 맞춰요
+    popEl.style.top = Math.round(row.getBoundingClientRect().bottom + 12) + 'px';
+    popEl.style.right = Math.round(Math.max(12, innerWidth - row.getBoundingClientRect().right)) + 'px';
   }
   wire();
   // 처음 열 때 폭이 아직 0이면(그리기 전) 다음 프레임에 다시 맞춰요
   if (!row.clientWidth) requestAnimationFrame(() => { if (row.isConnected) hidden = fitCatRow(row, info.category); });
 }
 // '+ 추가' · '편집' 팝오버 (DS Popover · 헤더): 왼쪽 닫기 × · 가운데 제목 · 오른쪽 확인 ✓(비어 있으면 흐림) · 아래 글자 칸
+// 앱(새 빌드)이면 iPad 기본 팝오버로 띄우고, 고른 이름만 받아요 (window.__lumenibCatPop). 옛 빌드·웹은 아래 웹 팝오버
+function catSubmit(cat, v, done) {
+  v = String(v || '').trim();
+  if (!v) return false;
+  if (cat) {
+    if (v !== cat.name && !S.renameCategory(cat.id, v)) { toast('같은 이름의 분류가 있어요'); return false; }
+    done(cat); return true;
+  }
+  const exists = S.categories().some((c) => c.name.trim().toLowerCase() === v.toLowerCase());
+  const c = S.addCategory(v);
+  if (exists) toast(`'${c.name}' 분류가 이미 있어서 골랐어요`);
+  done(c); return true;
+}
 function catPopover(anchor, row, cat, done) {
   const editing = !!cat;
+  if (window.__lumenibCatPop && window.webkit?.messageHandlers?.lumenibNative) {
+    closePop();
+    const r = anchor.getBoundingClientRect();
+    anchor.setAttribute('data-pop-open', '');
+    window.lumenibCatPop = (v) => { window.lumenibCatPop = null; anchor.removeAttribute('data-pop-open'); if (v != null) catSubmit(cat, v, done); };
+    window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'catPopover', title: editing ? '분류 편집' : '새 분류', value: cat?.name || '', placeholder: '예: 새벽기도회', rect: [r.left, r.top, r.width, r.height] });
+    return;
+  }
   openPop(anchor, 'cat-pop', `<div class="pp-head"><button class="pp-ib" data-pp="close" aria-label="닫기">${SVG.close}</button><h6>${editing ? '분류 편집' : '새 분류'}</h6><button class="pp-ib" data-pp="ok" aria-label="${editing ? '저장' : '추가'}" disabled>${NOTE_ICON('tick')}</button></div>
     <input class="pp-input" type="text" maxlength="20" placeholder="예: 새벽기도회" value="${esc(cat?.name || '')}" enterkeyhint="done">`, (el) => {
     const inp = el.querySelector('input'), ok = el.querySelector('[data-pp="ok"]');
     const upd = () => { ok.disabled = !inp.value.trim() || (editing && inp.value.trim() === cat.name); };
-    const submit = () => {
-      const v = inp.value.trim();
-      if (!v) return;
-      if (editing) {
-        if (v !== cat.name && !S.renameCategory(cat.id, v)) { toast('같은 이름의 분류가 있어요'); return; }
-        closePop(); done(cat); return;
-      }
-      const exists = S.categories().some((c) => c.name.trim().toLowerCase() === v.toLowerCase());
-      const c = S.addCategory(v);
-      closePop(); if (exists) toast(`'${c.name}' 분류가 이미 있어서 골랐어요`); done(c);
-    };
+    const submit = () => { const v = inp.value; if (!v.trim()) return; if (editing && v.trim() !== cat.name && S.categories().some((c) => c.id !== cat.id && c.name.trim().toLowerCase() === v.trim().toLowerCase())) { toast('같은 이름의 분류가 있어요'); return; } closePop(); catSubmit(cat, v, done); };
     inp.addEventListener('input', upd);
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } if (e.key === 'Escape') closePop(); });
     ok.addEventListener('click', submit);
     el.querySelector('[data-pp="close"]').addEventListener('click', () => closePop());
     upd();
     // 자리: 칩 줄 바로 아래, 누른 단추 왼쪽 끝에 맞춰요 (화면 밖으로 안 나가게)
-    const rr = row.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+    const rr = row.getBoundingClientRect();
     el.style.top = Math.round(rr.bottom + 8) + 'px';
-    el.style.right = 'auto';
-    el.style.left = Math.round(Math.max(12, Math.min(ar.left, innerWidth - el.offsetWidth - 12))) + 'px';
-    el.style.transformOrigin = 'top left';
+    el.style.right = Math.round(Math.max(12, innerWidth - rr.right)) + 'px'; // 칩이 오른쪽 정렬이라 오른쪽 끝에 맞춰요
     setTimeout(() => { inp.focus(); if (editing) inp.select(); }, 30);
   });
 }
