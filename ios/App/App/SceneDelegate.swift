@@ -1747,9 +1747,13 @@ final class CatPopoverController: UIViewController, UITextFieldDelegate, UIPopov
         NSLayoutConstraint.activate([
             field.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
             field.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
-            field.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4),
+            field.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
             field.heightAnchor.constraint(equalToConstant: 44),
+            field.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -20), // 아래 여백이 너무 없다는 피드백 (97 → 98)
         ])
+        // 크기는 내용(위 8 · 칸 44 · 아래 20)에 맞춰요. 헤더(내비게이션 바) 높이는 시스템이 더해요
+        let fit = view.systemLayoutSizeFitting(CGSize(width: 320, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        preferredContentSize = CGSize(width: 320, height: max(72, ceil(fit.height)))
         changed()
     }
     override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); field.becomeFirstResponder(); if !initial.isEmpty { field.selectAll(nil) } }
@@ -1786,7 +1790,7 @@ extension PencilBridgeViewController {
         }
         let nav = UINavigationController(rootViewController: vc)
         nav.modalPresentationStyle = .popover
-        vc.preferredContentSize = CGSize(width: 320, height: 64) // 글자 칸 44 + 위아래 여백 (헤더 높이는 따로 더해져요. 둘 다 정하면 잘렸어요, 96)
+        vc.loadViewIfNeeded() // 크기(preferredContentSize)는 화면이 만들어질 때 내용에 맞춰 정해요 (98~)
         if let pop = nav.popoverPresentationController {
             pop.delegate = vc
             pop.sourceView = web
@@ -1806,6 +1810,11 @@ extension PencilBridgeViewController {
 // 그 자리에 안 보이는 메뉴 단추를 잠깐 얹고 performPrimaryAction으로 메뉴를 펼쳐요. 고른 항목은 메뉴가 다 닫힌 뒤에 웹에 알려요
 // (메뉴가 접히는 중에 확인 창을 띄우면 안 떠서). 0.6초 안에 안 펼쳐지면 웹이 자기 메뉴로 대신 띄워요(lumenibCtxMenuDone(false))
 extension PencilBridgeViewController {
+    // 다음 창(액션시트 · 분류 팝오버)이 떴는지 (메뉴 자체는 세지 않아요)
+    fileprivate func ctxNextShown() -> Bool {
+        let p = presentedViewController
+        return p is UIAlertController || ((p as? UINavigationController)?.viewControllers.first is CatPopoverController)
+    }
     fileprivate func presentCtxMenu(_ b: [String: Any]) {
         guard let web = webView, let a = b["rect"] as? [Any], a.count == 4 else { return }
         let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
@@ -1814,11 +1823,28 @@ extension PencilBridgeViewController {
         btn.backgroundColor = UIColor.white.withAlphaComponent(0.011) // 거의 투명 (완전히 투명하면 안 눌리는 단추로 봐요)
         var picked: String?
         var shown = false
-        btn.menu = lumenibMenu((b["items"] as? [[String: Any]]) ?? []) { id in picked = id }
+        var next: (() -> Void)? // 바로 띄운 다음 창이 메뉴가 닫히는 중이라 안 떴으면, 다 닫힌 뒤 한 번 더
+        let items = (b["items"] as? [[String: Any]]) ?? []
+        let rect = b["rect"] ?? []
+        btn.menu = lumenibMenu(items) { [weak self] id in
+            guard let self else { return }
+            let it = items.first(where: { ($0["id"] as? String) == id })
+            if var sheet = it?["sheet"] as? [String: Any] { // 삭제 → iPad 기본 액션시트, 고르는 즉시 (98~)
+                sheet["rect"] = rect; sheet["confirm"] = id + "!"
+                next = { [weak self] in self?.presentActionSheet(sheet) }
+            } else if var pop = it?["pop"] as? [String: Any] { // 편집 → iPad 기본 팝오버, 고르는 즉시 (98~)
+                pop["rect"] = rect
+                next = { [weak self] in self?.presentCatPopover(pop) }
+            } else { picked = id; return }
+            next?()
+            if self.ctxNextShown() { next = nil }
+        }
         btn.showsMenuAsPrimaryAction = true
         btn.onShown = { [weak self, weak btn] open in
             if open { shown = true; return }
             btn?.removeFromSuperview()
+            if let n = next, self?.ctxNextShown() == false { n() }
+            next = nil
             if let id = picked { self?.js("window.lumenibMenuPick && window.lumenibMenuPick('\(id)')") }
             self?.js("window.lumenibCtxMenuDone && window.lumenibCtxMenuDone(true)")
         }
