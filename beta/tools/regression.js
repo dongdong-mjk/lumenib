@@ -1144,6 +1144,31 @@ export async function run() {
     }
   }));
 
+  await check('앱 최소 빌드(12/5): 웹은 안내 없음 · 기준보다 낮은 앱 빌드는 켤 때 한 번 업데이트 안내 · 기능별 최소 빌드 · 지금 기준 95', async () => {
+    const U = window.__lumenibUpdate, v0 = window.__lumenibVersion, f0 = window.__lumenibForceApp;
+    if (!U) return '최소 빌드 점검 함수가 없어요';
+    const shown = () => $('#toast')?.classList.contains('show') && $('#toast').textContent === U.MSG;
+    try {
+      if (U.appBuild() !== Infinity || U.checkMinBuild(1e9)) return '웹에서 업데이트 안내가 떠요';
+      window.__lumenibForceApp = true;
+      window.__lumenibVersion = '1.0 (95)'; U.reset();
+      if (U.appBuild() !== 95 || U.checkMinBuild()) return '95 앱에 지금 기준(95)으로 안내가 떠요';
+      window.__lumenibVersion = '1.0 (104)'; U.reset();
+      if (!U.checkMinBuild(105)) return '104 앱에 기준 105면 안내가 떠야 해요';
+      await wait(700);
+      if (!shown()) return "안내 글이 '" + U.MSG + "'가 아니에요";
+      if (U.checkMinBuild(105)) return '안내는 켤 때 한 번만이어야 해요';
+      window.__lumenibVersion = undefined; U.reset();
+      if (U.appBuild() !== 0) return '빌드 번호를 모르는 옛 앱은 0으로 봐야 해요';
+      window.__lumenibVersion = '1.0 (104)';
+      if (!U.appCan('없는기능')) return '기준 없는 기능은 열려야 해요';
+      return true;
+    } finally {
+      window.__lumenibVersion = v0; window.__lumenibForceApp = f0; U.reset();
+      $('#toast')?.classList.remove('show');
+    }
+  });
+
   await check('세그먼트(12/5): 다른 탭에서 노트 · 북마크 탭으로 돌아오면 본문별 칸이 처음부터 그 자리 (날짜별에서 미끄러지지 않음) · 누르면 미끄러짐', async () => {
     const v0 = S.settings.notesView, b0 = S.settings.bmView;
     const sliding = () => document.getAnimations().some((a) => a.effect?.target?.classList?.contains('seg-ind'));
