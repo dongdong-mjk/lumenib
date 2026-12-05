@@ -79,6 +79,7 @@ export async function init() {
 
   S.hooks.changed = () => schedulePush();
   S.bibleHooks.changed = () => { bibleDirty = true; schedulePush(); }; // 읽기 기록·북마크도 계정에
+  S.catHooks.changed = () => schedulePush(); // 노트 분류도 계정에 (12/5)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') pushNow(); });
   window.addEventListener('online', () => { if (user) sync(); });
 }
@@ -291,7 +292,13 @@ async function upload(n) {
     passages: packed.passages, done: !!n.done, deleted: !!n.deleted,
     file_bytes: n.deleted ? 0 : body.size, updated_ms: Number(n.updatedAt) || Date.now(),
   };
-  const { error } = await sb.from('notes').upsert(row);
+  // 노트 분류 (12/5): 서버에 categories 표·notes.category_id 칸이 있을 때만 같이 적어요 (없으면 손글씨 파일 안에만 있어요)
+  if (catServer) row.category_id = S.categoryOf(n)?.id || null;
+  let { error } = await sb.from('notes').upsert(row);
+  if (error && 'category_id' in row) {
+    if (error.code === '23503') { row.category_id = null; ({ error } = await sb.from('notes').upsert(row)); } // 서버에 아직 없는 분류
+    else if (/category_id/.test(error.message || '')) { catServer = false; delete row.category_id; ({ error } = await sb.from('notes').upsert(row)); } // 칸이 아직 없음
+  }
   if (error) {
     if (String(error.message).includes('quota_exceeded')) { await sb.storage.from(BUCKET).remove([path(n.id)]); throw Object.assign(new Error('quota'), { quota: true }); }
     throw error;
@@ -302,6 +309,39 @@ async function download(id) {
   const { data, error } = await sb.storage.from(BUCKET).download(path(id));
   if (error) throw error;
   return JSON.parse(await gunzip(data));
+}
+
+// ---------- 노트 분류 (12/5): 표 categories (계정마다, 지운 분류는 deleted 표시) ----------
+// catServer: null = 아직 모름, false = 서버에 표가 없음(SQL 실행 전) → 기기에만 저장하고 조용히 넘어가요
+let catServer = null;
+async function syncCats() {
+  if (!user || catServer === false) return false;
+  const { data: rows, error } = await sb.from('categories').select('id, name, sort_order, created_at, updated_ms, deleted');
+  if (error) { // 표가 아직 없으면(SQL 실행 전) 이번엔 기기에만. 인터넷이 끊긴 것뿐이면 다음 동기화 때 다시 해 봐요
+    if (/PGRST20|42P01|does not exist|schema cache/i.test(`${error.code} ${error.message}`)) catServer = false;
+    console.warn('[cloud] categories', error.message); return false;
+  }
+  catServer = true;
+  let changed = false;
+  if (!rows.length) S.catsOf(user.id).forEach((c) => { c._dirty = 1; }); // 첫 로그인: 기본 3개(와 이 기기 분류)를 올려요
+  for (const r of rows) if (S.putRemoteCat(user.id, r)) changed = true;
+  const remote = new Set(rows.map((r) => r.id));
+  S.catsOf(user.id).forEach((c) => { if (!remote.has(c.id)) c._dirty = 1; });
+  S.saveCategories();
+  await pushCats();
+  if (changed) emit('notes');
+  return changed;
+}
+async function pushCats() {
+  if (!user || !catServer) return;
+  const dirty = S.catsOf(user.id).filter((c) => c._dirty);
+  if (!dirty.length) return;
+  const rows = dirty.map((c) => ({ id: c.id, user_id: user.id, name: c.name, sort_order: c.sort, updated_ms: c.updatedAt || 0, deleted: !!c.deleted, ...(c.createdAt ? { created_at: new Date(c.createdAt).toISOString() } : {}) }));
+  const stamps = dirty.map((c) => c.updatedAt);
+  const { error } = await sb.from('categories').upsert(rows);
+  if (error) throw error;
+  dirty.forEach((c, i) => { if (c.updatedAt === stamps[i]) delete c._dirty; });
+  S.saveCategories();
 }
 
 let pushTimer = null;
@@ -318,6 +358,7 @@ export async function pushNow() {
   clearTimeout(pushTimer);
   if (!user) return;
   if (running) { await running; }
+  if (catServer) await pushCats().catch((e) => console.warn('[cloud] categories', e)); // 분류를 먼저 (노트가 가리키는 분류가 서버에 있어야 해요)
   const dirty = S.ownedBy(user.id).filter((n) => n._dirty);
   if (!dirty.length) { if (bibleDirty) await syncBible().catch((e) => console.warn('[cloud] bible', e)); return; }
   running = (async () => {
@@ -349,6 +390,7 @@ export async function sync({ skipId } = {}) {
   if (running) await running;
   setStatus('syncing');
   let changed = 0;
+  try { if (await syncCats()) changed++; } catch (e) { console.warn('[cloud] categories', e); }
   try {
     const { data: rows, error } = await sb.from('notes').select('id, updated_ms, deleted');
     if (error) throw error;

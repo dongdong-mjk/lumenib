@@ -41,6 +41,7 @@ js/store.js           노트 저장(localStorage), 예시 노트, 설정
 js/cloud.js           로그인 + 노트 서버 보관 (Supabase: 표 notes + 저장소 ink, 노트마다 압축 파일 하나)
 js/config.js          Supabase 주소 · 공개 키, 보관 안내 문구 (비어 있으면 로그인 숨김)
 supabase/schema.sql   Supabase에 한 번 실행할 표 · 권한 · 용량 제한
+supabase/migrations/  schema.sql 뒤에 차례로 한 번씩 실행할 추가 SQL (예: 20261205_categories.sql = 노트 분류)
 js/bible.js           성경 데이터 불러오기
 data/bible/krv/       개역한글 66권 (books.json + 01.json … 66.json)
 fonts/wanted-sans/    Wanted Sans (SIL OFL 1.1)

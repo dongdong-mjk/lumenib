@@ -577,7 +577,14 @@ function NotesScreen() {
     sort: { date: 'new', passage: 'bible', ...(S.settings.notesSort || {}) },
     q: '', selecting: false, sel: new Set(), menu: false, searching: false,
     trash: false, tsel: null, // 휴지통 (12/1): tsel = 고르는 중이면 Set
+    cat: S.settings.notesCat || 'all', // 분류 거르기 (12/5): 'all' · 'none' · 분류 id
   };
+  // 분류 거르기: 지운 분류를 고르고 있었으면 전체로
+  const catSel = () => { if (st.cat !== 'all' && st.cat !== 'none' && !S.findCategory(st.cat)) st.cat = 'all'; return st.cat; };
+  const inCat = (n) => { const c = catSel(); if (c === 'all') return true; const k = S.categoryOf(n); return c === 'none' ? !k : k?.id === c; };
+  const catLabel = () => { const c = catSel(); return c === 'all' ? '전체' : c === 'none' ? '분류 없음' : S.findCategory(c).name; };
+  const catItems = () => { const c = catSel(); return [{ id: 'catf:all', title: '전체', on: c === 'all' }, { divider: true }, ...S.categories().map((k) => ({ id: 'catf:' + k.id, title: k.name, on: c === k.id })), { divider: true }, { id: 'catf:none', title: '분류 없음', on: c === 'none' }]; };
+  const pickCat = (id) => { if (curScreen !== 'notes') return; st.cat = id.slice(5); S.settings.notesCat = st.cat; S.saveSettings(); track('notes_category_filter'); render(); };
   const remember = () => { S.settings.notesView = st.view; S.settings.notesSort = st.sort; S.saveSettings(); };
   const chapName = (p) => `${B.book(p.book).name} ${p.ch}${p.book === 19 ? '편' : '장'}`;
   const matches = (n) => {
@@ -622,25 +629,28 @@ function NotesScreen() {
   }
 
   function card(n) {
-    // 같은 본문 개수: 그리는 동안 노트 목록을 한 번만 받아 써요 (카드마다 전체 노트를 다시 정렬하던 것, 11/25)
+    // '같은 본문 N'은 뺐어요 (12/5 정책 13). 아래 줄 맨 앞에 분류 배지 (없으면 안 보임)
     const inTrash = st.trash;
-    const same = !inTrash && st.view === 'date' && n.passages.length ? curAll.filter((m) => m.id !== n.id && m.passages.some((p) => n.passages.some((q) => B.overlaps(p, q)))).length : 0;
     const on = inTrash ? !!st.tsel?.has(n.id) : st.sel.has(n.id);
     const picking = inTrash ? !!st.tsel : st.selecting;
     const ref = n.passages.length ? esc(refList(n)) : '본문 없음';
     return `<button class="nl-card${on ? ' on' : ''}" data-id="${n.id}">
       <span class="nl-top"><span class="nl-ref">${ref}</span><span class="nl-ttl">${esc(n.title || '제목 없음')}</span></span>
-      <span class="nl-meta"><span class="nl-dp"><span>${inTrash || st.view === 'date' ? fmtMD(n.date) : fmtShort(n.date)}</span>${n.preacher ? `<i class="nl-dot"></i><span>${esc(n.preacher)}</span>` : ''}</span>${inTrash ? `<span class="nl-same">${S.trashLeftDays(n)}일 뒤 삭제</span>` : same ? `<span class="nl-same">같은 본문 ${same}</span>` : ''}</span>
+      <span class="nl-meta"><span class="nl-dp">${catBadge(S.categoryOf(n), ' nl-cat')}<span>${inTrash || st.view === 'date' ? fmtMD(n.date) : fmtShort(n.date)}</span>${n.preacher ? `<i class="nl-dot"></i><span>${esc(n.preacher)}</span>` : ''}</span>${inTrash ? `<span class="nl-same">${S.trashLeftDays(n)}일 뒤 삭제</span>` : ''}</span>
       ${picking ? `<span class="nl-check">${NOTE_ICON(on ? 'cb-on' : 'cb-off')}</span>` : ''}
     </button>`;
   }
 
   let curAll = [];
   // 지금 보이는(검색으로 걸러진) 노트를 다 골랐는지 — 다 골랐으면 버튼이 "선택 해제"
-  const allPicked = () => { const ids = S.allNotes().filter(matches).map((x) => x.id); return ids.length > 0 && ids.every((id) => st.sel.has(id)); };
+  const allPicked = () => { const ids = S.allNotes().filter(inCat).filter(matches).map((x) => x.id); return ids.length > 0 && ids.every((id) => st.sel.has(id)); };
   function listHTML() {
     const all = curAll = S.allNotes();
-    const gs = groups(all.filter(matches));
+    const gs = groups(all.filter(inCat).filter(matches));
+    if (!gs.length && all.length && catSel() !== 'all') { // 이 분류로 묶인 노트가 없을 때 (12/5)
+      const c = catSel(), nm = c === 'none' ? '' : S.findCategory(c).name;
+      return `<div class="nl-empty cat-empty"><p>${c === 'none' ? '분류 없는 노트가 없어요' : `${esc(nm)}${josaRo(nm)} 묶인 노트가 없어요`}</p><button class="nl-btn outline" data-act="cat-all">전체 보기</button></div>`;
+    }
     const emptyMsg = all.length ? `'${esc(st.q.trim())}'에 맞는 노트가 없어요` : '설교를 기록하면 여기에 최근 노트가 보여요';
     return gs.length ? gs.map((g) => `<section class="nl-group">
         <h3 class="nl-gh">${esc(g.label)}<span>${g.notes.length}</span></h3>
@@ -743,7 +753,7 @@ function NotesScreen() {
     app.innerHTML = `<div class="home notes"><div class="nl-wrap">
       ${tabBar('notes', { write: !st.selecting, search: !st.selecting })}
       <div class="nl-head">
-        ${st.selecting ? `<h1 class="nl-title">${n}개 선택됨</h1>` : `<h1 class="nl-title">노트<span class="nl-count">${all.length}</span></h1>`}
+        ${st.selecting ? `<h1 class="nl-title">${n}개 선택됨</h1>` : `<h1 class="nl-title">노트<span class="nl-count">${all.filter(inCat).length}</span></h1>`}
       </div>
       <div class="nl-controls">
         <div class="nl-seg${st.selecting ? ' off' : ''}" role="tablist" data-seg="notes">
@@ -755,6 +765,7 @@ function NotesScreen() {
           <button class="nl-btn outline" data-act="cancel">취소</button>
           <button class="nl-btn primary" data-act="del" ${n ? '' : 'disabled'}>삭제</button>
         </div>` : `<div class="nl-right">
+          <button class="nl-dd nl-catdd" data-act="catf"${menuAttr('catf', catItems())}>분류: ${esc(catLabel())}${NOTE_ICON('down')}</button>
           <button class="nl-btn outline nl-more" data-act="more" aria-label="더보기"${menuAttr('more', moreItems(), { icon: 'ellipsis' })}>${SVG.more}</button>
           <button class="nl-btn outline" data-act="select" ${all.length ? '' : 'disabled'}>선택</button>
         </div>`}
@@ -793,10 +804,13 @@ function NotesScreen() {
     moreBtn?.addEventListener('click', () => { if (!moreBtn.hasAttribute('data-native-menu')) openMenu(moreBtn, moreItems(), pickMore); });
     menuPick.sort = (id) => pickMore(id);
     menuPick.trash = (id) => pickMore(id);
+    const catBtn = app.querySelector('[data-act="catf"]');
+    catBtn?.addEventListener('click', () => { if (!catBtn.hasAttribute('data-native-menu')) openMenu(catBtn, catItems(), pickCat); });
+    menuPick.catf = (id) => pickCat(id);
     app.querySelector('[data-act="select"]')?.addEventListener('click', () => { st.selecting = true; st.menu = false; st.sel.clear(); render(); });
     app.querySelector('[data-act="cancel"]')?.addEventListener('click', () => { st.selecting = false; st.sel.clear(); render(); });
     app.querySelector('[data-act="all"]')?.addEventListener('click', () => {
-      const ids = S.allNotes().filter(matches).map((x) => x.id);
+      const ids = S.allNotes().filter(inCat).filter(matches).map((x) => x.id);
       const allOn = ids.every((id) => st.sel.has(id));
       st.sel = new Set(allOn ? [] : ids); render();
     });
@@ -811,6 +825,7 @@ function NotesScreen() {
     bindCards();
   }
   function bindCards() {
+    app.querySelector('[data-act="cat-all"]')?.addEventListener('click', () => pickCat('catf:all'));
     app.querySelectorAll('.nl-card').forEach((c) => c.addEventListener('click', () => {
       const id = c.dataset.id;
       if (st.selecting) { if (st.sel.has(id)) st.sel.delete(id); else st.sel.add(id); render(); return; }
@@ -1963,10 +1978,15 @@ function paperMenu(anchor, cur, onPick) {
   (d, close) => { d.style.background = 'transparent'; d.classList.add('clear'); d.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { close(); onPick(b.dataset.p); })); });
 }
 
-// 설교 정보 (날짜 · 제목 · 설교자)
+// 설교 정보 (날짜 · 제목 · 설교자 · 분류)
+// 분류(12/5 정책 13): 접으면 제목 앞에 분류 배지(없으면 안 보임), 펴면 '분류' 줄에 칩 + '+ 추가'
+// '주일예배로' · '새벽기도회로' · '청년부으로'(받침, ㄹ 빼고)
+const josaRo = (w) => { const c = (w || '').charCodeAt(w.length - 1) - 0xac00; if (c < 0 || c > 11171) return '로'; const j = c % 28; return j && j !== 8 ? '으로' : '로'; };
+const catBadge = (c, cls = '') => (c ? `<span class="cat-badge${cls}">${esc(c.name)}</span>` : '');
 function infoHTML(info, open, readonly = false) {
-  const summary = info.title || info.preacher
-    ? `${esc(info.title || '제목 없음')}${info.preacher ? `<span class="sub">${esc(info.preacher)}</span>` : ''}`
+  const cat = S.findCategory(info.category);
+  const summary = info.title || info.preacher || cat
+    ? `${catBadge(cat)}<span class="ttl">${esc(info.title || '제목 없음')}</span>${info.preacher ? `<span class="sub">${esc(info.preacher)}</span>` : ''}`
     : '<span class="muted">설교 정보 (선택)</span>';
   return `<div class="info">
     <button class="info-head" data-act="info">${open ? '설교 정보' : summary}${open ? icon.chevUp : icon.chevDown}</button>
@@ -1974,7 +1994,41 @@ function infoHTML(info, open, readonly = false) {
       <div class="field"><label>날짜</label><div class="date-show"><span class="num">${fmtFull(info.date)}</span>${icon.calendar.replace('width="24" height="24"', 'width="20" height="20"')}</div>${readonly ? '' : `<input type="date" value="${info.date}" data-f="date">`}</div>
       <div class="field"><label>설교 제목</label><input data-f="title" placeholder="설교 제목(선택)" value="${esc(info.title)}" ${readonly ? 'readonly' : ''}></div>
       <div class="field"><label>설교자</label><input data-f="preacher" placeholder="설교자(선택)" value="${esc(info.preacher)}" ${readonly ? 'readonly' : ''}></div>
+      <div class="field cat-field"><label>분류</label><div class="cat-row${readonly ? ' ro' : ''}">${catRowHTML(info, readonly)}</div></div>
     </div>` : ''}</div>`;
+}
+function catRowHTML(info, readonly) {
+  if (readonly) { const c = S.findCategory(info.category); return c ? `<span class="cat-chip on ro">${esc(c.name)}</span>` : '<span class="cat-none">분류 없음</span>'; }
+  return `${S.categories().map((c) => `<button class="cat-chip${c.id === info.category ? ' on' : ''}" data-cat="${esc(c.id)}" aria-pressed="${c.id === info.category}">${esc(c.name)}</button>`).join('')}<button class="cat-chip more" data-cat-more hidden>더보기${NOTE_ICON('down')}</button><button class="cat-chip add" data-cat-add>${SVG.plus.replace(/20/g, '16')}추가</button>`;
+}
+// 한 줄에 들어가는 칩만 보이고 나머지는 '더보기' 메뉴로. 고른 분류가 더보기 안이면 더보기 바로 앞에 보여요
+function fitCatRow(row, selId) {
+  const chips = [...row.querySelectorAll('[data-cat]')], more = row.querySelector('[data-cat-more]'), add = row.querySelector('[data-cat-add]');
+  if (!add) return [];
+  chips.forEach((c) => { c.hidden = false; c.style.order = ''; });
+  more.hidden = true; more.style.order = 999; add.style.order = 1000;
+  const W = row.clientWidth;
+  if (!W) return [];
+  const gap = parseFloat(getComputedStyle(row).columnGap) || 8;
+  const w = (el) => el.getBoundingClientRect().width;
+  const ws = chips.map(w), addW = w(add);
+  const total = ws.reduce((a, b) => a + b + gap, 0) + addW;
+  if (total <= W + 0.5) return [];
+  more.hidden = false;
+  const room = W - addW - w(more) - gap * 2;
+  const selI = chips.findIndex((c) => c.dataset.cat === selId);
+  let used = 0, k = 0;
+  while (k < chips.length && used + ws[k] + (k ? gap : 0) <= room) { used += ws[k] + (k ? gap : 0); k++; }
+  if (selI >= k) { // 고른 분류를 더보기 앞에 넣을 자리를 만들어요
+    while (k > 0 && used + gap + ws[selI] > room) { k--; used -= ws[k] + (k ? gap : 0); }
+  }
+  const hidden = [];
+  chips.forEach((c, i) => {
+    if (i < k) return;
+    if (i === selI) { c.style.order = 998; return; }
+    c.hidden = true; hidden.push(c.dataset.cat);
+  });
+  return hidden;
 }
 function bindInfo(root, info, onEdit, onToggle) {
   root.querySelector('[data-act="info"]').addEventListener('click', () => onToggle(!root.querySelector('.info-fields')));
@@ -1984,6 +2038,87 @@ function bindInfo(root, info, onEdit, onToggle) {
     if (inp.type === 'date') inp.parentElement.querySelector('.num').textContent = fmtFull(inp.value);
     onEdit();
   }));
+  const row = root.querySelector('.cat-row:not(.ro)');
+  if (row) bindCatRow(row, info, onEdit);
+}
+function bindCatRow(row, info, onEdit) {
+  let hidden = [];
+  const redraw = () => { row.innerHTML = catRowHTML(info, false); wire(); };
+  const pick = (id) => {
+    info.category = info.category === id ? null : id; // 한 번 더 누르면 풀려요
+    track(info.category ? 'category_pick' : 'category_unpick');
+    onEdit(); redraw();
+  };
+  const wire = () => {
+    hidden = fitCatRow(row, info.category);
+    row.querySelectorAll('[data-cat]').forEach((b) => {
+      let lp = 0, longed = false;
+      const cancel = () => clearTimeout(lp);
+      b.addEventListener('pointerdown', () => { longed = false; cancel(); lp = setTimeout(() => { longed = true; catItemMenu(b, b.dataset.cat); }, 500); }, { passive: true });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => b.addEventListener(t, cancel, { passive: true }));
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+      b.addEventListener('click', (e) => { if (longed) { e.preventDefault(); longed = false; return; } pick(b.dataset.cat); });
+    });
+    const more = row.querySelector('[data-cat-more]');
+    more?.addEventListener('click', () => openMenu(more, hidden.map((id) => ({ id, title: S.findCategory(id)?.name || '' })), (id) => pick(id)));
+    row.querySelector('[data-cat-add]')?.addEventListener('click', (e) => catPopover(e.currentTarget, row, null, (c) => {
+      info.category = c.id; track('category_add'); onEdit(); redraw();
+    }));
+  };
+  // 길게 누르면 편집 / 삭제 (피그마 Menu, 삭제는 빨강)
+  function catItemMenu(chip, id) {
+    const c = S.findCategory(id);
+    if (!c) return;
+    navigator.vibrate?.(10);
+    openMenu(chip, [{ id: 'edit', title: '편집', icon: 'pencil' }, { id: 'del', title: '삭제', icon: 'trash', danger: true }], (act) => {
+      if (act === 'edit') catPopover(chip, row, c, () => { track('category_rename'); onEdit(); redraw(); });
+      else {
+        const k = S.categoryCount(id);
+        actionSheet(chip, { message: `'${c.name}' 분류를 지울까요? 이 분류로 묶인 노트 ${k}개는 '분류 없음'이 돼요.`, buttons: [{ id: 'yes', title: '분류 삭제', danger: true }] }, () => {
+          S.deleteCategory(id);
+          if (info.category === id) info.category = null;
+          track('category_delete'); toast(`'${c.name}' 분류를 지웠어요`); redraw();
+        });
+      }
+    });
+    if (!popEl) return;
+    popEl.style.right = 'auto'; popEl.style.left = Math.round(Math.min(chip.getBoundingClientRect().left, innerWidth - popEl.offsetWidth - 12)) + 'px'; popEl.style.transformOrigin = 'top left';
+  }
+  wire();
+  // 처음 열 때 폭이 아직 0이면(그리기 전) 다음 프레임에 다시 맞춰요
+  if (!row.clientWidth) requestAnimationFrame(() => { if (row.isConnected) hidden = fitCatRow(row, info.category); });
+}
+// '+ 추가' · '편집' 팝오버 (DS Popover · 헤더): 왼쪽 닫기 × · 가운데 제목 · 오른쪽 확인 ✓(비어 있으면 흐림) · 아래 글자 칸
+function catPopover(anchor, row, cat, done) {
+  const editing = !!cat;
+  openPop(anchor, 'cat-pop', `<div class="pp-head"><button class="pp-ib" data-pp="close" aria-label="닫기">${SVG.close}</button><h6>${editing ? '분류 편집' : '새 분류'}</h6><button class="pp-ib" data-pp="ok" aria-label="${editing ? '저장' : '추가'}" disabled>${NOTE_ICON('tick')}</button></div>
+    <input class="pp-input" type="text" maxlength="20" placeholder="예: 새벽기도회" value="${esc(cat?.name || '')}" enterkeyhint="done">`, (el) => {
+    const inp = el.querySelector('input'), ok = el.querySelector('[data-pp="ok"]');
+    const upd = () => { ok.disabled = !inp.value.trim() || (editing && inp.value.trim() === cat.name); };
+    const submit = () => {
+      const v = inp.value.trim();
+      if (!v) return;
+      if (editing) {
+        if (v !== cat.name && !S.renameCategory(cat.id, v)) { toast('같은 이름의 분류가 있어요'); return; }
+        closePop(); done(cat); return;
+      }
+      const exists = S.categories().some((c) => c.name.trim().toLowerCase() === v.toLowerCase());
+      const c = S.addCategory(v);
+      closePop(); if (exists) toast(`'${c.name}' 분류가 이미 있어서 골랐어요`); done(c);
+    };
+    inp.addEventListener('input', upd);
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } if (e.key === 'Escape') closePop(); });
+    ok.addEventListener('click', submit);
+    el.querySelector('[data-pp="close"]').addEventListener('click', () => closePop());
+    upd();
+    // 자리: 칩 줄 바로 아래, 누른 단추 왼쪽 끝에 맞춰요 (화면 밖으로 안 나가게)
+    const rr = row.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+    el.style.top = Math.round(rr.bottom + 8) + 'px';
+    el.style.right = 'auto';
+    el.style.left = Math.round(Math.max(12, Math.min(ar.left, innerWidth - el.offsetWidth - 12))) + 'px';
+    el.style.transformOrigin = 'top left';
+    setTimeout(() => { inp.focus(); if (editing) inp.select(); }, 30);
+  });
 }
 
 // =========================================================

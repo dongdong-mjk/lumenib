@@ -118,9 +118,9 @@ function purgeTrash() {
 }
 export const getNote = (id) => userNotes.find((n) => n.id === id && (owner ? n.owner === owner : !n.owner)) || (SHOW_EXAMPLES ? SEED.find((n) => n.id === id) : undefined);
 
-export function newNote({ date, title, preacher, passages, paper }) {
+export function newNote({ date, title, preacher, passages, paper, category }) {
   const n = {
-    id: uid(), date: date || todayISO(), title: title || '', preacher: preacher || '',
+    id: uid(), date: date || todayISO(), title: title || '', preacher: preacher || '', category: category || null,
     passages: passages || [], paper: paper || settings.lastPaper || 'lined', pages: [{ strokes: [] }], citations: [],
     createdAt: Date.now(), updatedAt: String(Date.now()), done: false,
   };
@@ -235,6 +235,7 @@ export function resetAll() {
   userNotes = userNotes.filter((n) => n.owner);
   saveNotes(true);
   localStorage.removeItem(KEY_RECENT);
+  delete catStore['']; saveCats(); // 분류도 기본 3개로
 }
 
 // ---------- 서버 동기화용 (cloud.js) ----------
@@ -243,7 +244,8 @@ export const unownedCount = () => userNotes.filter((n) => !n.owner && !n.deleted
 // 로그인 전에 이 기기에서 쓴 노트를 내 계정으로 옮겨요 (동의 화면에서 알려 줌)
 export function adoptUnowned(uid) {
   let k = 0;
-  userNotes.forEach((n) => { if (!n.owner) { n.owner = uid; n._dirty = 1; k++; } });
+  const remap = adoptCategories(uid);
+  userNotes.forEach((n) => { if (!n.owner) { n.owner = uid; n._dirty = 1; if (n.category && remap[n.category]) n.category = remap[n.category]; k++; } });
   if (k) saveNotes(true);
   return k;
 }
@@ -256,7 +258,7 @@ export function putRemote(uid, note) {
 }
 export function removeLocal(uid, id) { userNotes = userNotes.filter((n) => !(n.id === id && n.owner === uid)); }
 // 로그아웃하면 그 계정 노트는 이 기기에서 빼요 (서버에 그대로 있어요)
-export function dropOwner(uid) { userNotes = userNotes.filter((n) => n.owner !== uid); saveNotes(true); clearBibleLocal(); }
+export function dropOwner(uid) { userNotes = userNotes.filter((n) => n.owner !== uid); saveNotes(true); clearBibleLocal(); delete catStore[uid]; saveCats(); }
 
 // ---------- 설정 ----------
 export const settings = Object.assign({ theme: 'system', fingerDraw: false, verseSize: 16, pencilTap: 'system', autoShape: true, keepAwake: true }, read(KEY_SET, {}));
@@ -391,3 +393,103 @@ export function clearBibleLocal() {
   readMap = {}; bibleLog = { r: {}, b: {} };
   write(KEY_READ, readMap); write(KEY_BLOG, bibleLog); write(KEY_BM, []);
 }
+
+// ---------- 노트 분류 (12/5 피그마 · 정책 13 '노트 분류') ----------
+// 노트 하나에 분류 하나(없어도 돼요). 기본 = 주일예배 · 수요예배 · 금요예배, 그 뒤는 만든 순서.
+// 계정마다 따로: 로그인 안 한 기기는 '' 칸, 로그인하면 계정 id 칸. 서버(표 categories)와는 cloud.js가 맞춰요.
+// 지운 분류는 deleted 표시만 남겨 두었다가 서버에 알려요(다른 기기에서도 사라지게). 노트는 그대로, 분류만 '분류 없음'.
+const KEY_CATS = 'lumenib.v1.categories';
+export const DEFAULT_CATS = [['c-sun', '주일예배'], ['c-wed', '수요예배'], ['c-fri', '금요예배']];
+const catStore = read(KEY_CATS, {});
+const saveCats = () => write(KEY_CATS, catStore);
+export const catHooks = { changed: () => {} }; // cloud.js 가 채워요
+const defaultCats = () => DEFAULT_CATS.map(([id, name], i) => ({ id, name, sort: i, createdAt: 0, updatedAt: 0 }));
+const catKey = () => owner || '';
+// 이 계정(또는 이 기기)의 분류 원본 목록. 처음이면 기본 3개를 만들어요
+export function catList(key = catKey()) {
+  if (!catStore[key]) { catStore[key] = defaultCats(); saveCats(); }
+  return catStore[key];
+}
+const catOrder = (a, b) => (a.sort - b.sort) || (a.createdAt - b.createdAt);
+export const categories = () => catList().filter((c) => !c.deleted).sort(catOrder);
+export const findCategory = (id) => (id ? categories().find((c) => c.id === id) || null : null);
+// 노트의 분류 (지워졌거나 모르는 분류면 null = 분류 없음)
+export const categoryOf = (n) => findCategory(n?.category);
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function markCat(c) { c.updatedAt = Date.now(); if (owner) c._dirty = 1; saveCats(); catHooks.changed(); }
+// 새 분류 (같은 이름이 있으면 그걸 돌려줘요)
+export function addCategory(name) {
+  name = String(name || '').trim();
+  if (!name) return null;
+  const same = categories().find((c) => sameName(c.name, name));
+  if (same) return same;
+  const now = Date.now(), list = catList();
+  const c = { id: 'c-' + uid(), name, sort: Math.max(100, ...list.map((x) => x.sort + 1)), createdAt: now, updatedAt: now };
+  list.push(c);
+  markCat(c);
+  return c;
+}
+// 이름 바꾸기: 노트에는 id만 있어서 그 분류로 묶인 노트 모두에 바로 반영돼요. 같은 이름이 따로 있으면 false
+export function renameCategory(id, name) {
+  name = String(name || '').trim();
+  const c = catList().find((x) => x.id === id && !x.deleted);
+  if (!c || !name) return false;
+  if (categories().some((x) => x.id !== id && sameName(x.name, name))) return false;
+  if (c.name === name) return true;
+  c.name = name;
+  markCat(c);
+  return true;
+}
+// 이 분류로 묶인 노트 수 (휴지통 빼고)
+export const categoryCount = (id) => allNotes().filter((n) => n.category === id).length;
+// 분류 지우기: 노트는 지우지 않고 '분류 없음'으로 (휴지통 노트도). 돌려주는 값 = 바뀐 노트 수
+export function deleteCategory(id) {
+  const c = catList().find((x) => x.id === id);
+  if (!c) return 0;
+  c.deleted = true;
+  markCat(c);
+  let k = 0;
+  for (const n of userNotes) if (visible(n) && n.category === id) { n.category = null; touch(n); k++; }
+  return k;
+}
+export function setNoteCategory(n, id) {
+  if (!n || n.seed) return;
+  n.category = id || null;
+  touch(n);
+}
+// 로그인할 때: 이 기기('')의 분류를 계정으로 옮겨요. 같은 id(기본 3개)나 같은 이름은 계정 것과 합치고, 노트의 분류 id를 바꿀 표를 돌려줘요
+function adoptCategories(uidv) {
+  const remap = {};
+  const local = catStore[''];
+  if (!local) return remap;
+  const mine = catStore[uidv];
+  if (!mine) { catStore[uidv] = local.map((c) => ({ ...c, _dirty: 1 })); }
+  else {
+    for (const c of local) {
+      if (c.deleted) continue;
+      const byId = mine.find((x) => x.id === c.id);
+      if (byId) { if (!byId.deleted && c.updatedAt > byId.updatedAt) Object.assign(byId, { name: c.name, updatedAt: c.updatedAt, _dirty: 1 }); if (!byId.deleted) continue; }
+      const byName = mine.find((x) => !x.deleted && sameName(x.name, c.name));
+      if (byName) { if (byName.id !== c.id) remap[c.id] = byName.id; continue; }
+      const id = byId ? 'c-' + uid() : c.id; // 계정에서 지운 기본 분류를 이 기기에서 쓰고 있었으면 새 분류로
+      if (id !== c.id) remap[c.id] = id;
+      mine.push({ ...c, id, _dirty: 1 });
+    }
+  }
+  delete catStore[''];
+  saveCats();
+  return remap;
+}
+// ---- 서버 맞추기용 (cloud.js) ----
+export const catsOf = (uidv) => catList(uidv);
+// 서버 줄 하나 넣기: 서버가 더 새것이면 바꿔요
+export function putRemoteCat(uidv, r) {
+  const list = catList(uidv);
+  const c = { id: r.id, name: r.name, sort: Number(r.sort_order) || 0, createdAt: Date.parse(r.created_at) || 0, updatedAt: Number(r.updated_ms) || 0, ...(r.deleted ? { deleted: true } : {}) };
+  const i = list.findIndex((x) => x.id === c.id);
+  if (i < 0) list.push(c);
+  else if (c.updatedAt > (list[i].updatedAt || 0) || (c.updatedAt === list[i].updatedAt && !list[i]._dirty)) list[i] = c;
+  else return false;
+  return true;
+}
+export const saveCategories = saveCats;
