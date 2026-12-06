@@ -275,9 +275,7 @@ window.lumenibPerf = (k, ms, v, wait, anim) => { tag('perf_' + k, Math.round(ms)
       let on = false;
       try { on = localStorage.getItem('lumenib.beta') !== '1'; if (on) localStorage.setItem('lumenib.beta', '1'); else localStorage.removeItem('lumenib.beta'); } catch {}
       toast(on ? '베타 모드를 켰어요. 베타 화면으로 다시 열어요' : '베타 모드를 껐어요. 실제 화면으로 다시 열어요');
-      // 넘어가기 전에 기다리던 저장(기기 · 서버)을 끝내요. 바로 넘어가면 방금 쓴 손글씨가 저장 전이었어요 (12/6 민정님)
-      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      Promise.all([wait(1200), Promise.race([Promise.all([S.flushNotes?.(), C.pushNow?.()]), wait(5000)]).catch(() => {})]).finally(() => location.reload());
+      setTimeout(() => location.reload(), 1200);
     }, 1500);
   }, { capture: true, passive: true });
   ['pointerup', 'pointercancel'].forEach((t) => document.addEventListener(t, cancel, { capture: true, passive: true }));
@@ -1126,7 +1124,7 @@ function SettingsScreen(arg = {}) {
         <span class="st-acct-t"><b>${u ? esc(C.displayName()) : '로그인하지 않았어요'}</b><span>${u ? esc(syncLine()) : '로그인하면 노트를 보관해요'}</span></span>${ST_CHEV}</button>
       <nav class="st-menu">${leftItems.map(([k, l]) => `<button class="st-mi${top === k ? ' on' : ''}" data-go="${k}">${l}</button>`).join('')}</nav>
       <div class="st-fill"></div>
-      <div class="st-ver">lumenib ${APP_VERSION}</div>${IS_BETA && S.storeInfo ? `<div class="st-ver st-diag">${esc(S.storeInfo())}</div>` : ''}`;
+      <div class="st-ver">lumenib ${APP_VERSION}</div>`;
   }
   function headHTML() {
     const back = ST_PARENT[st.page];
@@ -3312,16 +3310,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
 async function main() {
   applyTheme();
   const t0 = Date.now();
-  await Promise.all([B.loadIndex(), S.loadNotes?.()]); // ?. : 캐시 때문에 store.js만 옛것이어도 앱이 멈추지 않게 // 노트는 기기의 큰 저장소(IndexedDB)에서 읽은 뒤 홈을 한 번에 그려요 (12/6)
-  // 저장이 안 되면 한 번만 알려요 (12/6 민정님: 로그인 안 한 사람은 쓴 내용이 사라질 수 있어요)
-  let saveWarned = false;
-  if (S.saveHooks) S.saveHooks.failed = () => {
-    if (saveWarned) return;
-    saveWarned = true;
-    track('note_save_failed');
-    if (C.currentUser()) toast('기기에 저장하지 못했어요. iPad 저장 공간을 확인해 주세요', 4000);
-    else toastAction('저장하지 못했어요. 로그인하면 안전하게 보관돼요', '로그인', () => openLogin(), 6000);
-  };
+  await B.loadIndex();
   S.initReading(B.books()); // 읽기 기록 (성경 탭 "다 읽었어요")
   C.ui.toast = toast;
   C.ui.askConsent = askConsentAfterLogin;
@@ -3339,12 +3328,7 @@ async function main() {
   C.restoreOwnerFast(); // 지난번 로그인한 계정 노트를 홈에 바로 (서버 확인은 뒤에서)
   // 처음 켠 사람(쓴 노트가 없고 안내를 안 본 사람)에게만 온보딩 (11/26)
   if (!S.settings.onboarded && !S.allNotes().length && !C.currentUser()) go('onboarding'); else go('home');
-  C.init().catch((e) => console.warn('[cloud] init', e));
-  // 베타: 실제 사이트(옛 코드)에서 막 넘어오면 거기서 쓴 내용이 조금 늦게 보일 때가 있어 두 번 더 확인해요 (12/6)
-  if (IS_BETA && S.recheckLegacy) [1500, 4000].forEach((ms) => setTimeout(async () => {
-    if (curScreen === 'note') return; // 쓰는 중인 노트는 바꾸지 않아요
-    try { if (await S.recheckLegacy()) C.emitNotes?.(); } catch {}
-  }, ms)); // 로그인돼 있으면 서버 노트를 받아 와요 (홈은 먼저 보여 줘요)
+  C.init().catch((e) => console.warn('[cloud] init', e)); // 로그인돼 있으면 서버 노트를 받아 와요 (홈은 먼저 보여 줘요)
   if (window.__trackMsg) setTimeout(() => toast(window.__trackMsg), 600);
   const wait = Math.max(0, 900 - (Date.now() - t0));
   setTimeout(() => document.getElementById('splash').classList.add('hide'), wait);
