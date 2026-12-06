@@ -739,6 +739,34 @@ export async function run() {
     undo(); await settle();
     return !ghost || '본문 편집 중인데 인용 넣기 끌기가 떠요';
   });
+  await check('앱 펜 획 번호(12/6): 빠르게 연달아 쓰다 종이 밖 획이 섞여도 받은 획은 그 번호로 · 거절한 획은 false · 옛 앱(번호 없음)은 예전처럼 true', async () => {
+    const P = window.__lumenibPaper; tool('pen'); await settle();
+    const msgs = [], wk = window.webkit.messageHandlers;
+    const had = wk.lumenibCanvas, nc = P.nativeCanvas;
+    wk.lumenibCanvas = { postMessage: (m) => msgs.push(m) }; P.nativeCanvas = true;
+    try {
+      const r = P.pages[0].el.getBoundingClientRect();
+      const line = (x, y) => [[x, y, 0.5], [x + 30, y + 5, 0.5], [x + 60, y + 2, 0.5]];
+      const n0 = P.note.pages[0].strokes.length;
+      const a = window.lumenibInk(line(r.left + 80, r.top + 700), { tok: 901 });
+      const b = window.lumenibInk(line(r.right + 50, r.top + 700), { tok: 902 }); // 종이 밖에서 시작
+      const c = window.lumenibInk(line(r.left + 80, r.top + 740), { tok: 903 });
+      if (a !== 'tok' || c !== 'tok') return '받은 획에 번호 답(tok)이 없어요: ' + a + ',' + c;
+      if (b !== false) return '종이 밖 획을 거절하지 않아요: ' + b;
+      if (P.note.pages[0].strokes.length !== n0 + 2) return '받은 획 수가 달라요';
+      const pages = msgs.filter((m) => m.action === 'notePage' && m.tok);
+      const toks = pages.flatMap((m) => Object.values(m.tok));
+      if (toks.join(',') !== '901,903') return '판에 넣을 때 보낸 번호가 달라요: ' + toks.join(',');
+      for (const m of pages) for (const [id, t] of Object.entries(m.tok)) if (!m.add[id]) return '번호가 새 획과 짝이 안 맞아요';
+      await wait(100);
+      const drawn = []; // inkDrawn은 lumenibNative로 가요 (흉내 통로에선 확인만)
+      // 옛 앱: 번호 없이 부르면 예전처럼 true
+      const d = window.lumenibInk(line(r.left + 80, r.top + 780), {});
+      if (d !== true) return '옛 앱(번호 없음)에 true로 답하지 않아요: ' + d;
+      undo(); undo(); undo(); await settle();
+      return true;
+    } finally { wk.lumenibCanvas = had; if (!had) delete wk.lumenibCanvas; P.nativeCanvas = nc; P.render?.(); await settle(); }
+  });
   await check('성경에서 노트로 끌기(12/6): 고른 구절은 iPad 스크롤이 못 가져감 · 끄는 중 포인터가 끊겨도 터치로 이어서 놓으면 인용이 들어감 · 진짜 취소면 끝남', async () => {
     const P = window.__lumenibPaper, body = $('.bp-body');
     const vs = () => $$('.bp-body .verse');
@@ -1211,6 +1239,190 @@ export async function run() {
     } finally {
       window.__lumenibVersion = v0; window.__lumenibForceApp = f0; U.reset();
       $('#toast')?.classList.remove('show');
+    }
+  });
+
+  await check('기기 저장소(12/6): 노트는 IndexedDB에 한 편씩 · 고친 것만 다시 저장 · 지우면 빠짐 · 옛 키(localStorage)는 옮긴 뒤 비움 · 옛 키에 새 내용이 있으면 받아들임', async () => {
+    if (S.noteBackend() !== 'idb') return 'IndexedDB를 안 쓰고 있어요: ' + S.noteBackend();
+    const db = await new Promise((ok, no) => { const r = indexedDB.open('lumenib'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const getAll = () => new Promise((ok) => { const r = db.transaction('notes').objectStore('notes').getAll(); r.onsuccess = () => ok(r.result); });
+    try {
+      if (localStorage.getItem('lumenib.v1.notes') != null) return '옮긴 뒤에도 옛 키가 남아 있어요';
+      const n = S.newNote({ date: '2026-12-06', title: '점검 저장소', passages: [] });
+      S.saveNotes(true); await S.notesSaved();
+      let rows = await getAll();
+      if (!rows.some((x) => x.id === n.id && x.title === '점검 저장소')) return '새 노트가 IndexedDB에 없어요';
+      n.title = '점검 저장소2'; S.touch(n); S.saveNotes(true); await S.notesSaved();
+      rows = await getAll();
+      if (rows.filter((x) => x.id === n.id).length !== 1 || rows.find((x) => x.id === n.id).title !== '점검 저장소2') return '고친 내용이 한 편으로 저장되지 않아요';
+      S.deleteNote(n.id); await S.notesSaved();
+      rows = await getAll();
+      if (rows.some((x) => x.id === n.id && !x.deleted)) return '지운 노트가 IndexedDB에 남아 있어요';
+      // 옛 코드(진짜 사이트)가 옛 키에 적어 둔 노트가 있으면 다음에 켤 때 받아들여요
+      const extra = { id: 'chk-ls-' + Date.now(), date: '2026-12-06', title: '점검 옛 키', passages: [], pages: [{ strokes: [] }], citations: [], updatedAt: String(Date.now()), createdAt: Date.now() };
+      const cur = await getAll();
+      localStorage.setItem('lumenib.v1.notes', JSON.stringify([...cur, extra]));
+      await S.loadNotes();
+      if (!S.getNote(extra.id)) return '옛 키의 새 노트를 받아들이지 않아요';
+      if (localStorage.getItem('lumenib.v1.notes') != null) return '받아들인 뒤 옛 키를 안 비워요';
+      if ((await getAll()).length !== cur.length + 1) return '받아들인 뒤 노트 수가 달라요';
+      S.deleteNote(extra.id); await S.notesSaved();
+      return true;
+    } finally { db.close(); }
+  });
+  await check('베타 ↔ 실제 사이트(12/6): 실제(옛 코드)가 옛 키에 쓴 새 노트·고친 제목과 손글씨를 베타가 받아들임 · 베타에서만 쓰고 옛 키에 못 적은 노트도 안 잃음 · 옛 코드가 지운 노트는 빠짐 · 합친 결과를 옛 키에 다시 적음', async () => {
+    const K = 'lumenib.v1.notes', mk = (id, t, ms) => ({ id, date: '2026-12-06', title: t, passages: [], pages: [{ strokes: [] }], citations: [], updatedAt: String(ms), createdAt: ms });
+    S.__setMirror(true);
+    const ids = [];
+    try {
+      const t0 = Date.now();
+      const a = mk('chk-mix-a-' + t0, '같이 있는 노트', t0), gone = mk('chk-mix-g-' + t0, '옛 코드가 지울 노트', t0);
+      ids.push(a.id, gone.id);
+      // 베타(새 코드)에서 두 편을 저장 → 옛 키에도 적힘
+      await S.loadNotes();
+      const base = JSON.parse(localStorage.getItem(K) || '[]');
+      localStorage.setItem(K, JSON.stringify([...base, a, gone])); await S.loadNotes();
+      if (!S.getNote(a.id) || !S.getNote(gone.id)) return '처음 두 편이 안 들어가요';
+      await S.flushNotes();
+      const mirrored = JSON.parse(localStorage.getItem(K) || '[]');
+      if (!mirrored.some((n) => n.id === a.id)) return '베타가 옛 키에 같이 안 적어요';
+      // 베타에서만 쓴 노트: 옛 키에 적는 게 실패했다고 치고 옛 키는 그대로 둬요
+      const lsBefore = localStorage.getItem(K), setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) { if (k === K) throw new DOMException('full', 'QuotaExceededError'); return setItem.call(this, k, v); };
+      let b;
+      try { b = S.newNote({ date: '2026-12-06', title: '베타에서만 쓴 노트', passages: [] }); ids.push(b.id); S.saveNotes(true); await S.notesSaved(); }
+      finally { Storage.prototype.setItem = setItem; }
+      if (localStorage.getItem(K) !== lsBefore) return '점검 준비: 옛 키가 바뀌었어요';
+      // 실제 사이트(옛 코드): 옛 키를 읽고 새 노트를 더하고, 한 편을 지우고, 통째로 다시 적어요 (옛 코드의 저장 방식 그대로)
+      const old = JSON.parse(localStorage.getItem(K)).filter((n) => n.id !== gone.id);
+      const r = mk('chk-mix-r-' + t0, '실제 사이트에서 쓴 노트', t0 + 5); ids.push(r.id);
+      old.unshift(r);
+      const ea = old.find((n) => n.id === a.id); ea.title = '실제에서 고친 제목'; ea.pages[0].strokes = [{ tool: 'pen', color: '#000', size: 2, pts: [[10, 10, 0.5], [60, 60, 0.5]] }]; ea.updatedAt = String(t0 + 9);
+      localStorage.setItem(K, JSON.stringify(old));
+      // 다시 베타로
+      await S.loadNotes();
+      if (!S.getNote(r.id)) return '실제 사이트에서 쓴 노트가 베타에 안 보여요';
+      if (!S.getNote(b.id)) return '베타에서만 쓴 노트가 사라졌어요';
+      if (S.getNote(gone.id)) return '옛 코드가 지운 노트가 되살아났어요';
+      const ga = S.getNote(a.id);
+      if (ga.title !== '실제에서 고친 제목' || ga.pages?.[0]?.strokes?.length !== 1) return '실제 사이트에서 고친 제목·손글씨가 베타에 안 들어와요: ' + ga.title;
+      await S.notesSaved();
+      const back = JSON.parse(localStorage.getItem(K) || '[]');
+      if (!back.some((n) => n.id === b.id) || !back.some((n) => n.id === r.id)) return '합친 결과를 옛 키에 다시 안 적어요';
+      return true;
+    } finally {
+      ids.forEach((id) => S.getNote(id) && S.deleteNote(id));
+      await S.notesSaved();
+      S.__setMirror(false);
+      localStorage.removeItem(K); await S.loadNotes();
+    }
+  });
+  await check('바로 넘어가기 전 저장(12/6): 기다리던 저장을 flushNotes가 바로 끝냄 · 베타는 켠 뒤 옛 키가 늦게 바뀌어도 다시 받아옴', async () => {
+    const K = 'lumenib.v1.notes';
+    const db = await new Promise((ok, no) => { const r = indexedDB.open('lumenib'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const getOne = (k) => new Promise((ok) => { const r = db.transaction('notes').objectStore('notes').get(k); r.onsuccess = () => ok(r.result); });
+    const n = S.newNote({ date: '2026-12-06', title: '점검 바로 저장', passages: [] }); await S.notesSaved();
+    try {
+      n.pages[0].strokes = [{ tool: 'pen', color: '#000', size: 2, pts: [[1, 1, 0.5], [9, 9, 0.5]] }]; S.touch(n); // 0.8초 뒤 저장 예정
+      await S.flushNotes();
+      const got = await getOne('\u0001' + n.id);
+      if (got?.pages?.[0]?.strokes?.length !== 1) return '넘어가기 전에 방금 쓴 손글씨가 저장되지 않아요';
+      // 베타: 켠 다음에 옛 키가 바뀌면(옛 코드가 늦게 적음) 다시 확인할 때 받아와요
+      // 표시에 안 잡히는 고침(조용히 바뀐 칸)도 떠날 때는 저장돼요
+      n.zzCheck = 1; S.saveNotes(true); await S.notesSaved();
+      await S.flushNotes();
+      if ((await getOne('\u0001' + n.id))?.zzCheck !== 1) return '떠날 때 조용히 바뀐 내용이 저장되지 않아요';
+      // 베타: 평소 저장은 옛 키를 건드리지 않고(앱이 멈칫하지 않게), 떠날 때만 옛 키에 적어요
+      S.__setMirror(true);
+      const before = localStorage.getItem(K);
+      n.title = '점검 옛 키 적기'; S.touch(n); S.saveNotes(true); await S.notesSaved();
+      if (localStorage.getItem(K) !== before) return '평소 저장 때마다 옛 키를 통째로 다시 써요';
+      await S.flushNotes();
+      if (!(JSON.parse(localStorage.getItem(K) || '[]')).some((y) => y.id === n.id && y.title === '점검 옛 키 적기')) return '떠날 때 옛 키에 안 적어요';
+      if (await S.recheckLegacy()) return '바뀐 게 없는데 다시 읽어요';
+      const list = JSON.parse(localStorage.getItem(K)); const x = list.find((y) => y.id === n.id);
+      x.pages[0].strokes.push({ tool: 'pen', color: '#000', size: 2, pts: [[2, 2, 0.5], [8, 8, 0.5]] }); x.updatedAt = String(Date.now() + 5);
+      localStorage.setItem(K, JSON.stringify(list));
+      if (!(await S.recheckLegacy())) return '옛 키가 늦게 바뀐 걸 다시 받아오지 않아요';
+      if (S.getNote(n.id)?.pages?.[0]?.strokes?.length !== 2) return '늦게 적힌 손글씨가 안 보여요';
+      return true;
+    } finally {
+      db.close(); S.__setMirror(false);
+      if (S.getNote(n.id)) S.deleteNote(n.id);
+      await S.notesSaved(); localStorage.removeItem(K); await S.loadNotes();
+    }
+  });
+  await check('저장 실패 안내(12/6): 로그인 안 했으면 [로그인] 단추가 있는 토스트, 한 번만', async () => {
+    const t = $('#toast');
+    S.saveHooks.failed(new Error('quota')); await wait(100);
+    if (!t.classList.contains('show') || !t.textContent.includes('저장하지 못했어요. 로그인하면 안전하게 보관돼요') || !/로그인/.test(t.querySelector('button')?.textContent || '')) return '안내 토스트가 다르거나 [로그인]이 없어요: ' + t.textContent;
+    t.classList.remove('show'); await wait(50);
+    S.saveHooks.failed(new Error('quota')); await wait(100);
+    if (t.classList.contains('show')) return '안내가 또 떠요 (한 번만이어야)';
+    return true;
+  });
+  await check('서버 보호(12/6): 서버가 더 새것이면 올리지 않음 · 계속 만져도 10초 안에는 꼭 올림 · 기기 저장 실패하면 바로 올림 · 열린 노트는 동기화가 안 바꿈', async () => {
+    const C = await import('../js/cloud.js');
+    const log = [], server = {};
+    const q = (table) => {
+      const o = { t: table, eq: {}, single: false, op: 'select', row: null };
+      const api = {
+        select() { return api; }, eq(k, v) { o.eq[k] = v; return api; }, lt() { return api; }, lte() { return api; }, order() { return api; }, in() { return api; },
+        maybeSingle() { o.single = true; return api; }, single() { o.single = true; return api; },
+        upsert(r) { o.op = 'upsert'; o.row = r; return api; }, update(r) { o.op = 'update'; o.row = r; return api; }, insert(r) { o.op = 'insert'; o.row = r; return api; }, delete() { o.op = 'delete'; return api; },
+        then(res, rej) {
+          let out = { data: null, error: null };
+          if (o.op === 'upsert' && table === 'notes') { log.push(['row', o.row.id, o.row.updated_ms]); server[o.row.id] = { id: o.row.id, updated_ms: o.row.updated_ms, deleted: o.row.deleted }; }
+          else if (o.op === 'select' && table === 'notes') out.data = o.single ? (server[o.eq.id] || null) : Object.values(server);
+          else if (o.op === 'select') out.data = o.single ? null : [];
+          return Promise.resolve(out).then(res, rej);
+        },
+      };
+      return api;
+    };
+    const fake = {
+      from: q,
+      storage: { from: () => ({ upload: async (p) => { log.push(['file', p]); return { error: null }; }, remove: async () => ({ error: null }), download: async (p) => { log.push(['download', p]); return { data: null, error: new Error('no file') }; }, list: async () => ({ data: [], error: null }) }) },
+    };
+    const old = C.__testSwap({ sb: fake, user: { id: 'u-chk' }, pushMaxWait: 2500 });
+    const mine = [];
+    try {
+      const mk = (title) => { const n = S.newNote({ date: '2026-12-06', title, passages: [] }); n.owner = 'u-chk'; n._dirty = 1; mine.push(n); return n; };
+      // 1) 서버가 더 새것이면 올리지 않아요
+      const a = mk('점검 서버가 더 새것'); a.updatedAt = String(1000);
+      server[a.id] = { id: a.id, updated_ms: 5000, deleted: false };
+      await C.pushNow();
+      if (log.some((x) => x[0] === 'row' && x[1] === a.id)) return '서버가 더 새것인데 예전 것으로 덮어요';
+      // 2) 로컬이 더 새것이면 올려요
+      const b = mk('점검 로컬이 더 새것'); b.updatedAt = String(Date.now());
+      server[b.id] = { id: b.id, updated_ms: 1000, deleted: false };
+      await C.pushNow();
+      if (!log.some((x) => x[0] === 'row' && x[1] === b.id)) return '내 것이 더 새것인데 안 올려요';
+      // 3) 계속 만져도 최대 대기 안에는 올려요 (점검은 2.5초로 줄여서)
+      const c = mk('점검 최대 대기'); c.updatedAt = String(Date.now());
+      S.touch(c); C.queuePush(); // 올리기 예약
+      const t0 = performance.now();
+      const poke = setInterval(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })), 300);
+      while (!log.some((x) => x[0] === 'row' && x[1] === c.id) && performance.now() - t0 < 7000) await wait(200);
+      clearInterval(poke);
+      if (!log.some((x) => x[0] === 'row' && x[1] === c.id)) return '계속 만지면 끝없이 미뤄져요';
+      // 4) 기기 저장 실패 → 바로 올려요
+      const d = mk('점검 저장 실패'); d.updatedAt = String(Date.now());
+      S.saveHooks.failed(new Error('quota'));
+      const t1 = performance.now();
+      while (!log.some((x) => x[0] === 'row' && x[1] === d.id) && performance.now() - t1 < 2000) await wait(100);
+      $('#toast')?.classList.remove('show');
+      if (!log.some((x) => x[0] === 'row' && x[1] === d.id)) return '기기 저장이 실패했는데 서버에 바로 안 올려요';
+      // 5) 열린 노트는 동기화가 서버 것으로 안 바꿔요
+      C.ui.openNoteIds = () => [b.id];
+      server[b.id].updated_ms = Date.now() + 99999;
+      await C.sync();
+      if (log.some((x) => x[0] === 'download' && String(x[1]).includes(b.id))) return '열린 노트를 서버 것으로 바꾸려 해요';
+      return true;
+    } finally {
+      C.__testSwap(old); C.ui.openNoteIds = () => [];
+      for (const n of mine) { delete n._dirty; n.owner = undefined; delete n.owner; if (S.getNote(n.id)) S.deleteNote(n.id); }
+      await S.notesSaved();
     }
   });
 
