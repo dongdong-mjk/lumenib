@@ -2266,6 +2266,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     tabs: [main.id], active: main.id, leftOpen: true, infoOpen: false,
     paper: null, viewLog: {}, lastSel: {}, undo: {},
   };
+  C.ui.openNoteIds = () => (curScreen === 'note' ? ns.tabs.slice() : []); // 쓰는 중인 노트는 동기화가 바꾸지 않게 (12/6)
   let pe = null; // 본문 바꾸는 중 (12/3)
   await fillTexts(main);
   const startLoc = start || (main.passages[0] ? { book: main.passages[0].book, ch: main.passages[0].ch, verse: main.passages[0].from } : lastLocation || { book: 1, ch: 1 });

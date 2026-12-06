@@ -25,7 +25,7 @@ export const currentUser = () => user;
 export const syncStatus = () => ({ status, lastSync, pending: user ? S.ownedBy(user.id).filter((n) => n._dirty).length : 0 });
 
 // 앱 쪽(app.js)이 채우는 화면 도우미: 동의 창, 알림
-export const ui = { askConsent: async () => false, toast: () => {} };
+export const ui = { askConsent: async () => false, toast: () => {}, openNoteIds: () => [] }; // openNoteIds: 지금 열려 있는(쓰는 중인) 노트들
 
 // 아이패드 앱(Capacitor) 안인지, 홈 화면에 추가한 웹앱인지
 export const isNativeApp = () => !!window.Capacitor?.isNativePlatform?.();
@@ -400,8 +400,10 @@ export async function sync({ skipId } = {}) {
     const { data: rows, error } = await sb.from('notes').select('id, updated_ms, deleted');
     if (error) throw error;
     const local = new Map(S.ownedBy(user.id).map((n) => [n.id, n]));
+    // 열려 있는 노트는 어떤 경우에도 서버 것으로 바꾸지 않아요 (쓰는 중에 바뀌면 획이 사라져요, 12/6 민정님). 닫은 뒤 다음 동기화 때 맞춰요
+    const busy = new Set([skipId, ...(ui.openNoteIds?.() || [])].filter(Boolean));
     for (const r of rows) {
-      if (r.id === skipId) continue;
+      if (busy.has(r.id)) continue;
       const l = local.get(r.id);
       const lMs = l ? Number(l.updatedAt) || 0 : -1;
       if (r.updated_ms <= lMs) continue; // 기기 쪽이 같거나 더 새것
