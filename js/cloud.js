@@ -280,20 +280,23 @@ async function gunzip(blob) {
 }
 
 async function upload(n) {
-  const packed = packNote(n), body = await gzip(JSON.stringify(packed));
+  const packed = n.deleted ? null : packNote(n), body = n.deleted ? null : await gzip(JSON.stringify(packed));
   if (!n.deleted) {
     const { error } = await sb.storage.from(BUCKET).upload(path(n.id), body, { upsert: true, contentType: 'application/gzip' });
     if (error) throw error;
   } else {
     await sb.storage.from(BUCKET).remove([path(n.id)]);
   }
-  const row = {
-    id: n.id, user_id: user.id, title: n.title || '', preacher: n.preacher || '', note_date: n.date || null,
-    passages: packed.passages, done: !!n.done, deleted: !!n.deleted,
-    file_bytes: n.deleted ? 0 : body.size, updated_ms: Number(n.updatedAt) || Date.now(),
-  };
+  // 완전히 지운 노트 (12/6 민정님): 다른 기기에서도 지워지게 줄(번호 · 지워졌음 · 시각)은 남기고 내용은 모두 비워요
+  const row = n.deleted
+    ? { id: n.id, user_id: user.id, title: '', preacher: '', note_date: null, passages: [], done: false, deleted: true, file_bytes: 0, updated_ms: Number(n.updatedAt) || Date.now() }
+    : {
+      id: n.id, user_id: user.id, title: n.title || '', preacher: n.preacher || '', note_date: n.date || null,
+      passages: packed.passages, done: !!n.done, deleted: false,
+      file_bytes: body.size, updated_ms: Number(n.updatedAt) || Date.now(),
+    };
   // 노트 분류 (12/5): 서버에 categories 표·notes.category_id 칸이 있을 때만 같이 적어요 (없으면 손글씨 파일 안에만 있어요)
-  if (catServer) row.category_id = S.categoryOf(n)?.id || null;
+  if (catServer) row.category_id = n.deleted ? null : S.categoryOf(n)?.id || null;
   let { error } = await sb.from('notes').upsert(row);
   if (error && 'category_id' in row) {
     if (error.code === '23503') { row.category_id = null; ({ error } = await sb.from('notes').upsert(row)); } // 서버에 아직 없는 분류
