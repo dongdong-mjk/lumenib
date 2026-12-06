@@ -19,6 +19,7 @@ let lastSync = 0;
 const subs = new Set();
 const emit = (what) => subs.forEach((f) => { try { f(what); } catch (e) { console.error(e); } });
 export const on = (f) => { subs.add(f); return () => subs.delete(f); };
+export const emitNotes = () => emit('notes'); // 기기 저장소에서 노트를 다시 읽었을 때 (12/6)
 export const __testEmit = (what, st) => { if (st) status = st; emit(what); }; // 회귀 점검용 (서버 없이 동기화 알림 흉내)
 export const currentUser = () => user;
 export const syncStatus = () => ({ status, lastSync, pending: user ? S.ownedBy(user.id).filter((n) => n._dirty).length : 0 });

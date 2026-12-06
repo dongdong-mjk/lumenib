@@ -167,6 +167,16 @@ export function storeInfo() {
 export const saveHooks = { failed: () => {} }; // 저장 실패 안내 (app.js가 채워요)
 let lastSave = Promise.resolve(true);
 export const notesSaved = () => lastSave; // 회귀 점검용: 마지막 저장이 끝날 때까지
+// 기다리던 저장을 바로 하고 끝날 때까지 (베타 모드 전환처럼 페이지를 바꾸기 전에, 12/6)
+export function flushNotes() { if (savePending) saveNotes(true); return lastSave; }
+// 베타: 실제 사이트(옛 코드)가 막 떠나며 옛 키에 적은 것이 늦게 보일 때가 있어요(iPad). 켠 뒤 잠깐 있다 한 번 더 봐요 (12/6)
+export async function recheckLegacy() {
+  if (!idb || !MIRROR_LS || savePending) return false;
+  let raw = null; try { raw = localStorage.getItem(KEY_NOTES); } catch {}
+  if (raw == null || strSum(raw) === meta.lsSum) return false;
+  await lastSave;
+  return loadNotes();
+}
 function saveToIdb() {
   const t = idb.transaction([IDB_NOTES, IDB_META], 'readwrite'), st = t.objectStore(IDB_NOTES);
   const now = new Map();
