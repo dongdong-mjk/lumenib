@@ -19,6 +19,8 @@ let lastSync = 0;
 const subs = new Set();
 const emit = (what) => subs.forEach((f) => { try { f(what); } catch (e) { console.error(e); } });
 export const on = (f) => { subs.add(f); return () => subs.delete(f); };
+// 회귀 점검용: 가짜 서버·계정을 끼워 봐요
+export const __testSwap = (o) => { const old = { sb, user, pushMaxWait }; if ('sb' in o) sb = o.sb; if ('user' in o) user = o.user; if ('pushMaxWait' in o) pushMaxWait = o.pushMaxWait; return old; };
 export const emitNotes = () => emit('notes'); // 기기 저장소에서 노트를 다시 읽었을 때 (12/6)
 export const __testEmit = (what, st) => { if (st) status = st; emit(what); }; // 회귀 점검용 (서버 없이 동기화 알림 흉내)
 export const currentUser = () => user;
@@ -282,6 +284,11 @@ async function gunzip(blob) {
 }
 
 async function upload(n) {
+  // 서버에 이 노트의 더 새 버전이 있으면 덮지 않아요 (12/6: 다른 화면·기기에서 쓴 손글씨를 예전 것으로 덮을 수 있었어요). 동기화가 받아와요
+  const local = Number(n.updatedAt) || 0;
+  const { data: cur, error: e0 } = await sb.from('notes').select('updated_ms').eq('id', n.id).maybeSingle();
+  if (e0) throw e0;
+  if (cur && Number(cur.updated_ms) > local) return 'stale';
   const packed = n.deleted ? null : packNote(n), body = n.deleted ? null : await gzip(JSON.stringify(packed));
   if (!n.deleted) {
     const { error } = await sb.storage.from(BUCKET).upload(path(n.id), body, { upsert: true, contentType: 'application/gzip' });
@@ -349,29 +356,34 @@ async function pushCats() {
   S.saveCategories();
 }
 
-let pushTimer = null;
+let pushTimer = null, pushFirst = 0, pushMaxWait = 10000;
 let running = null;
+export const queuePush = () => schedulePush(); // 회귀 점검용
 function schedulePush() {
   if (!user) return;
   clearTimeout(pushTimer);
   // 올리기(노트 전체를 글자로 바꾸고 압축)는 무거워서, 화면을 만지는 중이면 손을 뗀 뒤 2초까지 미뤄요 (말씀 목록 스크롤·선택이 가끔 늦던 것)
-  const later = () => { const q = S.quietMs(); if (q < 2000) pushTimer = setTimeout(later, 2000 - q); else pushNow(); };
+  // 그래도 마지막으로 고친 뒤 길어도 PUSH_MAX_WAIT 안에는 꼭 올려요 (계속 만지면 끝없이 미뤄져 손글씨가 서버에 못 올라갔어요, 12/6)
+  if (!pushFirst) pushFirst = Date.now();
+  const later = () => { const q = S.quietMs(); if (q < 2000 && Date.now() - pushFirst < pushMaxWait) pushTimer = setTimeout(later, Math.min(2000 - q, pushMaxWait - (Date.now() - pushFirst))); else pushNow(); };
   pushTimer = setTimeout(later, 3000);
   emit('status');
 }
 export async function pushNow() {
-  clearTimeout(pushTimer);
+  clearTimeout(pushTimer); pushFirst = 0;
   if (!user) return;
   if (running) { await running; }
   if (catServer) await pushCats().catch((e) => console.warn('[cloud] categories', e)); // 분류를 먼저 (노트가 가리키는 분류가 서버에 있어야 해요)
   const dirty = S.ownedBy(user.id).filter((n) => n._dirty);
   if (!dirty.length) { if (bibleDirty) await syncBible().catch((e) => console.warn('[cloud] bible', e)); return; }
+  let stale = false;
   running = (async () => {
     setStatus('syncing');
     try {
       for (const n of dirty) {
         const stamp = n.updatedAt;
-        await upload(n);
+        const r = await upload(n);
+        if (r === 'stale') { delete n._dirty; stale = true; continue; } // 서버 것이 더 새것: 올리지 않고 받아와요
         if (n.updatedAt === stamp) delete n._dirty; // 올리는 사이에 또 고쳤으면 다음에 다시 올려요
         if (n.deleted && !n._dirty) S.removeLocal(user.id, n.id);
       }
@@ -384,6 +396,7 @@ export async function pushNow() {
       setStatus(e.quota ? 'quota' : navigator.onLine === false ? 'offline' : 'error');
       if (e.quota) ui.toast('보관 용량(500MB)이 다 찼어요. 이 기기에는 계속 저장돼요', 4000);
     } finally { running = null; }
+    if (stale) setTimeout(() => sync().catch(() => {}), 0);
   })();
   return running;
 }

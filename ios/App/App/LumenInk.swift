@@ -1154,6 +1154,21 @@ final class WebInkOverlay: UIView {
         }
     }
     func drop(_ l: CAShapeLayer) { if let i = pending.firstIndex(of: l) { pending.remove(at: i); remove(l) } }
+    /// 번호로 고른 그 획을 판으로 넘겨요 (가장 오래된 것 짐작 없음, 12/6)
+    func take(_ l: CAShapeLayer) -> CAShapeLayer? { guard let i = pending.firstIndex(of: l) else { return nil }; pending.remove(at: i); return l }
+    func isPending(_ l: CAShapeLayer) -> Bool { pending.contains(l) }
+    /// 번호로 고른 그 획만 지워요. 글씨 판이 없으면 잠깐 흐려지며 (dropOldestPending과 같은 모습)
+    func dropSoft(_ l: CAShapeLayer, immediately: Bool) {
+        guard let i = pending.firstIndex(of: l) else { return }
+        pending.remove(at: i)
+        if immediately { remove(l); return }
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
+        let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 1; a.toValue = 0; a.duration = 0.16
+        a.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        l.opacity = 0; l.add(a, forKey: "fade")
+        CATransaction.commit()
+    }
     private func remove(_ l: CAShapeLayer) {
         CATransaction.begin(); CATransaction.setDisableActions(true); l.removeFromSuperlayer(); CATransaction.commit()
     }

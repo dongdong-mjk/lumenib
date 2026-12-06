@@ -148,7 +148,7 @@ export async function loadNotes() {
     // 진짜 사이트(새 코드)는 옮기고 나면 옛 키를 지워요. 베타는 진짜 사이트(옛 코드)를 위해 남겨 둬요
     if (!MIRROR_LS && lsRaw != null) { try { localStorage.removeItem(KEY_NOTES); } catch {} meta.lsSum = null; const t = idb.transaction(IDB_META, 'readwrite'); putMeta(t); await txDone(t).catch(() => {}); }
     loadInfo = lsRaw == null ? '옛 키 없음' : lsNew || !meta.movedAt ? '옛 키 받아옴' : '옛 키 같음';
-    if (remirror && MIRROR_LS) saveNotes(true); // 합친 결과를 옛 키에도 적어 둬요
+    if (remirror && MIRROR_LS) flushNotes(); // 합친 결과를 옛 키에도 적어 둬요
     try { navigator.storage?.persist?.(); } catch {} // 기기 공간이 모자랄 때 iPad가 지우지 않게 부탁
   } catch (e) {
     console.warn('[store] IndexedDB를 쓸 수 없어 기기 저장소(localStorage)에 저장해요', e);
@@ -168,7 +168,19 @@ export const saveHooks = { failed: () => {} }; // 저장 실패 안내 (app.js�
 let lastSave = Promise.resolve(true);
 export const notesSaved = () => lastSave; // 회귀 점검용: 마지막 저장이 끝날 때까지
 // 기다리던 저장을 바로 하고 끝날 때까지 (베타 모드 전환처럼 페이지를 바꾸기 전에, 12/6)
-export function flushNotes() { if (savePending) saveNotes(true); return lastSave; }
+// 베타: 옛 키 적기는 떠날 때만, 그 자리에서 바로 (매번 통째로 쓰면 앱이 멈칫해요. 페이지가 닫히기 전에 끝나야 해요).
+// 꽉 차서 실패해도 괜찮아요: 저장의 기준은 IndexedDB예요
+function mirrorLs() {
+  const raw = JSON.stringify(userNotes);
+  try { localStorage.setItem(KEY_NOTES, raw); meta.lsSum = strSum(raw); meta.lsKeys = userNotes.map(noteKey); }
+  catch { try { const cur = localStorage.getItem(KEY_NOTES); meta.lsSum = cur != null ? strSum(cur) : null; } catch {} }
+}
+export function flushNotes() {
+  clearTimeout(saveTimer); savePending = false;
+  if (idb && MIRROR_LS) mirrorLs();
+  if (idb) { lastSave = lastSave.then(() => saveToIdb(true, true)).catch((e) => { console.warn('[store] 저장 실패', e); saveHooks.failed(e); return false; }); return lastSave; }
+  saveNotes(true); return lastSave;
+}
 // 베타: 실제 사이트(옛 코드)가 막 떠나며 옛 키에 적은 것이 늦게 보일 때가 있어요(iPad). 켠 뒤 잠깐 있다 한 번 더 봐요 (12/6)
 export async function recheckLegacy() {
   if (!idb || !MIRROR_LS || savePending) return false;
@@ -177,23 +189,27 @@ export async function recheckLegacy() {
   await lastSave;
   return loadNotes();
 }
-function saveToIdb() {
+// 노트마다 글자로 바꾸는 건 무거워서(손글씨가 많으면 수 MB), 겉으로 보이는 표시가 그대로인 노트는 건너뛰어요.
+// 떠날 때(flush)는 전부 다시 비교해서 표시에 안 잡힌 고침도 빠짐없이 저장해요 (12/6)
+const quickSig = new WeakMap();
+function cheapSig(n) {
+  let sc = 0; for (const pg of n.pages || []) sc += pg.strokes?.length || 0;
+  return [n.updatedAt, n.owner, n.deleted ? 1 : 0, n._dirty ? 1 : 0, n.category || '', n.done ? 1 : 0, n.title, n.trashedAt || '', n.paper || '', n.passages?.length || 0, n.citations?.length || 0, n.pages?.length || 0, sc].join('|');
+}
+function saveToIdb(full = false) {
   const t = idb.transaction([IDB_NOTES, IDB_META], 'readwrite'), st = t.objectStore(IDB_NOTES);
   const now = new Map();
   let n0 = 0;
   for (const n of userNotes) {
-    const k = noteKey(n), sum = strSum(JSON.stringify(n));
+    const k = noteKey(n), c = cheapSig(n), q = quickSig.get(n);
+    let sum;
+    if (!full && q && q.c === c && savedSum.get(k) === q.sum) sum = q.sum;
+    else { sum = strSum(JSON.stringify(n)); quickSig.set(n, { c, sum }); }
     now.set(k, sum);
     if (savedSum.get(k) !== sum) { st.put(n, k); n0++; }
   }
   for (const k of savedSum.keys()) if (!now.has(k)) { st.delete(k); n0++; }
-  let mirrored = false;
-  if (MIRROR_LS) {
-    // 진짜 사이트(옛 코드)도 같은 노트를 보게 옛 키에도 적어요. 공간이 모자라 못 적으면 그때 옛 키에 남은 걸 기억해 둬요(옛 코드가 고친 것과 헷갈리지 않게)
-    const raw = JSON.stringify(userNotes);
-    try { localStorage.setItem(KEY_NOTES, raw); meta.lsSum = strSum(raw); meta.lsKeys = userNotes.map(noteKey); mirrored = true; }
-    catch { try { const cur = localStorage.getItem(KEY_NOTES); meta.lsSum = cur != null ? strSum(cur) : null; mirrored = true; } catch {} }
-  }
+  let mirrored = full && MIRROR_LS; // 떠날 때 옛 키에 적은 지문(meta)도 같이 남겨요
   if (mirrored) putMeta(t);
   return txDone(t).then(() => { savedSum.clear(); now.forEach((v, k) => savedSum.set(k, v)); return true; });
 }
@@ -257,8 +273,8 @@ if (typeof document !== 'undefined') {
   // passive: 화면 전체에 붙는 감시라, 수동(passive)이 아니면 웹킷이 모든 터치마다 JS를 기다렸다가 스크롤을 시작해요
   document.addEventListener('pointerdown', () => { lastTouchAt = performance.now(); }, { capture: true, passive: true });
   document.addEventListener('pointerup', () => { lastTouchAt = performance.now(); }, { capture: true, passive: true });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && savePending) saveNotes(true); });
-  window.addEventListener('pagehide', () => { if (savePending) saveNotes(true); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushNotes(); });
+  window.addEventListener('pagehide', () => flushNotes());
 }
 export const quietMs = () => performance.now() - lastTouchAt; // 마지막 터치 뒤 지난 시간
 export function saveNotes(now = false) {

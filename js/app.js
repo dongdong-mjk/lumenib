@@ -2884,11 +2884,12 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   // 네이티브 펜: 그리고 멈추면 도형으로 (굿노트처럼)
   window.lumenibSnap = (flat, scale) => snapForNative(flat, scale);
   window.lumenibInk = (pts, extra) => {
-    const post = () => nativeInk?.postMessage({ action: 'inkDrawn' });
+    const tk = extra?.tok; // 새 앱은 획마다 번호를 붙여 보내요. 그 번호로 받았는지·다 그렸는지 알려 줘요 (12/6)
+    const post = () => nativeInk?.postMessage(tk != null ? { action: 'inkDrawn', tok: tk } : { action: 'inkDrawn' });
     const hl = tool.type === 'hl';
     // 형광펜: 웹 획이 서서히 나타나기 시작할 때 네이티브도 서서히 지워요 (겹쳐 진해지거나 비어 깜빡이지 않게)
     let ok = false;
-    try { ok = !!ns.paper?.addExternalStroke(pts, { ...(hl ? { fadeIn: post } : {}), shape: !!extra?.shape }); }
+    try { ok = !!ns.paper?.addExternalStroke(pts, { ...(hl ? { fadeIn: post } : {}), shape: !!extra?.shape, ...(tk != null ? { tok: tk } : {}) }); }
     catch (e) { track('ink_err'); tag('ink_err', (e?.message || e) + ' ' + (e?.stack || '').split('\n')[1]); } // 일부 iPadOS에서 글씨가 사라지던 것 추적 (12/1)
     if (ok) track('native_ink_stroke');
     else { // 웹이 획을 못 받은 까닭을 남겨요 (앱은 받지 못한 획을 지워요)
@@ -2897,7 +2898,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     }
     // 펜: 웹이 새 획을 실제로 화면에 그린 다음(두 프레임 뒤)에 네이티브가 임시 선을 지워요. 바로 지우면 한 번 깜빡였어요
     if (ok && !hl) requestAnimationFrame(() => requestAnimationFrame(post));
-    return ok;
+    return tk != null ? (ok ? 'tok' : false) : ok; // 'tok' = 번호 방식으로 받았어요 (옛 앱은 true/false만 봐요)
   };
   // 다른 앱에 갔다 돌아오면 아이패드 웹킷이 스크롤 칸(왼쪽 성경 등)을 절반쯤 또는 통째로 안 그린 채 두는 때가 있어요.
   // 스크롤하면 다시 그려져서, 돌아올 때 스크롤 칸을 1px 움직였다 되돌려 다시 그리게 해요 (12/4 민정님)
@@ -3317,6 +3318,7 @@ async function main() {
   // 저장이 안 되면 한 번만 알려요 (12/6 민정님: 로그인 안 한 사람은 쓴 내용이 사라질 수 있어요)
   let saveWarned = false;
   if (S.saveHooks) S.saveHooks.failed = () => {
+    C.pushNow?.().catch?.(() => {}); // 기기에 못 적었으면 서버에라도 바로 (로그인했을 때, 12/6)
     if (saveWarned) return;
     saveWarned = true;
     track('note_save_failed');
