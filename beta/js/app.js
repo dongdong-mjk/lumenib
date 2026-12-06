@@ -3310,7 +3310,16 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
 async function main() {
   applyTheme();
   const t0 = Date.now();
-  await B.loadIndex();
+  await Promise.all([B.loadIndex(), S.loadNotes?.()]); // ?. : 캐시 때문에 store.js만 옛것이어도 앱이 멈추지 않게 // 노트는 기기의 큰 저장소(IndexedDB)에서 읽은 뒤 홈을 한 번에 그려요 (12/6)
+  // 저장이 안 되면 한 번만 알려요 (12/6 민정님: 로그인 안 한 사람은 쓴 내용이 사라질 수 있어요)
+  let saveWarned = false;
+  if (S.saveHooks) S.saveHooks.failed = () => {
+    if (saveWarned) return;
+    saveWarned = true;
+    track('note_save_failed');
+    if (C.currentUser()) toast('기기에 저장하지 못했어요. iPad 저장 공간을 확인해 주세요', 4000);
+    else toastAction('저장하지 못했어요. 로그인하면 안전하게 보관돼요', '로그인', () => openLogin(), 6000);
+  };
   S.initReading(B.books()); // 읽기 기록 (성경 탭 "다 읽었어요")
   C.ui.toast = toast;
   C.ui.askConsent = askConsentAfterLogin;

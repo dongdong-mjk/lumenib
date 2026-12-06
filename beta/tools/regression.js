@@ -1214,6 +1214,44 @@ export async function run() {
     }
   });
 
+  await check('기기 저장소(12/6): 노트는 IndexedDB에 한 편씩 · 고친 것만 다시 저장 · 지우면 빠짐 · 옛 키(localStorage)는 옮긴 뒤 비움 · 옛 키에 새 내용이 있으면 받아들임', async () => {
+    if (S.noteBackend() !== 'idb') return 'IndexedDB를 안 쓰고 있어요: ' + S.noteBackend();
+    const db = await new Promise((ok, no) => { const r = indexedDB.open('lumenib'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const getAll = () => new Promise((ok) => { const r = db.transaction('notes').objectStore('notes').getAll(); r.onsuccess = () => ok(r.result); });
+    try {
+      if (localStorage.getItem('lumenib.v1.notes') != null) return '옮긴 뒤에도 옛 키가 남아 있어요';
+      const n = S.newNote({ date: '2026-12-06', title: '점검 저장소', passages: [] });
+      S.saveNotes(true); await S.notesSaved();
+      let rows = await getAll();
+      if (!rows.some((x) => x.id === n.id && x.title === '점검 저장소')) return '새 노트가 IndexedDB에 없어요';
+      n.title = '점검 저장소2'; S.touch(n); S.saveNotes(true); await S.notesSaved();
+      rows = await getAll();
+      if (rows.filter((x) => x.id === n.id).length !== 1 || rows.find((x) => x.id === n.id).title !== '점검 저장소2') return '고친 내용이 한 편으로 저장되지 않아요';
+      S.deleteNote(n.id); await S.notesSaved();
+      rows = await getAll();
+      if (rows.some((x) => x.id === n.id && !x.deleted)) return '지운 노트가 IndexedDB에 남아 있어요';
+      // 옛 코드(진짜 사이트)가 옛 키에 적어 둔 노트가 있으면 다음에 켤 때 받아들여요
+      const extra = { id: 'chk-ls-' + Date.now(), date: '2026-12-06', title: '점검 옛 키', passages: [], pages: [{ strokes: [] }], citations: [], updatedAt: String(Date.now()), createdAt: Date.now() };
+      const cur = await getAll();
+      localStorage.setItem('lumenib.v1.notes', JSON.stringify([...cur, extra]));
+      await S.loadNotes();
+      if (!S.getNote(extra.id)) return '옛 키의 새 노트를 받아들이지 않아요';
+      if (localStorage.getItem('lumenib.v1.notes') != null) return '받아들인 뒤 옛 키를 안 비워요';
+      if ((await getAll()).length !== cur.length + 1) return '받아들인 뒤 노트 수가 달라요';
+      S.deleteNote(extra.id); await S.notesSaved();
+      return true;
+    } finally { db.close(); }
+  });
+  await check('저장 실패 안내(12/6): 로그인 안 했으면 [로그인] 단추가 있는 토스트, 한 번만', async () => {
+    const t = $('#toast');
+    S.saveHooks.failed(new Error('quota')); await wait(100);
+    if (!t.classList.contains('show') || !t.textContent.includes('저장하지 못했어요. 로그인하면 안전하게 보관돼요') || !/로그인/.test(t.querySelector('button')?.textContent || '')) return '안내 토스트가 다르거나 [로그인]이 없어요: ' + t.textContent;
+    t.classList.remove('show'); await wait(50);
+    S.saveHooks.failed(new Error('quota')); await wait(100);
+    if (t.classList.contains('show')) return '안내가 또 떠요 (한 번만이어야)';
+    return true;
+  });
+
   await check('홈 최근 노트(12/6): 서버 맞추는 동안엔 홈을 다시 그리지 않고, 다 끝난 뒤 한 번만', async () => {
     const C = await import('../js/cloud.js');
     window.__lumenibGo?.('home'); await wait(400);
