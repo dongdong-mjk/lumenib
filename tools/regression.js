@@ -1288,6 +1288,31 @@ export async function run() {
       localStorage.removeItem(K); await S.loadNotes();
     }
   });
+  await check('바로 넘어가기 전 저장(12/6): 기다리던 저장을 flushNotes가 바로 끝냄 · 베타는 켠 뒤 옛 키가 늦게 바뀌어도 다시 받아옴', async () => {
+    const K = 'lumenib.v1.notes';
+    const db = await new Promise((ok, no) => { const r = indexedDB.open('lumenib'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const getOne = (k) => new Promise((ok) => { const r = db.transaction('notes').objectStore('notes').get(k); r.onsuccess = () => ok(r.result); });
+    const n = S.newNote({ date: '2026-12-06', title: '점검 바로 저장', passages: [] }); await S.notesSaved();
+    try {
+      n.pages[0].strokes = [{ tool: 'pen', color: '#000', size: 2, pts: [[1, 1, 0.5], [9, 9, 0.5]] }]; S.touch(n); // 0.8초 뒤 저장 예정
+      await S.flushNotes();
+      const got = await getOne('\u0001' + n.id);
+      if (got?.pages?.[0]?.strokes?.length !== 1) return '넘어가기 전에 방금 쓴 손글씨가 저장되지 않아요';
+      // 베타: 켠 다음에 옛 키가 바뀌면(옛 코드가 늦게 적음) 다시 확인할 때 받아와요
+      S.__setMirror(true); S.saveNotes(true); await S.notesSaved();
+      if (await S.recheckLegacy()) return '바뀐 게 없는데 다시 읽어요';
+      const list = JSON.parse(localStorage.getItem(K)); const x = list.find((y) => y.id === n.id);
+      x.pages[0].strokes.push({ tool: 'pen', color: '#000', size: 2, pts: [[2, 2, 0.5], [8, 8, 0.5]] }); x.updatedAt = String(Date.now() + 5);
+      localStorage.setItem(K, JSON.stringify(list));
+      if (!(await S.recheckLegacy())) return '옛 키가 늦게 바뀐 걸 다시 받아오지 않아요';
+      if (S.getNote(n.id)?.pages?.[0]?.strokes?.length !== 2) return '늦게 적힌 손글씨가 안 보여요';
+      return true;
+    } finally {
+      db.close(); S.__setMirror(false);
+      if (S.getNote(n.id)) S.deleteNote(n.id);
+      await S.notesSaved(); localStorage.removeItem(K); await S.loadNotes();
+    }
+  });
   await check('저장 실패 안내(12/6): 로그인 안 했으면 [로그인] 단추가 있는 토스트, 한 번만', async () => {
     const t = $('#toast');
     S.saveHooks.failed(new Error('quota')); await wait(100);
