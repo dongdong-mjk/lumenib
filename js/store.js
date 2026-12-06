@@ -147,6 +147,7 @@ export async function loadNotes() {
     for (const n of userNotes) savedSum.set(noteKey(n), strSum(JSON.stringify(n)));
     // 진짜 사이트(새 코드)는 옮기고 나면 옛 키를 지워요. 베타는 진짜 사이트(옛 코드)를 위해 남겨 둬요
     if (!MIRROR_LS && lsRaw != null) { try { localStorage.removeItem(KEY_NOTES); } catch {} meta.lsSum = null; const t = idb.transaction(IDB_META, 'readwrite'); putMeta(t); await txDone(t).catch(() => {}); }
+    loadInfo = lsRaw == null ? '옛 키 없음' : lsNew || !meta.movedAt ? '옛 키 받아옴' : '옛 키 같음';
     if (remirror && MIRROR_LS) saveNotes(true); // 합친 결과를 옛 키에도 적어 둬요
     try { navigator.storage?.persist?.(); } catch {} // 기기 공간이 모자랄 때 iPad가 지우지 않게 부탁
   } catch (e) {
@@ -157,6 +158,12 @@ export async function loadNotes() {
   return !!idb;
 }
 export const noteBackend = () => (idb ? 'idb' : 'ls');
+// 베타 설정 화면 맨 아래에 보이는 저장 상태 (12/6, 원인 찾기용)
+let loadInfo = '';
+export function storeInfo() {
+  let ls = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); ls += k.length + (localStorage.getItem(k) || '').length; } } catch {}
+  return `${noteBackend()} · 노트 ${userNotes.length} · localStorage ${(ls * 2 / 1048576).toFixed(2)}MB${loadInfo ? ' · ' + loadInfo : ''}`;
+}
 export const saveHooks = { failed: () => {} }; // 저장 실패 안내 (app.js가 채워요)
 let lastSave = Promise.resolve(true);
 export const notesSaved = () => lastSave; // 회귀 점검용: 마지막 저장이 끝날 때까지

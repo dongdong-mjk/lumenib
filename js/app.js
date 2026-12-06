@@ -1124,7 +1124,7 @@ function SettingsScreen(arg = {}) {
         <span class="st-acct-t"><b>${u ? esc(C.displayName()) : '로그인하지 않았어요'}</b><span>${u ? esc(syncLine()) : '로그인하면 노트를 보관해요'}</span></span>${ST_CHEV}</button>
       <nav class="st-menu">${leftItems.map(([k, l]) => `<button class="st-mi${top === k ? ' on' : ''}" data-go="${k}">${l}</button>`).join('')}</nav>
       <div class="st-fill"></div>
-      <div class="st-ver">lumenib ${APP_VERSION}</div>`;
+      <div class="st-ver">lumenib ${APP_VERSION}</div>${IS_BETA && S.storeInfo ? `<div class="st-ver st-diag">${esc(S.storeInfo())}</div>` : ''}`;
   }
   function headHTML() {
     const back = ST_PARENT[st.page];
