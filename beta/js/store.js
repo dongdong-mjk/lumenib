@@ -88,7 +88,8 @@ let userNotes = read(KEY_NOTES, []);
 //  - 옛 코드가 옛 키를 고쳤으면(마지막으로 적어 둔 것과 다르면) 다음에 켤 때 그걸 받아들여요
 // 진짜 사이트에 새 코드가 올라가면 진짜 사이트는 옛 키를 옮긴 뒤 지워요 (MIRROR_LS = 베타에서만)
 const IS_BETA_PATH = typeof location !== 'undefined' && /\/beta\//.test(location.pathname);
-const MIRROR_LS = IS_BETA_PATH;
+let MIRROR_LS = IS_BETA_PATH;
+export const __setMirror = (v) => { MIRROR_LS = v; }; // 회귀 점검용 (베타 주소처럼)
 const IDB_NAME = 'lumenib', IDB_NOTES = 'notes', IDB_META = 'meta';
 let idb = null;
 const noteKey = (n) => (n.owner || '') + '\u0001' + n.id;
@@ -109,6 +110,7 @@ let meta = {};
 const putMeta = (t) => t.objectStore(IDB_META).put(meta, 'state');
 // 앱을 켤 때 한 번 (홈을 그리기 전에). 실패해도 지금처럼 localStorage로 계속 써요
 export async function loadNotes() {
+  let remirror = false;
   try {
     idb = await openIdb();
     meta = (await req(idb.transaction(IDB_META).objectStore(IDB_META).get('state'))) || {};
@@ -116,11 +118,22 @@ export async function loadNotes() {
     const lsNew = lsRaw != null && strSum(lsRaw) !== meta.lsSum; // 옛 키가 처음이거나, 옛 코드가 고쳤어요
     if (!meta.migrated || lsNew) {
       const list = lsRaw ? JSON.parse(lsRaw) : (meta.migrated ? null : []);
+      if (list && meta.migrated) {
+        remirror = false;
+        // 옛 키를 그대로 덮어쓰지 않고 합쳐요 (12/6): 같은 노트는 더 새것, 베타에서만 쓰고 옛 키에 못 적은 노트는 남겨요.
+        // 옛 키에 적어 둔 적이 있는데 지금 없는 노트는 옛 코드가 지운 것이라 빼요
+        const inLs = new Map(list.map((n, i) => [noteKey(n), i])), was = new Set(meta.lsKeys || []);
+        for (const n of await req(idb.transaction(IDB_NOTES).objectStore(IDB_NOTES).getAll())) {
+          const k = noteKey(n), i = inLs.get(k);
+          if (i != null) { if ((Number(n.updatedAt) || 0) > (Number(list[i].updatedAt) || 0)) { list[i] = n; remirror = true; } }
+          else if (!was.has(k)) { list.push(n); remirror = true; }
+        }
+      }
       if (list) {
         const t = idb.transaction([IDB_NOTES, IDB_META], 'readwrite'), st = t.objectStore(IDB_NOTES);
         st.clear();
         for (const n of list) st.put(n, noteKey(n));
-        meta = { ...meta, migrated: true, lsSum: lsRaw != null ? strSum(lsRaw) : null, movedAt: Date.now() };
+        meta = { ...meta, migrated: true, lsSum: lsRaw != null ? strSum(lsRaw) : null, lsKeys: lsRaw != null ? JSON.parse(lsRaw).map(noteKey) : [], movedAt: Date.now() };
         putMeta(t);
         await txDone(t);
         const cnt = await req(idb.transaction(IDB_NOTES).objectStore(IDB_NOTES).count());
@@ -134,6 +147,7 @@ export async function loadNotes() {
     for (const n of userNotes) savedSum.set(noteKey(n), strSum(JSON.stringify(n)));
     // 진짜 사이트(새 코드)는 옮기고 나면 옛 키를 지워요. 베타는 진짜 사이트(옛 코드)를 위해 남겨 둬요
     if (!MIRROR_LS && lsRaw != null) { try { localStorage.removeItem(KEY_NOTES); } catch {} meta.lsSum = null; const t = idb.transaction(IDB_META, 'readwrite'); putMeta(t); await txDone(t).catch(() => {}); }
+    if (remirror && MIRROR_LS) saveNotes(true); // 합친 결과를 옛 키에도 적어 둬요
     try { navigator.storage?.persist?.(); } catch {} // 기기 공간이 모자랄 때 iPad가 지우지 않게 부탁
   } catch (e) {
     console.warn('[store] IndexedDB를 쓸 수 없어 기기 저장소(localStorage)에 저장해요', e);
@@ -160,7 +174,7 @@ function saveToIdb() {
   if (MIRROR_LS) {
     // 진짜 사이트(옛 코드)도 같은 노트를 보게 옛 키에도 적어요. 공간이 모자라 못 적으면 그때 옛 키에 남은 걸 기억해 둬요(옛 코드가 고친 것과 헷갈리지 않게)
     const raw = JSON.stringify(userNotes);
-    try { localStorage.setItem(KEY_NOTES, raw); meta.lsSum = strSum(raw); mirrored = true; }
+    try { localStorage.setItem(KEY_NOTES, raw); meta.lsSum = strSum(raw); meta.lsKeys = userNotes.map(noteKey); mirrored = true; }
     catch { try { const cur = localStorage.getItem(KEY_NOTES); meta.lsSum = cur != null ? strSum(cur) : null; mirrored = true; } catch {} }
   }
   if (mirrored) putMeta(t);

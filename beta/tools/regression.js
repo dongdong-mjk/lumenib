@@ -1242,6 +1242,49 @@ export async function run() {
       return true;
     } finally { db.close(); }
   });
+  await check('베타 ↔ 실제 사이트(12/6): 실제(옛 코드)가 옛 키에 쓴 새 노트를 베타가 받아들임 · 베타에서만 쓰고 옛 키에 못 적은 노트도 안 잃음 · 옛 코드가 지운 노트는 빠짐 · 합친 결과를 옛 키에 다시 적음', async () => {
+    const K = 'lumenib.v1.notes', mk = (id, t, ms) => ({ id, date: '2026-12-06', title: t, passages: [], pages: [{ strokes: [] }], citations: [], updatedAt: String(ms), createdAt: ms });
+    S.__setMirror(true);
+    const ids = [];
+    try {
+      const t0 = Date.now();
+      const a = mk('chk-mix-a-' + t0, '같이 있는 노트', t0), gone = mk('chk-mix-g-' + t0, '옛 코드가 지울 노트', t0);
+      ids.push(a.id, gone.id);
+      // 베타(새 코드)에서 두 편을 저장 → 옛 키에도 적힘
+      await S.loadNotes();
+      const base = JSON.parse(localStorage.getItem(K) || '[]');
+      localStorage.setItem(K, JSON.stringify([...base, a, gone])); await S.loadNotes();
+      if (!S.getNote(a.id) || !S.getNote(gone.id)) return '처음 두 편이 안 들어가요';
+      const mirrored = JSON.parse(localStorage.getItem(K) || '[]');
+      if (!mirrored.some((n) => n.id === a.id)) return '베타가 옛 키에 같이 안 적어요';
+      // 베타에서만 쓴 노트: 옛 키에 적는 게 실패했다고 치고 옛 키는 그대로 둬요
+      const lsBefore = localStorage.getItem(K), setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) { if (k === K) throw new DOMException('full', 'QuotaExceededError'); return setItem.call(this, k, v); };
+      let b;
+      try { b = S.newNote({ date: '2026-12-06', title: '베타에서만 쓴 노트', passages: [] }); ids.push(b.id); S.saveNotes(true); await S.notesSaved(); }
+      finally { Storage.prototype.setItem = setItem; }
+      if (localStorage.getItem(K) !== lsBefore) return '점검 준비: 옛 키가 바뀌었어요';
+      // 실제 사이트(옛 코드): 옛 키를 읽고 새 노트를 더하고, 한 편을 지우고, 통째로 다시 적어요 (옛 코드의 저장 방식 그대로)
+      const old = JSON.parse(localStorage.getItem(K)).filter((n) => n.id !== gone.id);
+      const r = mk('chk-mix-r-' + t0, '실제 사이트에서 쓴 노트', t0 + 5); ids.push(r.id);
+      old.unshift(r);
+      localStorage.setItem(K, JSON.stringify(old));
+      // 다시 베타로
+      await S.loadNotes();
+      if (!S.getNote(r.id)) return '실제 사이트에서 쓴 노트가 베타에 안 보여요';
+      if (!S.getNote(b.id)) return '베타에서만 쓴 노트가 사라졌어요';
+      if (S.getNote(gone.id)) return '옛 코드가 지운 노트가 되살아났어요';
+      await S.notesSaved();
+      const back = JSON.parse(localStorage.getItem(K) || '[]');
+      if (!back.some((n) => n.id === b.id) || !back.some((n) => n.id === r.id)) return '합친 결과를 옛 키에 다시 안 적어요';
+      return true;
+    } finally {
+      ids.forEach((id) => S.getNote(id) && S.deleteNote(id));
+      await S.notesSaved();
+      S.__setMirror(false);
+      localStorage.removeItem(K); await S.loadNotes();
+    }
+  });
   await check('저장 실패 안내(12/6): 로그인 안 했으면 [로그인] 단추가 있는 토스트, 한 번만', async () => {
     const t = $('#toast');
     S.saveHooks.failed(new Error('quota')); await wait(100);
