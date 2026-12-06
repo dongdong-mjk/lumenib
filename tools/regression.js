@@ -739,6 +739,40 @@ export async function run() {
     undo(); await settle();
     return !ghost || '본문 편집 중인데 인용 넣기 끌기가 떠요';
   });
+  await check('성경에서 노트로 끌기(12/6): 고른 구절은 iPad 스크롤이 못 가져감 · 끄는 중 포인터가 끊겨도 터치로 이어서 놓으면 인용이 들어감 · 진짜 취소면 끝남', async () => {
+    const P = window.__lumenibPaper, body = $('.bp-body');
+    const vs = () => $$('.bp-body .verse');
+    if (!vs().length) return '왼쪽 성경 구절이 없어요';
+    if (!$('.bp-body .verse.sel')) { vs()[0].click(); await wait(200); }
+    const v = $('.bp-body .verse.sel'); if (!v) return '구절이 안 골라져요';
+    if (!v._lock) return '고른 구절에 스크롤 막기(touchmove)가 없어요';
+    if (vs().some((x) => !x.classList.contains('sel') && x._lock)) return '안 고른 구절에도 스크롤 막기가 붙어 있어요';
+    const n0 = P.note.citations.length;
+    const r = v.getBoundingClientRect(), x = r.left + 40, y = r.top + 10;
+    const pr = P.pages[0].el.getBoundingClientRect(), tx = pr.left + pr.width / 2, ty = Math.min(pr.bottom - 40, pr.top + 600);
+    const pe = (el, t, px, py) => el.dispatchEvent(new PointerEvent(t, { clientX: px, clientY: py, pointerId: 991, pointerType: 'touch', bubbles: true, button: 0, buttons: t === 'pointerdown' || t === 'pointermove' ? 1 : 0 }));
+    const te = (el, t, px, py) => { const tc = new Touch({ identifier: 41, target: el, clientX: px, clientY: py }); el.dispatchEvent(new TouchEvent(t, { touches: t === 'touchend' || t === 'touchcancel' ? [] : [tc], changedTouches: [tc], bubbles: true, cancelable: true })); };
+    pe(v, 'pointerdown', x, y); te(v, 'touchstart', x, y);
+    pe(body, 'pointermove', x + 30, y); pe(body, 'pointermove', x + 120, y); await wait(300);
+    if (!$('.drag-ghost')) return '끌기 그림이 안 떠요';
+    if (!body._dragging) return '끄는 중 표시가 없어요';
+    pe(body, 'pointercancel', x + 120, y); await wait(50);
+    if (!$('.drag-ghost')) return '포인터가 끊기자 끌던 인용이 사라져요';
+    te(v, 'touchmove', tx, ty); await wait(50);
+    te(v, 'touchend', tx, ty); await wait(600);
+    if ($('.drag-ghost')) return '놓았는데 끌기 그림이 남아 있어요';
+    if (P.note.citations.length !== n0 + 1) return '터치로 이어 놓았는데 인용이 안 들어가요';
+    undo(); await settle();
+    // 터치도 안 이어지면(진짜 취소) 잠깐 뒤 끝나요
+    if (!$('.bp-body .verse.sel')) { vs()[0].click(); await wait(200); }
+    const v2 = $('.bp-body .verse.sel'), r2 = v2.getBoundingClientRect();
+    pe(v2, 'pointerdown', r2.left + 40, r2.top + 10); te(v2, 'touchstart', r2.left + 40, r2.top + 10);
+    pe(body, 'pointermove', r2.left + 160, r2.top + 10); await wait(300);
+    pe(body, 'pointercancel', r2.left + 160, r2.top + 10); await wait(400);
+    if ($('.drag-ghost') || body._dragging) return '진짜 취소인데 끌기가 안 끝나요';
+    if (P.note.citations.length !== n0) return '취소했는데 인용이 들어갔어요';
+    return true;
+  });
   await check('형광펜이 급히 되돌아 꺾여도 안쪽에 흰 틈이 없음', async () => {
     const P = window.__lumenibPaper, pg = P.pages[0], arr = P.note.pages[0].strokes;
     // 오른쪽으로 가다 굵기보다 좁게 U턴해서 돌아오는 형광펜
