@@ -1,4 +1,4 @@
-// 노트 · 설정 저장. 기기 브라우저(localStorage)에 먼저 저장하고,
+// 노트 · 설정 저장. 노트는 기기의 큰 저장소(IndexedDB, 12/6~)에 한 편씩, 설정은 localStorage에 저장하고,
 // 로그인하면 cloud.js 가 내 노트(owner = 내 계정)를 서버에 올리고 내려받아요.
 import { uid, todayISO } from './util.js';
 
@@ -80,6 +80,93 @@ const SEED = [
 
 let userNotes = read(KEY_NOTES, []);
 
+// ---------- 기기 노트 저장소: IndexedDB (12/6 민정님) ----------
+// localStorage는 5MB 정도라 손글씨 노트 10편쯤이면 차서 저장이 조용히 실패했어요. IndexedDB는 iPad 용량의 15% 정도까지 써요.
+// 노트를 한 편씩 따로 저장해요 (바뀐 노트만). 열 수 없으면(사생활 보호 모드 등) 예전처럼 localStorage에 저장해요.
+// 옛 키(lumenib.v1.notes)와 같이 쓰기: 베타와 진짜 사이트가 같은 기기 저장소를 써서, 진짜 사이트가 아직 옛 코드인 동안에는
+//  - 베타(새 코드)는 옛 키에도 같이 적어 둬요 (진짜 사이트로 돌아가도 노트가 그대로 보이게)
+//  - 옛 코드가 옛 키를 고쳤으면(마지막으로 적어 둔 것과 다르면) 다음에 켤 때 그걸 받아들여요
+// 진짜 사이트에 새 코드가 올라가면 진짜 사이트는 옛 키를 옮긴 뒤 지워요 (MIRROR_LS = 베타에서만)
+const IS_BETA_PATH = typeof location !== 'undefined' && /\/beta\//.test(location.pathname);
+const MIRROR_LS = IS_BETA_PATH;
+const IDB_NAME = 'lumenib', IDB_NOTES = 'notes', IDB_META = 'meta';
+let idb = null;
+const noteKey = (n) => (n.owner || '') + '\u0001' + n.id;
+const savedSum = new Map(); // key → 저장한 내용의 지문
+function strSum(str) { let h = 2166136261 >>> 0; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return str.length + ':' + h.toString(36); }
+const req = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const txDone = (t) => new Promise((ok, no) => { t.oncomplete = () => ok(); t.onerror = () => no(t.error); t.onabort = () => no(t.error || new Error('abort')); });
+function openIdb() {
+  return new Promise((ok, no) => {
+    if (typeof indexedDB === 'undefined') { no(new Error('no idb')); return; }
+    const r = indexedDB.open(IDB_NAME, 1);
+    r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains(IDB_NOTES)) d.createObjectStore(IDB_NOTES); if (!d.objectStoreNames.contains(IDB_META)) d.createObjectStore(IDB_META); };
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onblocked = () => no(new Error('blocked'));
+    setTimeout(() => no(new Error('timeout')), 4000); // 열리지 않으면 localStorage로
+  });
+}
+let meta = {};
+const putMeta = (t) => t.objectStore(IDB_META).put(meta, 'state');
+// 앱을 켤 때 한 번 (홈을 그리기 전에). 실패해도 지금처럼 localStorage로 계속 써요
+export async function loadNotes() {
+  try {
+    idb = await openIdb();
+    meta = (await req(idb.transaction(IDB_META).objectStore(IDB_META).get('state'))) || {};
+    let lsRaw = null; try { lsRaw = localStorage.getItem(KEY_NOTES); } catch {}
+    const lsNew = lsRaw != null && strSum(lsRaw) !== meta.lsSum; // 옛 키가 처음이거나, 옛 코드가 고쳤어요
+    if (!meta.migrated || lsNew) {
+      const list = lsRaw ? JSON.parse(lsRaw) : (meta.migrated ? null : []);
+      if (list) {
+        const t = idb.transaction([IDB_NOTES, IDB_META], 'readwrite'), st = t.objectStore(IDB_NOTES);
+        st.clear();
+        for (const n of list) st.put(n, noteKey(n));
+        meta = { ...meta, migrated: true, lsSum: lsRaw != null ? strSum(lsRaw) : null, movedAt: Date.now() };
+        putMeta(t);
+        await txDone(t);
+        const cnt = await req(idb.transaction(IDB_NOTES).objectStore(IDB_NOTES).count());
+        if (cnt !== new Set(list.map(noteKey)).size) throw new Error('count ' + cnt + '/' + list.length); // 다 들어갔는지 확인
+        userNotes = list;
+      }
+    } else {
+      userNotes = await req(idb.transaction(IDB_NOTES).objectStore(IDB_NOTES).getAll());
+    }
+    savedSum.clear();
+    for (const n of userNotes) savedSum.set(noteKey(n), strSum(JSON.stringify(n)));
+    // 진짜 사이트(새 코드)는 옮기고 나면 옛 키를 지워요. 베타는 진짜 사이트(옛 코드)를 위해 남겨 둬요
+    if (!MIRROR_LS && lsRaw != null) { try { localStorage.removeItem(KEY_NOTES); } catch {} meta.lsSum = null; const t = idb.transaction(IDB_META, 'readwrite'); putMeta(t); await txDone(t).catch(() => {}); }
+    try { navigator.storage?.persist?.(); } catch {} // 기기 공간이 모자랄 때 iPad가 지우지 않게 부탁
+  } catch (e) {
+    console.warn('[store] IndexedDB를 쓸 수 없어 기기 저장소(localStorage)에 저장해요', e);
+    try { idb?.close(); } catch {}
+    idb = null;
+  }
+  return !!idb;
+}
+export const noteBackend = () => (idb ? 'idb' : 'ls');
+export const saveHooks = { failed: () => {} }; // 저장 실패 안내 (app.js가 채워요)
+let lastSave = Promise.resolve(true);
+export const notesSaved = () => lastSave; // 회귀 점검용: 마지막 저장이 끝날 때까지
+function saveToIdb() {
+  const t = idb.transaction([IDB_NOTES, IDB_META], 'readwrite'), st = t.objectStore(IDB_NOTES);
+  const now = new Map();
+  let n0 = 0;
+  for (const n of userNotes) {
+    const k = noteKey(n), sum = strSum(JSON.stringify(n));
+    now.set(k, sum);
+    if (savedSum.get(k) !== sum) { st.put(n, k); n0++; }
+  }
+  for (const k of savedSum.keys()) if (!now.has(k)) { st.delete(k); n0++; }
+  let mirrored = false;
+  if (MIRROR_LS) {
+    // 진짜 사이트(옛 코드)도 같은 노트를 보게 옛 키에도 적어요. 공간이 모자라 못 적으면 그때 옛 키에 남은 걸 기억해 둬요(옛 코드가 고친 것과 헷갈리지 않게)
+    const raw = JSON.stringify(userNotes);
+    try { localStorage.setItem(KEY_NOTES, raw); meta.lsSum = strSum(raw); mirrored = true; }
+    catch { try { const cur = localStorage.getItem(KEY_NOTES); meta.lsSum = cur != null ? strSum(cur) : null; mirrored = true; } catch {} }
+  }
+  if (mirrored) putMeta(t);
+  return txDone(t).then(() => { savedSum.clear(); now.forEach((v, k) => savedSum.set(k, v)); return true; });
+}
+
 // 지금 로그인한 계정 (없으면 null = 이 기기에만 저장하는 노트만 보여요)
 let owner = null;
 const visible = (n) => !n.deleted && (owner ? n.owner === owner : !n.owner);
@@ -146,7 +233,15 @@ export const quietMs = () => performance.now() - lastTouchAt; // 마지막 터�
 export function saveNotes(now = false) {
   clearTimeout(saveTimer);
   savePending = true;
-  const run = () => { savePending = false; if (!write(KEY_NOTES, userNotes)) console.warn('저장 공간이 부족해요'); };
+  const run = () => {
+    savePending = false;
+    if (idb) {
+      lastSave = lastSave.then(() => saveToIdb()).catch((e) => { console.warn('[store] 저장 실패', e); saveHooks.failed(e); return false; });
+      return;
+    }
+    if (!write(KEY_NOTES, userNotes)) { console.warn('저장 공간이 부족해요'); saveHooks.failed(new Error('quota')); lastSave = Promise.resolve(false); }
+    else lastSave = Promise.resolve(true);
+  };
   const later = () => {
     const quiet = performance.now() - lastTouchAt;
     if (quiet < 800) saveTimer = setTimeout(later, 800 - quiet); else run();
