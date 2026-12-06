@@ -3314,8 +3314,15 @@ async function main() {
   S.initReading(B.books()); // 읽기 기록 (성경 탭 "다 읽었어요")
   C.ui.toast = toast;
   C.ui.askConsent = askConsentAfterLogin;
+  // 홈은 서버 맞추기가 다 끝난 뒤 한 번만 다시 그려요 (12/6 민정님: 켜자마자 최근 노트가 몇 초 동안 계속 바뀌다가 마지막에 제 순서로)
+  let homeDirty = false, homeT = 0;
+  const redrawHome = () => {
+    clearTimeout(homeT);
+    homeT = setTimeout(() => { if (!homeDirty || C.syncStatus().status === 'syncing') return; homeDirty = false; if (curScreen === 'home' && !overlay.querySelector('.dim')) go('home'); }, 150);
+  };
   C.on((what) => {
-    if ((what === 'notes' || what === 'user' || what === 'bible') && curScreen === 'home' && !overlay.querySelector('.dim')) go('home');
+    if ((what === 'notes' || what === 'user' || what === 'bible') && curScreen === 'home') { homeDirty = true; redrawHome(); }
+    if (what === 'status' && homeDirty) redrawHome();
     if (what === 'bible' && curScreen === 'bible' && !overlay.querySelector('.dim') && !app.querySelector('.bt-v.sel')) go('bible'); // 다른 기기에서 읽은 기록이 들어오면
   });
   C.restoreOwnerFast(); // 지난번 로그인한 계정 노트를 홈에 바로 (서버 확인은 뒤에서)

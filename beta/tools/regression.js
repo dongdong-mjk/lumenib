@@ -1214,6 +1214,22 @@ export async function run() {
     }
   });
 
+  await check('홈 최근 노트(12/6): 서버 맞추는 동안엔 홈을 다시 그리지 않고, 다 끝난 뒤 한 번만', async () => {
+    const C = await import('../js/cloud.js');
+    window.__lumenibGo?.('home'); await wait(400);
+    const h0 = $('.home'); let renders = 0;
+    const mo = new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((x) => x.classList?.contains('home')))) renders++; });
+    mo.observe(document.getElementById('app'), { childList: true });
+    try {
+      C.__testEmit('status', 'syncing');
+      C.__testEmit('user'); await wait(60); C.__testEmit('notes'); await wait(60); C.__testEmit('bible'); await wait(300);
+      if (renders || $('.home') !== h0) return `맞추는 중인데 홈을 ${renders}번 다시 그렸어요`;
+      C.__testEmit('status', 'ok'); await wait(400);
+      if (renders !== 1) return `다 끝난 뒤 홈을 ${renders}번 그렸어요 (1번이어야)`;
+      return true;
+    } finally { mo.disconnect(); C.__testEmit('status', 'off'); }
+  });
+
   await check('세그먼트(12/5): 다른 탭에서 노트 · 북마크 탭으로 돌아오면 본문별 칸이 처음부터 그 자리 (날짜별에서 미끄러지지 않음) · 누르면 미끄러짐', async () => {
     const v0 = S.settings.notesView, b0 = S.settings.bmView;
     const sliding = () => document.getAnimations().some((a) => a.effect?.target?.classList?.contains('seg-ind'));
