@@ -10,8 +10,20 @@ const SIZES = [15, 16, 18, 20];
 // (한 작업 안에서 껐다 켜면 웹킷이 합쳐 버려서, 화면에 한 번 반영된 뒤에 다시 켜요)
 function refreshScroller(el) {
   clearTimeout(el._rs);
+  if (el._dragging) { el._rs = setTimeout(() => refreshScroller(el), 200); return; } // 끄는 중엔 스크롤 칸을 건드리지 않아요: 터치가 끊겨 끌던 인용이 사라졌어요 (12/6)
   el.style.overflowY = 'hidden';
   el._rs = setTimeout(() => { const t = el.scrollTop; el.style.overflowY = ''; el.scrollTop = t; }, 40);
+}
+
+// 고른 구절 위에서 시작한 터치는 iPad 스크롤이 가져가지 못하게 막아요 (12/6 민정님 영상: 노트로 끄는 중에 가끔 목록이 스크롤되며 끌던 인용이 사라짐)
+// 세로 스크롤은 biblepanel이 직접 하니까 막아도 돼요. 고른 구절에만 붙여서 다른 곳 스크롤은 지금처럼 가볍게
+const stopTouch = (e) => { if (e.cancelable && e.touches.length === 1) e.preventDefault(); };
+function lockSelTouch(body) {
+  for (const v of body.querySelectorAll('.verse')) {
+    const on = v.classList.contains('sel');
+    if (on && !v._lock) { v.addEventListener('touchmove', stopTouch, { passive: false }); v._lock = true; }
+    else if (!on && v._lock) { v.removeEventListener('touchmove', stopTouch); v._lock = false; }
+  }
 }
 
 export class BiblePanel {
@@ -68,6 +80,7 @@ export class BiblePanel {
       c.toggle('sel', inSel); c.toggle('first', inSel && n === s.from); c.toggle('last', inSel && n === s.to);
       c.toggle('today', v.dataset.today === '1' && !inSel);
     }
+    lockSelTouch(body);
     this.renderFloat();
     return true;
   }
@@ -208,6 +221,7 @@ export class BiblePanel {
     refreshScroller(body);
     this.bindCommon();
     this.bindVerses(body);
+    lockSelTouch(body);
   }
 
   renderFloat() {
@@ -273,7 +287,7 @@ export class BiblePanel {
   applyView() { const b = this.el.querySelector('.bp-body'); if (b && this.o.viewStyle) b.setAttribute('style', this.o.viewStyle()); }
 
   bindVerses(body) {
-    let drag = null;
+    let drag = null, lastTouch = null;
     let suppressClick = false;
     body.addEventListener('click', (e) => {
       if (suppressClick) { suppressClick = false; return; }
@@ -301,7 +315,8 @@ export class BiblePanel {
       suppressClick = false;
       const v = e.target.closest('.verse.sel');
       if (!v || e.button > 0) return;
-      drag = { x0: e.clientX, y0: e.clientY, mode: null, id: e.pointerId, ly: e.clientY, lt: e.timeStamp, vy: 0 };
+      drag = { x0: e.clientX, y0: e.clientY, mode: null, id: e.pointerId, ly: e.clientY, lt: e.timeStamp, vy: 0,
+        touchId: e.pointerType !== 'mouse' && lastTouch && Math.abs(e.timeStamp - lastTouch.at) < 80 ? lastTouch.id : null };
       cancelAnimationFrame(this._fling);
       try { body.setPointerCapture(e.pointerId); } catch {}
     }, { passive: true });
@@ -312,7 +327,7 @@ export class BiblePanel {
         if (Math.hypot(dx, dy) < 8) return;
         drag.mode = dy > dx * 1.7 || this.o.onDrag.enabled?.() === false ? 'scroll' : 'drag'; // 거의 세로일 때만 스크롤. 끌기를 꺼 둔 때(본문 편집 중)는 늘 스크롤
         suppressClick = true;
-        if (drag.mode === 'drag') this.o.onDrag.start?.(this.selection);
+        if (drag.mode === 'drag') { body._dragging = true; this.o.onDrag.start?.(this.selection); }
       }
       if (drag.mode === 'scroll') { // 고른 구절은 touch-action: none 이라 막을 필요 없어요
         const dt = Math.max(1, e.timeStamp - drag.lt);
@@ -321,13 +336,46 @@ export class BiblePanel {
         drag.ly = e.clientY; drag.lt = e.timeStamp;
         return;
       }
+      drag.lx = e.clientX; drag.ly2 = e.clientY;
       this.o.onDrag.move(e.clientX, e.clientY, this.selection);
     };
+    // 터치 번호를 기억해 두고(포인터가 끊길 때 이어 받기), 포인터가 끊긴 뒤엔 터치로 끌기를 이어가요
+    const tOf = (e) => drag && [...e.changedTouches].find((t) => t.identifier === drag.touchId);
+    // 포인터와 터치 중 어느 쪽이 먼저 올지 몰라서 양쪽에서 맞춰요
+    body.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      lastTouch = { id: e.changedTouches[0].identifier, at: e.timeStamp };
+      if (drag && drag.touchId == null) drag.touchId = lastTouch.id;
+    }, { passive: true });
+    this._offTouch?.(); // 다시 그릴 때 문서에 붙인 것은 떼고 새로
+    const tMove = (e) => {
+      const t = drag?.viaTouch && tOf(e); if (!t) return;
+      clearTimeout(drag.tmo); drag.tmo = null;
+      drag.lx = t.clientX; drag.ly2 = t.clientY;
+      this.o.onDrag.move(t.clientX, t.clientY, this.selection);
+    };
+    const tEnd = (e) => { const t = drag?.viaTouch && tOf(e); if (t) finish({ clientX: t.clientX, clientY: t.clientY }); };
+    const tCancel = (e) => { if (drag?.viaTouch && tOf(e)) finish(null); };
+    document.addEventListener('touchmove', tMove, { passive: true });
+    document.addEventListener('touchend', tEnd, { passive: true });
+    document.addEventListener('touchcancel', tCancel, { passive: true });
+    this._offTouch = () => { document.removeEventListener('touchmove', tMove); document.removeEventListener('touchend', tEnd); document.removeEventListener('touchcancel', tCancel); };
     const up = (e) => {
-      if (!drag || e.pointerId !== drag.id) return;
-      const d = drag; drag = null;
+      if (!drag || e.pointerId !== drag.id || drag.viaTouch) return;
+      // 끄는 중에 iPad가 포인터를 끊어도(pointercancel) 손가락·펜슬은 아직 닿아 있을 수 있어요: 터치로 이어서 끌어요 (12/6)
+      if (e.type === 'pointercancel' && drag.mode === 'drag' && drag.touchId != null) {
+        const d = drag; d.viaTouch = true; d.lx = d.lx ?? e.clientX; d.ly2 = d.ly2 ?? e.clientY;
+        d.tmo = setTimeout(() => { if (drag === d) finish(null); }, 250); // 터치도 안 이어지면 그때 취소
+        return;
+      }
+      finish(e.type === 'pointercancel' ? null : e);
+    };
+    const finish = (e) => {
+      const d = drag; drag = null; body._dragging = false;
+      if (!d) return;
+      clearTimeout(d.tmo);
       if (d.mode) setTimeout(() => (suppressClick = false), 300);
-      if (d.mode === 'drag') this.o.onDrag.drop(e.type === 'pointercancel' ? null : e.clientX, e.clientY, this.selection);
+      if (d.mode === 'drag') this.o.onDrag.drop(e ? e.clientX : null, e ? e.clientY : null, this.selection);
       if (d.mode === 'scroll' && Math.abs(d.vy) > 0.05) {
         // 손을 떼면 미끄러지듯 조금 더 스크롤
         let v = d.vy * 16, last = performance.now();
