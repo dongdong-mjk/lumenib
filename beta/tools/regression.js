@@ -1242,7 +1242,7 @@ export async function run() {
       return true;
     } finally { db.close(); }
   });
-  await check('베타 ↔ 실제 사이트(12/6): 실제(옛 코드)가 옛 키에 쓴 새 노트를 베타가 받아들임 · 베타에서만 쓰고 옛 키에 못 적은 노트도 안 잃음 · 옛 코드가 지운 노트는 빠짐 · 합친 결과를 옛 키에 다시 적음', async () => {
+  await check('베타 ↔ 실제 사이트(12/6): 실제(옛 코드)가 옛 키에 쓴 새 노트·고친 제목과 손글씨를 베타가 받아들임 · 베타에서만 쓰고 옛 키에 못 적은 노트도 안 잃음 · 옛 코드가 지운 노트는 빠짐 · 합친 결과를 옛 키에 다시 적음', async () => {
     const K = 'lumenib.v1.notes', mk = (id, t, ms) => ({ id, date: '2026-12-06', title: t, passages: [], pages: [{ strokes: [] }], citations: [], updatedAt: String(ms), createdAt: ms });
     S.__setMirror(true);
     const ids = [];
@@ -1268,12 +1268,15 @@ export async function run() {
       const old = JSON.parse(localStorage.getItem(K)).filter((n) => n.id !== gone.id);
       const r = mk('chk-mix-r-' + t0, '실제 사이트에서 쓴 노트', t0 + 5); ids.push(r.id);
       old.unshift(r);
+      const ea = old.find((n) => n.id === a.id); ea.title = '실제에서 고친 제목'; ea.pages[0].strokes = [{ tool: 'pen', color: '#000', size: 2, pts: [[10, 10, 0.5], [60, 60, 0.5]] }]; ea.updatedAt = String(t0 + 9);
       localStorage.setItem(K, JSON.stringify(old));
       // 다시 베타로
       await S.loadNotes();
       if (!S.getNote(r.id)) return '실제 사이트에서 쓴 노트가 베타에 안 보여요';
       if (!S.getNote(b.id)) return '베타에서만 쓴 노트가 사라졌어요';
       if (S.getNote(gone.id)) return '옛 코드가 지운 노트가 되살아났어요';
+      const ga = S.getNote(a.id);
+      if (ga.title !== '실제에서 고친 제목' || ga.pages?.[0]?.strokes?.length !== 1) return '실제 사이트에서 고친 제목·손글씨가 베타에 안 들어와요: ' + ga.title;
       await S.notesSaved();
       const back = JSON.parse(localStorage.getItem(K) || '[]');
       if (!back.some((n) => n.id === b.id) || !back.some((n) => n.id === r.id)) return '합친 결과를 옛 키에 다시 안 적어요';
