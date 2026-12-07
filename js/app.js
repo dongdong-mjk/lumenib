@@ -1140,7 +1140,7 @@ function SettingsScreen(arg = {}) {
       const login = C.enabled && Object.values(C.loginOptions).some(Boolean);
       const acct = u
         ? stGroup('계정', [stRow({ act: 'go-info', title: esc(C.displayName()), sub: esc([C.providerName() && C.providerName() + ' 계정', u.email].filter(Boolean).join(' · ')), chev: true })])
-        : login ? stGroup('계정', [stRow({ title: '로그인하고 노트 보관하기', sub: 'iPad를 바꾸거나 앱을 지워도 노트가 남아요.', btn: '로그인', btnAct: 'login', primary: true })]) : '';
+        : login ? stGroup('계정', [stRow({ title: '로그인하고 노트 보관하기', sub: localNotesSub(), btn: '로그인', btnAct: 'login', primary: true })]) : '';
       const keep = u ? stGroup('노트 보관', [stRow({ title: esc(syncLine().split(' · ')[0] || '모두 보관했어요'), sub: C.syncStatus().lastSync ? `마지막 보관 · ${relTime(C.syncStatus().lastSync)}` : '', btn: '지금 보관하기', btnAct: 'sync' })]) : '';
       const privacy = stGroup('개인정보', [stRow({ act: 'track', title: '앱 사용 기록 보내기', sub: '앱을 더 편하게 고치는 데 써요. 손글씨와 노트 내용은 보내지 않아요.', toggle: trackingPref() })]);
       return acct + keep + privacy;
@@ -1744,7 +1744,7 @@ function accountHTML() {
   if (!C.enabled || !Object.values(C.loginOptions).some(Boolean)) return '';
   const u = C.currentUser();
   if (!u) {
-    return `<button class="toggle-row" data-act="login"><span>로그인하고 노트 보관하기<small class="toggle-sub">iPad를 바꾸거나 앱을 지워도 내가 쓴 노트가 남아요</small></span>${icon.chevRight}</button>`;
+    return `<button class="toggle-row" data-act="login"><span>로그인하고 노트 보관하기<small class="toggle-sub">${localNotesSub()}</small></span>${icon.chevRight}</button>`;
   }
   const st = C.syncStatus();
   const ago = st.lastSync ? relTime(st.lastSync) : '';
@@ -1992,9 +1992,10 @@ function paperMenu(anchor, cur, onPick) {
 
 // 로그인 안 한 사람: 노트가 이 iPad에만 있다는 안내 (12/7 민정님)
 const localNoteCount = () => S.allNotes().filter((n) => !n.seed).length;
+const localNotesSub = () => { const n = localNoteCount(); return (n ? `지금 노트 ${n}편이 이 iPad에만 있어요.` : '노트는 이 iPad에만 저장돼요.') + ' 로그인하면 iPad를 바꾸거나 앱을 지워도 남아요.'; };
 function localNotesLine() {
   const n = localNoteCount();
-  return n ? `노트 ${n}편이 이 iPad에만 있어요 · 로그인하면 보관돼요` : '로그인하면 노트를 보관해요';
+  return n ? `노트 ${n}편 · 이 iPad에만 있어요` : '노트는 이 iPad에만 저장돼요';
 }
 // 노트를 3편째(이미 3편 넘게 있으면 다음 새 노트) 만들 때 한 번만
 const NUDGE_KEY = 'lumenib.localNudge';
