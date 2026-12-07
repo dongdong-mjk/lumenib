@@ -1697,6 +1697,20 @@ final class NoteInkView: UIView {
     private var carryBox: CALayer?
     private var carried: Set<Int> = []
     private var carryFrom = -1
+    /// 올가미로 옮기기·크기·돌리기 (12/7): 고른 획 층을 판 안 제자리에 둔 채 변환만 줘요 (틀 층에 넣으면 형광펜 곱하기가 빠져요).
+    /// m: 종이 단위 [a, b, c, d, tx, ty] (웹 좌표), nil이면 원래대로
+    func selTransform(ids: [Int], m: [Double]?) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for id in ids {
+            guard let l = layers[id] else { continue }
+            guard let m, m.count == 6 else { l.setAffineTransform(.identity); continue }
+            let k = layerScale[id] ?? scale
+            let mt = CGAffineTransform(a: m[0], b: m[1], c: m[2], d: m[3], tx: m[4] * Double(k), ty: m[5] * Double(k))
+            let p = l.position
+            l.setAffineTransform(CGAffineTransform(translationX: p.x, y: p.y).concatenating(mt).concatenating(CGAffineTransform(translationX: -p.x, y: -p.y)))
+        }
+        CATransaction.commit()
+    }
     func carryBegin(page i: Int, ids: [Int]) {
         carryEnd()
         guard let pl = pageLayer[i] else { return }

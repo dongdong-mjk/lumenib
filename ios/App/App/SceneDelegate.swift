@@ -82,6 +82,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         webView?.configuration.userContentController.add(self, name: "lumenibCanvas")
         // 인용 끌 때 같이 가는 글씨를 앱이 옮길 수 있다는 표시 (웹은 이 통로가 있으면 noteCarry를 보내요, 11/25)
         webView?.configuration.userContentController.add(self, name: "lumenibCarry")
+        webView?.configuration.userContentController.add(self, name: "lumenibSelXform") // 올가미로 옮길 때 고른 글씨를 앱 판 안에서 같이 (12/7)
         webView?.configuration.userContentController.add(self, name: "lumenibLasso") // 올가미 메뉴·색 창을 앱이 글씨 위에 그려요 (12/7)
         // 두 손가락 확대 동안 종이 칸(웹 화면 포함)을 앱이 직접 키워요. 웹은 이 통로가 있으면 스스로 키우지 않아요 (11/25)
         webView?.configuration.userContentController.add(self, name: "lumenibPinch")
@@ -908,6 +909,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         if action == "ctxMenu" { presentCtxMenu(body); return } // 길게 누른 분류 칩: iPad 기본 메뉴 (12/5)
         if action == "keepAwake" { UIApplication.shared.isIdleTimerDisabled = (body["value"] as? Bool) ?? false; return } // 노트 쓰는 동안 화면 켜 두기 (설정, 11/26)
         if action == "lassoMenu" { showLassoMenu(body); return }
+        if action == "selXform" { noteInk.selTransform(ids: (body["ids"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }, m: (body["m"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue }); return }
         if action == "penSettings" { presentPenSettings(body); return }
         if action == "sizeSlider" { presentSizeSlider(body); return }
         if action == "slider" { showWebSlider(body); return }
