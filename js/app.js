@@ -1128,7 +1128,7 @@ function SettingsScreen(arg = {}) {
         <span class="st-acct-t"><b>${u ? esc(C.displayName()) : '로그인하지 않았어요'}</b><span>${u ? esc(syncLine()) : localNotesLine()}</span></span>${ST_CHEV}</button>
       <nav class="st-menu">${leftItems.map(([k, l]) => `<button class="st-mi${top === k ? ' on' : ''}" data-go="${k}">${l}</button>`).join('')}</nav>
       <div class="st-fill"></div>
-      <div class="st-ver">lumenib ${APP_VERSION}</div>${IS_BETA && S.storeInfo ? `<div class="st-ver st-diag">${esc(S.storeInfo())}</div>` : ''}`;
+      <div class="st-ver">lumenib ${APP_VERSION}</div>${IS_BETA && S.storeInfo ? `<div class="st-ver st-diag">${esc(S.storeInfo())}${C.currentUser() && C.downloadInfo ? ' · ' + esc(C.downloadInfo()) : ''}</div>` : ''}`;
   }
   function headHTML() {
     const back = ST_PARENT[st.page];
@@ -1233,7 +1233,7 @@ function SettingsScreen(arg = {}) {
     on('go-pencil', () => goPage('pencil'));
     ['terms', 'privacy', 'bible', 'licenses'].forEach((k) => on('go-' + k, () => goPage(k)));
     on('login', () => openLogin());
-    on('sync', async (e) => { const b = e.currentTarget; b.classList.add('busy'); await C.sync(); render(); });
+    on('sync', async (e) => { const b = e.currentTarget; b.classList.add('busy'); await C.sync({ force: true }); render(); });
     on('track', () => { setTrackingPref(!trackingPref()); render(); });
     on('logout', () => stConfirm('로그아웃할까요?', '이 기기에서만 노트가 빠지고, 보관한 노트는 그대로 남아요. 다시 로그인하면 돌아와요.', '로그아웃', async () => {
       if (await C.signOut()) { go('home'); toast('로그아웃했어요'); return; }

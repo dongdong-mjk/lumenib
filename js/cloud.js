@@ -116,7 +116,7 @@ async function afterLogin(u) {
     const moved = S.adoptUnowned(u.id);
     emit('user');
     if (moved) ui.toast(`이 기기의 노트 ${moved}편을 내 계정에 보관해요`);
-    await sync();
+    await sync({ force: true });
   } finally { loggingIn = false; }
 }
 
@@ -246,21 +246,52 @@ export function avatarUrl() {
 
 // ---------- 동기화 ----------
 const path = (id) => `${user.id}/${id}.json.gz`;
+// 서버에서 내려받은 양 (베타 설정 맨 아래 한 줄에 보여요, 12/7: Supabase 전송량 점검용). 이번 실행 · 이 기기 누적
+const strSum = (t) => { let h = 0x811c9dc5; for (let k = 0; k < t.length; k++) { h ^= t.charCodeAt(k); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36) + t.length; };
+const DL_KEY = 'lumenib.dlBytes';
+const dl = { run: 0, runFiles: 0, total: (() => { try { return Number(localStorage.getItem(DL_KEY)) || 0; } catch { return 0; } })() };
+function countDl(blob) {
+  const b = blob?.size || 0; dl.run += b; dl.runFiles++; dl.total += b;
+  try { localStorage.setItem(DL_KEY, String(dl.total)); } catch {}
+}
+export const downloadInfo = () => `받음 이번 ${(dl.run / 1024).toFixed(0)}KB(${dl.runFiles}개) · 누적 ${(dl.total / 1048576).toFixed(1)}MB`;
 
 // 읽기 기록 · 북마크: 계정 폴더의 파일 하나 (_bible.json.gz). 받아서 합치고, 기기 쪽이 더 새것이 있으면 올려요
 let bibleDirty = false;
 async function syncBible() {
   if (!user) return false;
   const file = `${user.id}/_bible.json.gz`;
-  let remote = null;
-  const { data, error } = await sb.storage.from(BUCKET).download(file);
-  if (!error && data) remote = JSON.parse(await gunzip(data));
-  const { changedLocal, needUpload } = S.mergeBibleLog(remote);
-  if (needUpload || !remote) {
+  // 서버 파일이 지난번 맞춘 뒤로 그대로면 다시 받지 않아요 (목록의 파일 정보만 봐요, 12/7 전송량 줄이기).
+  // 그때 기기 쪽 기록 모양(sum)도 같이 적어 두어서, 기기에서 바뀐 게 있으면 올리기만 해요
+  const tagKey = 'lumenib.bibleTag.' + user.id;
+  const fileTag = async () => {
+    const { data: ls } = await sb.storage.from(BUCKET).list(user.id, { search: '_bible.json.gz', limit: 5 });
+    const m = (ls || []).find((f) => f.name === '_bible.json.gz');
+    return m ? `${m.updated_at || ''}|${m.metadata?.eTag || ''}|${m.metadata?.size || ''}` : '';
+  };
+  const sum = () => strSum(JSON.stringify(S.bibleLogSnapshot()));
+  const tag = await fileTag();
+  let saved = ''; try { saved = localStorage.getItem(tagKey) || ''; } catch {}
+  const same = !!tag && saved.startsWith(tag + '#');
+  let changedLocal = false, needUpload;
+  if (same) needUpload = saved !== tag + '#' + sum();
+  else {
+    let remote = null;
+    if (tag) {
+      const { data, error } = await sb.storage.from(BUCKET).download(file);
+      if (!error && data) { countDl(data); remote = JSON.parse(await gunzip(data)); }
+    }
+    ({ changedLocal, needUpload } = S.mergeBibleLog(remote));
+    if (!remote) needUpload = true;
+  }
+  let newTag = tag;
+  if (needUpload) {
     const body = await gzip(JSON.stringify(S.bibleLogSnapshot()));
     const { error: e2 } = await sb.storage.from(BUCKET).upload(file, body, { upsert: true, contentType: 'application/gzip' });
     if (e2) throw e2;
+    newTag = await fileTag().catch(() => '');
   }
+  try { if (newTag) localStorage.setItem(tagKey, newTag + '#' + sum()); else localStorage.removeItem(tagKey); } catch {}
   bibleDirty = false;
   if (changedLocal) emit('bible');
   return changedLocal;
@@ -317,10 +348,19 @@ async function upload(n) {
   }
 }
 
-async function download(id) {
-  const { data, error } = await sb.storage.from(BUCKET).download(path(id));
-  if (error) throw error;
-  return JSON.parse(await gunzip(data));
+// 같은 파일을 받는 중이면 새로 받지 않고 그걸 같이 기다려요 (12/7)
+const inflight = new Map();
+function download(id) {
+  const p = path(id);
+  if (inflight.has(p)) return inflight.get(p).then((t) => JSON.parse(t));
+  const job = (async () => {
+    const { data, error } = await sb.storage.from(BUCKET).download(p);
+    if (error) throw error;
+    countDl(data);
+    return gunzip(data);
+  })().finally(() => inflight.delete(p));
+  inflight.set(p, job);
+  return job.then((t) => JSON.parse(t));
 }
 
 // ---------- 노트 분류 (12/5): 표 categories (계정마다, 지운 분류는 deleted 표시) ----------
@@ -396,14 +436,38 @@ export async function pushNow() {
       setStatus(e.quota ? 'quota' : navigator.onLine === false ? 'offline' : 'error');
       if (e.quota) ui.toast('보관 용량(500MB)이 다 찼어요. 이 기기에는 계속 저장돼요', 4000);
     } finally { running = null; }
-    if (stale) setTimeout(() => sync().catch(() => {}), 0);
+    if (stale) setTimeout(() => sync({ force: true }).catch(() => {}), 0);
   })();
   return running;
 }
 
 // 서버 → 기기, 그다음 기기 → 서버
 // skipId: 지금 열려 있는 노트는 바꾸지 않아요 (쓰는 중에 내용이 바뀌면 안 되니까)
-export async function sync({ skipId } = {}) {
+// 한 번에 하나만 (12/7: 홈 다시 그리기·저장소 다시 읽기 등이 겹쳐 동기화가 한꺼번에 수십 개 돌면서 같은 손글씨 파일을 수백 번 받았어요).
+// 도는 중에 또 부르면 새로 시작하지 않고, 끝난 뒤 한 번만 더 해요. 바로 전에 끝났으면(5초 안) 건너뛰어요 (force면 그래도 해요)
+let syncing = null, syncAgain = null, lastPull = 0, listed = false; // listed: 지금 도는 동기화가 서버 목록을 이미 읽었는지
+const SYNC_GAP = 5000;
+export function sync(opts = {}) {
+  if (!user) return Promise.resolve(0);
+  if (syncing) { if (listed) syncAgain = { ...(syncAgain || {}), ...opts }; return syncing; } // 목록을 읽기 전이면 지금 도는 게 최신을 봐요
+  if (!opts.force && Date.now() - lastPull < SYNC_GAP) return Promise.resolve(0);
+  syncing = (async () => {
+    let total = 0, o = opts;
+    try {
+      for (let i = 0; i < 2 && o; i++) { // 처음 한 번 + 도는 중에 다시 불렸으면 한 번 더
+        syncAgain = null; listed = false;
+        total += await syncOnce(o);
+        lastPull = Date.now();
+        o = syncAgain;
+      }
+    } finally { syncing = null; syncAgain = null; }
+    return total;
+  })();
+  return syncing;
+}
+export const __syncReset = () => { lastPull = 0; }; // 회귀 점검용
+export const __syncIdle = () => syncing || Promise.resolve(); // 회귀 점검용: 도는 동기화가 끝날 때까지
+async function syncOnce({ skipId } = {}) {
   if (!user) return 0;
   if (running) await running;
   setStatus('syncing');
@@ -412,6 +476,7 @@ export async function sync({ skipId } = {}) {
   try {
     const { data: rows, error } = await sb.from('notes').select('id, updated_ms, deleted');
     if (error) throw error;
+    listed = true;
     const local = new Map(S.ownedBy(user.id).map((n) => [n.id, n]));
     // 열려 있는 노트는 어떤 경우에도 서버 것으로 바꾸지 않아요 (쓰는 중에 바뀌면 획이 사라져요, 12/6 민정님). 닫은 뒤 다음 동기화 때 맞춰요
     const busy = new Set([skipId, ...(ui.openNoteIds?.() || [])].filter(Boolean));
