@@ -400,7 +400,19 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             // 방금 뗀 획이 판에 들어오면, 같은 화면 갱신 안에서 임시 획을 지워요 (둘이 겹쳐 잠깐 굵어 보이던 것)
             CATransaction.begin(); CATransaction.setDisableActions(true)
             // 방금 뗀 획이면 쓰는 동안 그린 그림 자체를 판으로 옮겨요 (교체 없음)
-            let adopt = add.count == 1 && inkOverlay.hasPending ? inkOverlay.takeOldestPending() : nil
+            // 새 웹은 판에 넣은 획의 번호(tok: 획 id → 번호)를 같이 보내요. 그 번호의 임시 획만 판으로 옮겨요 (12/6)
+            let toks = (b["tok"] as? [String: Any])?.compactMapValues { ($0 as? NSNumber)?.intValue } ?? [:]
+            var adopt: CAShapeLayer? = nil
+            var tokDone: [CAShapeLayer] = []
+            if !toks.isEmpty {
+                webTok = true
+                for (k, t) in toks {
+                    guard let l = inkTok.removeValue(forKey: t) else { continue }
+                    if add.count == 1, add[k] != nil, adopt == nil, let got = inkOverlay.take(l) { adopt = got } else { tokDone.append(l) }
+                }
+            } else if add.count == 1 && inkOverlay.hasPending && !tokWait { // 번호 기다리는 획이 있으면 짐작하지 않아요
+                adopt = inkOverlay.takeOldestPending()
+            }
             var clip: [Int: [CGRect]] = [:]
             for (k, v) in b["clip"] as? [String: Any] ?? [:] {
                 guard let id = Int(k), let arr = v as? [[Any]] else { continue }
@@ -410,7 +422,8 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
                 }
             }
             noteInk.apply(page: i, ids: ids, add: add, rect: r, scale: CGFloat((b["scale"] as? NSNumber)?.doubleValue ?? 1), clip: clip, adopt: adopt, adoptFrom: inkOverlay)
-            if adopt == nil && !add.isEmpty && inkOverlay.hasPending { inkOverlay.handOffOldest() }
+            if !toks.isEmpty { for l in tokDone { inkOverlay.drop(l) } } // 판이 그 획을 새로 그렸어요
+            else if adopt == nil && !add.isEmpty && inkOverlay.hasPending && !tokWait { inkOverlay.handOffOldest() }
             CATransaction.commit()
         case "noteHole":
             if !pinchLifted, noteInkOn, noteInk.window == nil || noteInk.layer.superlayer == nil { attachNoteInk(area: noteArea.isEmpty ? inkConfig.area : noteArea) } // 끄는 동안 종이 스크롤이 바뀌었으면 다시 붙여요
@@ -468,6 +481,10 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
 
     // MARK: 필기만 네이티브 (웹 노트 위에서 애플펜슬 펜·형광펜)
     private let inkOverlay = WebInkOverlay()
+    private var inkTokSeq = 0
+    private var webTok = false // 웹이 번호 방식을 아는지 (옛 웹이면 예전 방식 그대로)
+    private var tokWait: Bool { webTok && !inkTok.isEmpty }
+    private var inkTok: [Int: CAShapeLayer] = [:] // 번호 → 웹 소식을 기다리는 임시 획 (12/6)
     // 펜을 떼지 않고 멈추면 웹의 도형 인식으로 도형 점을 받아 와요
     private func handleHold(_ pts: [SIMD3<Double>]) {
         let flat = pts.flatMap { [($0.x * 10).rounded() / 10, ($0.y * 10).rounded() / 10, ($0.z * 100).rounded() / 100] }
@@ -648,12 +665,28 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             // 웹이 노트에 넣어 다시 그린 다음에 지워서 깜빡이지 않게
             let shaped = inkOverlay.shaped
             let kept = inkOverlay.commit()
-            webView?.evaluateJavaScript("window.lumenibInk && window.lumenibInk(\(json), {shape: \(shaped)})") { [weak self] r, _ in
-                // 웹이 획을 못 받았으면(예: 종이 밖) 바로 지워요
-                if (r as? Bool) == false { self?.inkOverlay.drop(kept) }
+            // 획마다 번호를 붙여 넘겨요 (12/6). 새 웹은 그 번호로 받았는지·판에 넣었는지 알려 줘서, 앱은 그 획만 옮기거나 지워요.
+            // 예전엔 "가장 오래된 임시 획"으로 짐작해서, 빠르게 쓰다 한 획이 거절되면 다음 획과 엇갈려 획이 사라졌어요
+            inkTokSeq += 1
+            let tok = inkTokSeq
+            inkTok[tok] = kept
+            webView?.evaluateJavaScript("window.lumenibInk && window.lumenibInk(\(json), {shape: \(shaped), tok: \(tok)})") { [weak self] r, _ in
+                guard let self else { return }
+                if (r as? Bool) == false { self.inkTok[tok] = nil; self.inkOverlay.drop(kept); return } // 웹이 못 받았어요(예: 종이 밖)
+                if (r as? String) == "tok" {
+                    self.webTok = true
+                    // 새 웹: 판에 넣었다는 소식(notePage tok · inkDrawn tok)을 기다려요. 그래도 안 오면 5초 뒤에 지워요
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                        guard let self, self.inkTok[tok] != nil else { return }
+                        self.inkTok[tok] = nil; self.inkOverlay.drop(kept)
+                    }
+                } else {
+                    // 옛 웹(번호를 모름): 예전처럼
+                    self.webTok = false
+                    self.inkTok[tok] = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.inkOverlay.drop(kept) }
+                }
             }
-            // 웹이 "다 그렸어요"(inkDrawn)를 보내면 지워요. 소식이 없어도 0.6초 뒤엔 지워요
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.inkOverlay.drop(kept) }
         }
     }
 
@@ -807,7 +840,10 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         if action == "sizeSlider" { presentSizeSlider(body); return }
         if action == "slider" { showWebSlider(body); return }
         if action == "sliderRemove" { removeWebSlider(body["id"] as? String); return }
-        if action == "inkDrawn" { inkOverlay.dropOldestPending(immediately: noteInkOn); return } // 글씨 판이 있으면 같은 그림이라 바로 바꿔요 (겹쳐 진해지지 않게)
+        if action == "inkDrawn" {
+            if let t = (body["tok"] as? NSNumber)?.intValue { if let l = inkTok.removeValue(forKey: t) { inkOverlay.dropSoft(l, immediately: noteInkOn) }; return } // 그 번호의 획만
+            if !tokWait { inkOverlay.dropOldestPending(immediately: noteInkOn) }; return
+        } // 글씨 판이 있으면 같은 그림이라 바로 바꿔요 (겹쳐 진해지지 않게)
         if action == "inkConfig" {
             let c = WebInkConfig(body)
             inkConfig = c

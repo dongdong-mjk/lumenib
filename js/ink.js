@@ -250,6 +250,9 @@ export class Paper {
     let b = -1;
     for (const q of this.note.pages[0].strokes) { const bx = strokeBox(q); if (bx[3] > b) b = bx[3]; }
     for (const c of this.note.citations) { const bx = this.citeBox(c); const y1 = bx ? bx[3] : c.y + 46 + (c.text?.length || 1) * 20; if (y1 > b) b = y1; }
+    // 본문 칸 끝도 쓴 곳처럼 쳐요: 본문이 길면 쓰기 전에도 그 아래 빈 종이가 한 장 더 있어요 (12/5)
+    const lt = this.pages?.[0]?.linesTop;
+    if (this.note.passages?.length && lt > b) b = lt;
     if (b < 0) return 1;
     return Math.floor(b / PAGE_H) + 1 + (this.readonly || this.note.readonlySeed ? 0 : 1);
   }
@@ -979,7 +982,7 @@ export class Paper {
     const sel = this.selection && this.selection.page === page.i ? this.selection : null, hid = this._hidden;
     const list = this.note.pages[page.i].strokes.filter((q) => !(sel && sel.set.has(q)) && !hid?.has(q));
     const sent = page._nsent || (page._nsent = new Set());
-    const ids = [], add = {}, clip = {};
+    const ids = [], add = {}, clip = {}, tok = {};
     const cover = this.citeCoverBoxes(page); // 인용 묶음 글씨는 위에 겹친 인용 자리에서 안 보여요
     for (const q of [...list.filter((x) => x.tool === 'hl'), ...list.filter((x) => x.tool !== 'hl')]) {
       const id = nativeId(q);
@@ -990,10 +993,11 @@ export class Paper {
       const sig = q.pts.length + ',' + q.pts[0] + ',' + q.pts[1] + ',' + q.pts[q.pts.length - 2] + ',' + q.color + ',' + q.w;
       const fresh = _nsig.get(q) !== sig;
       _nsig.set(q, sig);
+      if (_ntok.has(q)) { tok[id] = _ntok.get(q); _ntok.delete(q); }
       if (!sent.has(id) || fresh) add[id] = { tool: q.tool, color: q.color, w: q.w, a: q.a, st: q.st, sh: q.sh ? 1 : 0, ps: q.ps, po: q.po, sv: q.sv, pts: q.pts };
     }
     page._nsent = new Set(ids);
-    h.postMessage({ action: 'notePage', i: page.i, ids, add, clip, rect: this.nativeRect(page), scale: this.scale });
+    h.postMessage({ action: 'notePage', i: page.i, ids, add, clip, rect: this.nativeRect(page), scale: this.scale, ...(Object.keys(tok).length ? { tok } : {}) });
   }
   // 종이 자리 (종이 스크롤 안쪽 좌표)
   nativeRect(page) {
@@ -1987,6 +1991,7 @@ export class Paper {
     if (shaped) s.sh = 1;
     this.pagePush(page.i);
     s.t = Date.now();
+    if (opts?.tok != null) _ntok.set(s, opts.tok);
     this.note.pages[page.i].strokes.push(s);
     if (s.tool === 'hl' && opts?.fadeIn) this.fadeInHl(page, s, opts.fadeIn);
     else this.drawAdded(page, s);
@@ -2223,6 +2228,8 @@ const _penPath = new WeakMap();
 // 앱 글씨 판에서 획을 알아보는 번호 (획 객체마다 하나, 저장되지 않아요)
 const _nid = new WeakMap(); let _nidSeq = 0;
 const _nsig = new WeakMap(); // 앱에 보낸 획의 모양 요약
+// 앱이 붙여 보낸 획 번호(tok): 웹이 노트에 넣은 그 획을 앱에 알려 줄 때 같이 보내요 (12/6, 빠르게 쓸 때 임시 획 짝이 엇갈려 획이 사라지던 것)
+const _ntok = new WeakMap();
 const nativeId = (s) => { let id = _nid.get(s); if (!id) { id = ++_nidSeq; _nid.set(s, id); } return id; };
 // 종이 위 본문 칸 (본문 칸 · 편집 미리 보기 같은 모양). items: [{ p, dash } | { slot: true }]
 function passagesHTML(items) {
