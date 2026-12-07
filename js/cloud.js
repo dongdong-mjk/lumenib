@@ -216,7 +216,7 @@ export async function deleteAccount() {
 export function displayName() {
   if (!user) return '';
   const m = user.user_metadata || {};
-  return m.full_name || m.name || m.nickname || m.preferred_username || user.email || '내 계정';
+  return m.lumenib_name || m.full_name || m.name || m.nickname || m.preferred_username || user.email || '내 계정'; // lumenib_name: 설정에서 직접 바꾼 이름 (12/8)
 }
 export function providerName() {
   // app_metadata.provider는 계정을 처음 만든 방식이라, 같은 이메일로 다른 방식(구글↔카카오)으로 들어오면 틀려요.
@@ -526,6 +526,15 @@ export async function setAvatar(blob) {
   if (e3) throw e3;
   user = u.user; emit('user');
   removeAvatarFiles(path).catch(() => {});
+}
+// 이름 바꾸기 (12/8 설정 v6): 계정 정보(user_metadata)에 남겨요. 20자까지
+export async function setDisplayName(name) {
+  if (!user) throw new Error('login');
+  const v = String(name || '').trim().slice(0, 20);
+  if (!v) throw new Error('empty');
+  const { data: u, error } = await sb.auth.updateUser({ data: { lumenib_name: v } });
+  if (error) throw error;
+  user = u.user; emit('user');
 }
 export async function clearAvatar() {
   if (!user) return;

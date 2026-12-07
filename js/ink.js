@@ -1,7 +1,9 @@
 // 손글씨 노트 종이: 펜 · 형광펜 · 지우개 · 올가미
 // 좌표는 종이 기준 논리 단위(폭 726)로 저장하고, 화면 크기에 맞춰 늘리고 줄여요.
 import { esc, toast } from './util.js';
-import { refText } from './bible.js';
+import { refText, trName, trOf } from './bible.js';
+// 본문 · 인용 제목 뒤 역본 (12/8 피그마 Passage Block: 12/16 Regular text/tertiary, 6 띄움, 늘 보여요)
+const trTag = (p) => `<span class="pb-tr">${esc(trName(trOf(p)))}</span>`;
 import { settings } from './store.js';
 import { getStroke, getStrokePoints } from './vendor/perfect-freehand.js';
 
@@ -358,7 +360,7 @@ export class Paper {
         const r = document.createElement('button');
         r.className = 'pb-ref';
         r.setAttribute('aria-label', `${refText(p)} 성경에서 보기`);
-        r.innerHTML = `<span>${esc(refText(p))}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>`;
+        r.innerHTML = `<span>${esc(refText(p))}</span>${trTag(p)}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>`;
         r.style.top = (top - 4) + 'px';
         r.addEventListener('pointerdown', (e) => e.stopPropagation());
         r.addEventListener('click', () => this.onPassageOpen(p));
@@ -493,7 +495,7 @@ export class Paper {
       if (c.w) { el.style.right = 'auto'; el.style.width = c.w + 'px'; } // 너비를 바꾼 인용 (세로는 내용만큼)
       if (c.x != null) el.style.left = c.x + 'px';
       citeEls.set(c, el);
-      el.innerHTML = `<h5>${esc(refText(c))}</h5>${(c.text || []).map((v) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}`;
+      el.innerHTML = `<h5>${esc(refText(c))}${trTag(c)}</h5>${(c.text || []).map((v) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}`;
       page.inner.appendChild(el);
       if (!this.readonly) this.addCiteHandle(page, c, el);
     });
@@ -572,7 +574,7 @@ export class Paper {
     citeUis.set(c, u);
     u.style.top = c.y + 'px';
     u.style.right = (PAGE_W - citeX(c) - citeW(c) + 5) + 'px';
-    u.innerHTML = `<button class="cite-ref" aria-label="${esc(refText(c))} 성경에서 보기"><span>${esc(refText(c))}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button><button class="cite-grip" aria-label="옮기기"><svg width="18" height="18" viewBox="0 0 24 24" fill="#555"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button><button class="cite-x" aria-label="빼기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
+    u.innerHTML = `<button class="cite-ref" aria-label="${esc(refText(c))} 성경에서 보기"><span>${esc(refText(c))}</span>${trTag(c)}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button><button class="cite-grip" aria-label="옮기기"><svg width="18" height="18" viewBox="0 0 24 24" fill="#555"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button><button class="cite-x" aria-label="빼기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
     page.ui.appendChild(u);
     // 제목 단추는 상자 왼쪽 위(제목 글자 자리)에: 손잡이 묶음 기준으로 왼쪽으로 (12/3)
     const refBtn = u.querySelector('.cite-ref');
@@ -2536,7 +2538,7 @@ const nativeId = (s) => { let id = _nid.get(s); if (!id) { id = ++_nidSeq; _nid.
 function passagesHTML(items) {
   return items.map((it) => it.slot
     ? '<div class="pe-slot">왼쪽 성경에서 추가할 구절을 골라주세요</div>'
-    : `<h4><span class="pb-t">${esc(refText(it.p))}</span></h4>
+    : `<h4><span class="pb-t">${esc(refText(it.p))}</span>${trTag(it.p)}</h4>
         <div class="passage-verses${it.dash ? ' pe-dash' : ''}">${(it.p.text || []).map((v) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}</div>`).join('<div style="height:14px"></div>');
 }
 const citeRs = new WeakMap();

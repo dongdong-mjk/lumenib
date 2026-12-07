@@ -25,3 +25,5 @@ export const CONSENT = {
 // 웹(브라우저)에서는 안내가 뜨지 않아요. 자세한 건 README '앱 최소 빌드' 참고
 export const MIN_APP_BUILD = 95;
 export const FEATURE_MIN_BUILD = {};
+// 설정 > 앱 정보 '최신 버전이에요 / 새 버전이 있어요' 기준 (12/8). TestFlight에 새 빌드를 올리면 같이 올려요
+export const LATEST_APP_BUILD = 117;

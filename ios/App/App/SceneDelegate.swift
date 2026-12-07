@@ -92,6 +92,8 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         webView?.configuration.userContentController.add(self, name: "lumenibOAuth")
         // 카메라 권한 문구가 들어간 빌드라는 표시 (웹은 이게 있을 때만 "사진 찍기"를 보여 줘요, 11/26)
         webView?.configuration.userContentController.add(self, name: "lumenibCamera")
+        // 문의하기 (12/8): mailto 를 앱이 열고, 메일 앱이 없으면 웹에 알려 줘요 (웹이 주소를 복사해요)
+        webView?.configuration.userContentController.add(self, name: "lumenibMail")
         // 위 탭 바·설정 버튼을 앱이 그려요 (iPad 기본 유리 모양). 웹은 이 통로가 있으면 자기 탭 바를 숨겨요 (11/26)
         webView?.configuration.userContentController.add(self, name: "lumenibTopBar")
         webView?.configuration.userContentController.add(self, name: "lumenibTopIcons") // 노트 쓰기 · 검색 버튼도 앱이 그려요 (47~)
@@ -101,8 +103,12 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         webView?.configuration.userContentController.add(self, name: "lumenibMenuButton") // 메뉴 단추 자체를 앱이 그려요 (55~)
         // 설정 화면에 보이는 버전: 앱이 실제 버전·빌드 번호를 알려줘요 (예전엔 웹에 1.0 (40)으로 고정, 56~)
         let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") + " (" + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") + ")"
-        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", completionHandler: nil)
+        // 문의 메일에 넣을 기기 · iPadOS 버전 (12/8): 예) iPad13,1 · iPadOS 18.6
+        var sysInfo = utsname(); uname(&sysInfo)
+        let model = withUnsafePointer(to: &sysInfo.machine) { $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) } }
+        let device = (model.hasPrefix("x86") || model.hasPrefix("arm64") ? (ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? model) : model) + " · iPadOS " + UIDevice.current.systemVersion
+        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", completionHandler: nil)
         if let web = webView {
             topBar.frame = web.bounds
             topBar.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -939,6 +945,10 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         guard let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
         if message.name == "lumenibCanvas" { noteCanvasMessage(body); return }
         if action == "appleSignIn" { startAppleSignIn(); return }
+        if action == "mail", let s = body["url"] as? String, let u = URL(string: s) {
+            UIApplication.shared.open(u, options: [:]) { [weak self] ok in if !ok { self?.js("window.lumenibMailFailed && window.lumenibMailFailed()") } }
+            return
+        }
         if action == "oauth", let s = body["url"] as? String, let u = URL(string: s) { startWebAuth(u, scheme: (body["scheme"] as? String) ?? "lumenib"); return }
         if action == "topBar" {
             topBar.update(body); if let web = webView { web.bringSubviewToFront(topBar) }
