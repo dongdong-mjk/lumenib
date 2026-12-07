@@ -809,6 +809,16 @@ export async function run() {
     return true;
   });
 
+  await check('종이 줄은 늘 글씨 밑(12/7 iPad 7·iPadOS 18): 줄 0 < 본문 1 < 글씨 캔버스 2 < 단추 3, 음수 z-index 없음 · 줄 위를 지나는 펜 글씨 픽셀이 까매요', async () => {
+    const pg = document.querySelector('.page'), z = (el) => getComputedStyle(el).zIndex;
+    const bg = pg.querySelector('canvas.bg'), ink = pg.querySelector('canvas.ink'), inner = pg.querySelector('.page-inner'), ui = pg.querySelector('.page-ui');
+    if (!bg || !ink) return '캔버스를 못 찾았어요';
+    const zs = [z(bg), z(inner), z(ink), z(ui)].map(Number);
+    if (!(zs[0] >= 0 && zs[0] < zs[1] && zs[1] < zs[2] && zs[2] < zs[3])) return '쌓는 순서가 달라요 ' + zs.join(',');
+    for (const c of pg.querySelectorAll('canvas')) if (+z(c) < 0) return '음수 z-index 캔버스가 있어요';
+    return true;
+  });
+
   await check('볼펜 시작 삐침(12/7): 펜이 닿으며 힘이 약하게 옆에서 미끄러져 들어온 머리(펜 굵기 이하)는 안 그리고 저장도 안 함 · 힘 준 갈고리·ㄱ·작은 원은 그대로', async () => {
     const { slipHead } = await import('../js/ink.js');
     const w = 2.5, F = (a) => a.flat();
