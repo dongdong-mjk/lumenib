@@ -1352,6 +1352,28 @@ export async function run() {
       await S.notesSaved(); localStorage.removeItem(K); await S.loadNotes();
     }
   });
+  await check('로그인 안 한 사람 안내(12/7): 설정 계정 칸에 "노트 N편이 이 iPad에만 있어요" · 3편째 새 노트 때 [로그인] 안내 한 번만', async () => {
+    const made = [];
+    try {
+      while (S.allNotes().filter((n) => !n.seed).length < 3) made.push(S.newNote({ date: '2026-12-07', title: '점검 기기 노트', passages: [] }));
+      const N = S.allNotes().filter((n) => !n.seed).length;
+      window.__lumenibGo?.('settings'); await wait(600);
+      const line = $('.st-acct-t span')?.textContent || '';
+      if (line !== `노트 ${N}편이 이 iPad에만 있어요 · 로그인하면 보관돼요`) return '설정 계정 칸 문구가 달라요: ' + line;
+      window.__lumenibGo?.('home'); await wait(400);
+      localStorage.removeItem('lumenib.localNudge');
+      const t = $('#toast'); t.classList.remove('show');
+      window.__lumenibLocalNudge(); await wait(900);
+      if (!t.classList.contains('show') || !t.textContent.includes('노트가 이 iPad에만 있어요. 로그인하면 안전하게 보관돼요') || !/로그인/.test(t.querySelector('button')?.textContent || '')) return '3편째 안내가 안 떠요: ' + t.textContent;
+      t.classList.remove('show');
+      window.__lumenibLocalNudge(); await wait(900);
+      if (t.classList.contains('show')) return '안내가 또 떠요 (한 번만이어야)';
+      return true;
+    } finally {
+      made.forEach((n) => S.deleteNote(n.id)); await S.notesSaved();
+      localStorage.removeItem('lumenib.localNudge');
+    }
+  });
   await check('저장 실패 안내(12/6): 로그인 안 했으면 [로그인] 단추가 있는 토스트, 한 번만', async () => {
     const t = $('#toast');
     S.saveHooks.failed(new Error('quota')); await wait(100);
