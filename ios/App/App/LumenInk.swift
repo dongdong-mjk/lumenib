@@ -981,13 +981,12 @@ final class WebInkOverlay: UIView {
         // 뗀 획이 들어가는 바로 그 장의 형광펜 층(hlLayer) 안, 이미 그린 형광펜 바로 옆에서 그려요. 같은 층 안이라 쓰는 중과 뗀 뒤가 같은 방식으로 섞여요
         if config.tool == .highlighter, let h = blendHost as? NoteInkView, h.window != nil, !h.isHidden,
            let c = h.liveHighlightLayer(near: h.convert(pt ?? CGPoint(x: bounds.midX, y: bounds.midY), from: self)) {
-            hostBox.name = "livebox"
-            if hostBox.superlayer !== c { hostBox.removeFromSuperlayer(); c.addSublayer(hostBox) }
-            else if c.sublayers?.last !== hostBox { hostBox.removeFromSuperlayer(); c.addSublayer(hostBox) }
-            hostBox.anchorPoint = .zero; hostBox.bounds = CGRect(origin: .zero, size: bounds.size)
-            hostBox.position = c.convert(CGPoint.zero, from: layer) // 판이 방금 뗀 획을 넘겨받을 때와 같은 옮김
-            hostBox.zPosition = 0
-            if hlClip.superlayer !== hostBox { hlClip.removeFromSuperlayer(); hostBox.addSublayer(hlClip) }
+            // 시뮬레이터 픽셀 점검(12/7): 틀(hostBox·hlClip) 안에 한 겹이라도 들어가면 곱하기가 빠지고 그냥 덮어 그려졌어요
+            // (겹친 곳 쓰는 중 239,206,102 = 덮어 그리기 / 뗀 뒤 236,197,98 = 곱하기). 이미 그린 형광펜과 같은 층에 바로 넣어요
+            live.name = "livebox"
+            if live.superlayer !== c || c.sublayers?.last !== live { live.removeFromSuperlayer(); c.addSublayer(live) }
+            live.frame = CGRect(origin: c.convert(CGPoint.zero, from: layer), size: bounds.size) // 판이 뗀 획을 넘겨받을 때와 같은 옮김
+            return
         } else if config.tool == .highlighter {
             if hlClip.superlayer !== layer { hlClip.removeFromSuperlayer(); layer.addSublayer(hlClip) }
         }
@@ -1002,6 +1001,7 @@ final class WebInkOverlay: UIView {
             if live.superlayer !== layer { live.removeFromSuperlayer(); layer.addSublayer(live) }
             live.frame = CGRect(origin: .zero, size: bounds.size)
         }
+        live.name = nil
     }
     private let hlClip = CALayer()
     var config = WebInkConfig()
@@ -1151,7 +1151,11 @@ final class WebInkOverlay: UIView {
         l.lineWidth = live.lineWidth; l.lineCap = live.lineCap; l.lineJoin = live.lineJoin
         l.compositingFilter = live.compositingFilter
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        if config.tool == .highlighter, let host = hlClip.superlayer {
+        if config.tool == .highlighter, live.name == "livebox", let c = live.superlayer {
+            // 형광펜(판 안): 쓰던 그 층에 그대로 남겨요. 틀 없이 (곱하기가 아래와 섞이게)
+            l.name = "hlpend"
+            c.insertSublayer(l, below: live)
+        } else if config.tool == .highlighter, let host = hlClip.superlayer {
             // 형광펜: 쓰던 자리(판 안)에 같은 자르는 틀로 남겨요. 가리개 없이 (곱하기가 아래와 섞이게)
             let box = CALayer(); box.name = "hlbox"; box.frame = hlClip.frame; box.masksToBounds = false
             box.addSublayer(l)
@@ -1595,7 +1599,7 @@ final class NoteInkView: UIView {
             var t = CGAffineTransform(translationX: o.x - rect.minX, y: o.y - rect.minY)
             l.removeFromSuperlayer()
             l.path = path.copy(using: &t)
-            l.mask = nil; l.opacity = 1; l.removeAllAnimations()
+            l.mask = nil; l.opacity = 1; l.removeAllAnimations(); l.name = nil
             l.frame = CGRect(origin: .zero, size: rect.size)
             layers[id] = l; layerScale[id] = s
         }
@@ -1632,7 +1636,7 @@ final class NoteInkView: UIView {
         }
         func same(_ a: [CALayer]?, _ b: [CALayer]) -> Bool { guard let a = a, a.count == b.count else { return b.isEmpty && (a?.isEmpty ?? true) }; for j in 0..<a.count where a[j] !== b[j] { return false }; return true }
         // 쓰는 중 형광펜(livebox)·막 뗀 형광펜(hlbox)은 이 층 맨 위에 그대로 둬요 (12/7)
-        hlList += (hl.sublayers ?? []).filter { ($0.name == "hlbox" && !($0.sublayers ?? []).isEmpty) || $0.name == "livebox" }
+        hlList += (hl.sublayers ?? []).filter { ($0.name == "hlbox" && !($0.sublayers ?? []).isEmpty) || $0.name == "hlpend" || $0.name == "livebox" }
         if !same(hl.sublayers, hlList) { hl.sublayers = hlList }
         if !same(pen.sublayers, penList) { pen.sublayers = penList }
         pageLayer[i]?.sublayerTransform = CATransform3DIdentity // 새 배율로 다 그렸으니 늘리기 끝

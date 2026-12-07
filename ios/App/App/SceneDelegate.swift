@@ -637,7 +637,49 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         web.addSubview(inkOverlay)
         inkOverlay.onHold = { [weak self] pts in self?.handleHold(pts) }
         inkOverlay.blendHost = noteInk // 형광펜을 판 안에서 그려 겹친 곳이 쓰는 중에도 진하게 (12/7)
+        #if DEBUG
+        hlTestObserve()
+        #endif
     }
+    #if DEBUG
+    // 시뮬레이터 점검용 (12/7): `simctl spawn booted notifyutil -p lumen.hl1|hl2|hl3|diag` 로 펜슬 없이 형광펜 획을 그려요
+    private func hlTestObserve() {
+        let c = CFNotificationCenterGetDarwinNotifyCenter()
+        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js"] {
+            CFNotificationCenterAddObserver(c, Unmanaged.passUnretained(self).toOpaque(), { _, obs, name, _, _ in
+                guard let obs, let name else { return }
+                let me = Unmanaged<PencilBridgeViewController>.fromOpaque(obs).takeUnretainedValue()
+                let k = name.rawValue as String
+                DispatchQueue.main.async { me.hlTest(k) }
+            }, n as CFString, nil, .deliverImmediately)
+        }
+    }
+    private func hlTest(_ k: String) {
+        let a = inkConfig.area
+        let cx = a.midX, cy = a.minY + a.height * 0.45
+        func line(_ p0: CGPoint, _ p1: CGPoint) -> [SIMD3<Double>] { (0...40).map { i in let t = Double(i) / 40; return SIMD3(Double(p0.x) + (Double(p1.x) - Double(p0.x)) * t, Double(p0.y) + (Double(p1.y) - Double(p0.y)) * t, 0.5) } }
+        let dir = "/private/tmp/claude-501/s/048169407438/scratchpad/"
+        switch k {
+        case "lumen.js":
+            let js = (try? String(contentsOfFile: dir + "sim.js", encoding: .utf8)) ?? "'no file'"
+            webView?.evaluateJavaScript(js) { r, e in
+                let out = e.map { "ERR \($0)" } ?? String(describing: r ?? "nil")
+                try? out.write(toFile: dir + "sim-out.txt", atomically: true, encoding: .utf8)
+            }
+            return
+        case "lumen.hl1":
+            let pts = line(CGPoint(x: cx - 200, y: cy), CGPoint(x: cx + 200, y: cy))
+            inkBegin(pts[0]); for p in pts.dropFirst() { inkMove([p], []) }; inkEnd()
+        case "lumen.hl2":
+            let pts = line(CGPoint(x: cx, y: cy - 150), CGPoint(x: cx + 20, y: cy + 150))
+            inkBegin(pts[0]); for p in pts.dropFirst() { inkMove([p], []) }
+        case "lumen.hl3": inkEnd()
+        default:
+            print("[hltest] tool=\(inkConfig.tool) area=\(a) noteInk.window=\(noteInk.window != nil) superview=\(String(describing: noteInk.superview.map { type(of: $0) }))")
+        }
+        print("[hltest] \(k) center=\(cx),\(cy)")
+    }
+    #endif
 
     // iPad '손글씨 입력(Scribble)'을 이 앱 화면에서 꺼요 (69~, 11/29).
     // 켜져 있으면 펜슬로 글자 칸(설교 제목·설교자) 근처에 쓴 글씨를 iPad가 가로채서, 썼다가 바로 사라졌어요 (테스터 제보)
