@@ -1233,7 +1233,7 @@ function SettingsScreen(arg = {}) {
     on('go-pencil', () => goPage('pencil'));
     ['terms', 'privacy', 'bible', 'licenses'].forEach((k) => on('go-' + k, () => goPage(k)));
     on('login', () => openLogin());
-    on('sync', async (e) => { const b = e.currentTarget; b.classList.add('busy'); await C.sync(); render(); });
+    on('sync', async (e) => { const b = e.currentTarget; b.classList.add('busy'); await C.sync({ force: true }); render(); });
     on('track', () => { setTrackingPref(!trackingPref()); render(); });
     on('logout', () => stConfirm('로그아웃할까요?', '이 기기에서만 노트가 빠지고, 보관한 노트는 그대로 남아요. 다시 로그인하면 돌아와요.', '로그아웃', async () => {
       if (await C.signOut()) { go('home'); toast('로그아웃했어요'); return; }
