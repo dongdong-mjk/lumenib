@@ -2272,8 +2272,8 @@ final class LassoMenuView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
-        bar.backgroundColor = UIColor(white: 0.067, alpha: 1)
-        bar.layer.cornerRadius = 10; bar.layer.cornerCurve = .continuous; bar.clipsToBounds = true
+        // 피그마 Selection Bar (12/7): 둥근 알약, bg/card · border/card · 그림자 y8 blur32 12%
+        bar.layer.shadowColor = UIColor.black.cgColor; bar.layer.shadowOpacity = 0.12; bar.layer.shadowRadius = 16; bar.layer.shadowOffset = CGSize(width: 0, height: 8)
         pal.backgroundColor = .white
         pal.layer.cornerRadius = 14; pal.layer.cornerCurve = .continuous
         pal.layer.shadowColor = UIColor.black.cgColor; pal.layer.shadowOpacity = 0.18; pal.layer.shadowRadius = 14; pal.layer.shadowOffset = CGSize(width: 0, height: 8)
@@ -2298,35 +2298,65 @@ final class LassoMenuView: UIView {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         bar.frame = br
         bar.subviews.forEach { $0.removeFromSuperview() }
+        bar.backgroundColor = UIColor(hexString: bd["bg"] as? String ?? "#ffffff")
+        bar.layer.cornerRadius = br.height / 2
+        let bc = bd["border"] as? String ?? ""
+        bar.layer.borderWidth = bc.isEmpty ? 0 : 1; bar.layer.borderColor = bc.isEmpty ? nil : UIColor(hexString: bc).cgColor
+        bar.layer.shadowPath = UIBezierPath(roundedRect: bar.bounds, cornerRadius: br.height / 2).cgPath
+        let iconC = UIColor(hexString: bd["icon"] as? String ?? "#111111")
+        let ringC = UIColor(hexString: bd["ring"] as? String ?? "#d4d4d4")
+        for dv in bd["divs"] as? [Any] ?? [] {
+            guard let r = Self.rect(dv) else { continue }
+            let v = UIView(frame: r.offsetBy(dx: -br.minX, dy: -br.minY)); v.isUserInteractionEnabled = false
+            v.backgroundColor = UIColor(hexString: bd["div"] as? String ?? "#e8e8e8")
+            bar.addSubview(v)
+        }
         let items = bd["items"] as? [[String: Any]] ?? []
-        for (k, it) in items.enumerated() {
+        for it in items {
             guard let r0 = Self.rect(it["rect"]) else { continue }
             let r = r0.offsetBy(dx: -br.minX, dy: -br.minY)
             let a = it["a"] as? String ?? ""
-            let btn = UIButton(type: .system)
+            let hl = (it["hl"] as? NSNumber)?.intValue ?? 0
+            let btn = UIButton(type: .custom)
             btn.frame = r
-            btn.tintColor = .white
             btn.accessibilityLabel = it["label"] as? String
-            if let icon = it["icon"] as? String, !icon.isEmpty {
-                btn.setImage(UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
+            if let d = it["path"] as? String, !d.isEmpty {
+                // 웹과 같은 피그마 아이콘 패스 (24×24)를 그대로
+                let sh = CAShapeLayer()
+                sh.path = SVGPath.cgPath(d)
+                sh.fillColor = iconC.cgColor
+                sh.fillRule = ((it["eo"] as? NSNumber)?.intValue ?? 0) == 1 ? .evenOdd : .nonZero
+                sh.frame = CGRect(x: (r.width - 24) / 2, y: (r.height - 24) / 2, width: 24, height: 24)
+                btn.layer.addSublayer(sh)
             } else if let t = it["text"] as? String, !t.isEmpty {
-                btn.setTitle(t, for: .normal); btn.setTitleColor(.white, for: .normal)
+                btn.setTitle(t, for: .normal); btn.setTitleColor(UIColor(hexString: bd["text"] as? String ?? "#111111"), for: .normal)
                 btn.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
             }
             for d in it["dots"] as? [[String: Any]] ?? [] {
                 guard let dr = Self.rect(d["rect"]) else { continue }
-                let dot = UIView(frame: dr.offsetBy(dx: -r0.minX, dy: -r0.minY))
+                let f = dr.offsetBy(dx: -r0.minX, dy: -r0.minY)
+                let dot = UIView(frame: f)
                 dot.isUserInteractionEnabled = false
-                dot.backgroundColor = UIColor(hexString: d["c"] as? String ?? "#ffffff")
-                let hl = ((d["hl"] as? NSNumber)?.intValue ?? 0) == 1
-                dot.layer.cornerRadius = hl ? 4 : dr.width / 2
-                dot.layer.borderColor = UIColor.white.cgColor; dot.layer.borderWidth = 1.5
-                if hl { dot.alpha = 0.9 }
+                dot.layer.cornerRadius = min(f.width, f.height) / 2
+                dot.clipsToBounds = true
+                if ((d["mix"] as? NSNumber)?.intValue ?? 0) == 1 {
+                    // 같은 종류에 색이 섞이면 색상휠 (굿노트처럼)
+                    let g = CAGradientLayer()
+                    g.type = .conic; g.frame = dot.bounds
+                    g.startPoint = CGPoint(x: 0.5, y: 0.5); g.endPoint = CGPoint(x: 0.5, y: 0)
+                    g.colors = ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#007aff", "#5856d6", "#af52de", "#ff2d55", "#ff3b30"].map { UIColor(hexString: $0).cgColor }
+                    dot.layer.addSublayer(g)
+                } else {
+                    dot.backgroundColor = UIColor(hexString: d["c"] as? String ?? "#ffffff")
+                }
+                let ring = CAShapeLayer()
+                ring.path = UIBezierPath(roundedRect: dot.bounds.insetBy(dx: 0.5, dy: 0.5), cornerRadius: min(f.width, f.height) / 2 - 0.5).cgPath
+                ring.fillColor = nil; ring.strokeColor = ringC.cgColor; ring.lineWidth = 1
+                dot.layer.addSublayer(ring)
                 btn.addSubview(dot)
             }
-            btn.addAction(UIAction { [weak self] _ in self?.onTap?(a, nil, 0) }, for: .touchDown)
+            btn.addAction(UIAction { [weak self] _ in self?.onTap?(a, a == "color" ? "" : nil, hl) }, for: .touchDown)
             bar.addSubview(btn)
-            if k > 0 { let sep = UIView(frame: CGRect(x: r.minX, y: 0, width: 1, height: br.height)); sep.backgroundColor = UIColor(white: 0.2, alpha: 1); sep.isUserInteractionEnabled = false; bar.addSubview(sep) }
         }
         pal.subviews.forEach { $0.removeFromSuperview() }
         if let pd = b["pal"] as? [String: Any], let pr = Self.rect(pd["rect"]) {
@@ -2362,5 +2392,39 @@ final class LassoMenuView: UIView {
             }
         } else { pal.isHidden = true }
         CATransaction.commit()
+    }
+}
+
+/// 피그마에서 내보낸 SVG 패스(절대 좌표 M L H V C Z)를 CGPath로 (올가미 메뉴 아이콘, 12/7)
+enum SVGPath {
+    static func cgPath(_ d: String) -> CGPath {
+        let p = CGMutablePath()
+        var toks: [String] = [], cur = ""
+        func flush() { if !cur.isEmpty { toks.append(cur); cur = "" } }
+        for ch in d {
+            if ch.isLetter && ch != "e" && ch != "E" { flush(); toks.append(String(ch)) }
+            else if ch == "," || ch == " " { flush() }
+            else if ch == "-" && !cur.isEmpty && !(cur.last == "e" || cur.last == "E") { flush(); cur.append(ch) }
+            else if ch == "." && cur.contains(".") { flush(); cur = "0." } // ".5.5" 같은 줄임
+            else { cur.append(ch) }
+        }
+        flush()
+        var i = 0, cmd = "M", pt = CGPoint.zero, start = CGPoint.zero
+        func num() -> CGFloat { defer { i += 1 }; return CGFloat(Double(toks[i]) ?? 0) }
+        while i < toks.count {
+            if let c = toks[i].first, c.isLetter { cmd = toks[i]; i += 1; if cmd == "Z" || cmd == "z" { p.closeSubpath(); pt = start; continue } }
+            guard i < toks.count else { break }
+            switch cmd {
+            case "M": pt = CGPoint(x: num(), y: num()); p.move(to: pt); start = pt; cmd = "L"
+            case "L": pt = CGPoint(x: num(), y: num()); p.addLine(to: pt)
+            case "H": pt.x = num(); p.addLine(to: pt)
+            case "V": pt.y = num(); p.addLine(to: pt)
+            case "C":
+                let c1 = CGPoint(x: num(), y: num()), c2 = CGPoint(x: num(), y: num()); pt = CGPoint(x: num(), y: num())
+                p.addCurve(to: pt, control1: c1, control2: c2)
+            default: i += 1
+            }
+        }
+        return p
     }
 }

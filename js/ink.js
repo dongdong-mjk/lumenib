@@ -1782,20 +1782,20 @@ export class Paper {
     // 인용이 같이 골라졌으면 '글씨만' ↔ '인용 포함'으로 바꿀 수 있어요 (인용 안 글씨만 옮기고 싶을 때, 11/23)
     const sel0 = this.selection, canOnly = sel0.full && sel0.hit?.size;
     const only = canOnly ? `<button data-a="only">${sel0.cites.size ? '글씨만' : '인용 포함'}</button>` : '';
-    // 색 바꾸기 (12/7 굿노트처럼): 고른 글씨의 지금 색. 펜과 형광펜이 섞이면 두 색을 떨어뜨려 같이 보여요
+    // 피그마 Selection Bar (12/7 민정님 디자인): [펜 ● · 형광펜 ▬] | [복제 · 잘라내기 · 삭제]. 고른 종류만, 한 종류에 색이 섞이면 색상휠
     const kinds = this.selKinds();
-    const dots = kinds.map((k) => `<i class="lm-dot${k.hl ? ' hl' : ''}" style="background:${k.color || '#fff'}"></i>`).join('');
-    const color = kinds.length ? `<button data-a="color" class="lm-color" aria-label="색 바꾸기">${dots}</button>` : '';
+    const sw = kinds.map((k) => `<button data-a="color" data-hl="${k.hl ? 1 : 0}" class="lm-sw" aria-label="${k.hl ? '형광펜 색' : '펜 색'}"><i class="lm-dot${k.hl ? ' hl' : ''}${k.mixed ? ' mix' : ''}"${k.mixed ? '' : ` style="background:${k.color}"`}></i></button>`).join('');
+    const color = kinds.length ? `<div class="lm-grp">${sw}</div><span class="lm-div"></span>` : '';
     const hasStrokes = sel0.set?.size > 0;
-    // 아이콘 단추 (12/7 민정님: 글자보다 아이콘). 복사는 굿노트처럼 바로 옆에 한 벌 더 놓고 그걸 골라 둬요
-    const ic = (a, label, svg) => `<button data-a="${a}" class="lm-ic" aria-label="${label}" title="${label}">${svg}</button>`;
-    const copy = hasStrokes ? ic('copy', '복사', ICON_COPY) + (sel0.cites?.size ? '' : ic('cut', '잘라내기', ICON_CUT)) : '';
-    m.innerHTML = `${color}${copy}${only}${ic('del', '삭제', ICON_DEL)}`;
+    // 아이콘 단추 (44×44). 복제는 굿노트처럼 바로 옆에 한 벌 더 놓고 그걸 골라 둬요
+    const ic = (a, label, d, eo) => `<button data-a="${a}" class="lm-ic" aria-label="${label}" title="${label}" data-d="${d}"${eo ? ' data-eo="1"' : ''}>${svgP(d, eo)}</button>`;
+    const copy = hasStrokes ? ic('copy', '복제', ICON_DUP) + (sel0.cites?.size ? '' : ic('cut', '잘라내기', ICON_CUT, 1)) : '';
+    m.innerHTML = `${color}<div class="lm-grp">${copy}${only}${ic('del', '삭제', ICON_DEL)}</div>`;
     // 누르는 순간 바로 실행 (click을 기다리면 빠르게 연달아 누를 때 씹혀요)
     m.addEventListener('pointerdown', (e) => {
       e.stopPropagation(); e.preventDefault();
-      const a = e.target.closest('button')?.dataset.a;
-      if (a) this.lassoAct(a);
+      const b = e.target.closest('button');
+      if (b?.dataset.a) this.lassoAct(b.dataset.a, '', b.dataset.hl === '1' ? 1 : 0);
     });
     this.pages[this.selection.page].el.appendChild(m);
     this.lassoMenu = m;
@@ -1806,7 +1806,7 @@ export class Paper {
   lassoAct(a, c, hl) {
     if (a === 'paste') { const p = this._pasteAt; if (p) this.pasteAt(this.pages[p.i], p.x, p.y); return; }
     if (!this.selection) return;
-    if (a === 'color') { this.toggleSelPalette(); return; }
+    if (a === 'color') { this.toggleSelPalette(hl == null ? null : !!+hl); return; } // 옛 앱(112 이전)은 종류 없이 와요 → 두 종류 다
     if (a === 'pal') { this.recolorSelection(!!hl, c); return; }
     if (a === 'copy') { this.duplicateSelection(); return; }
     if (a === 'cut') { this.copySelection(); this.deleteSelection(); return; }
@@ -1847,13 +1847,12 @@ export class Paper {
     const b = this.selection.box, s = this.scale, m = this.lassoMenu, pageEl = m.parentElement;
     // 굿노트처럼 지금 보고 있는 화면 안에 띄워요 (선택 영역 위 모서리가 화면 밖이어도 메뉴는 보이게, 11/23)
     const vis = this.visRect(pageEl);
-    const mw = m.offsetWidth, mh = m.offsetHeight || 38, pad = 8;
-    let left = b[0] * s;
-    if (left + mw > vis.r - pad) left = b[2] * s - mw;
+    const mw = m.offsetWidth, mh = m.offsetHeight || 54, pad = 8, gap = 12;
+    let left = (b[0] + b[2]) / 2 * s - mw / 2; // 피그마처럼 고른 상자 위 가운데
     left = Math.max(vis.l + pad, Math.min(left, vis.r - mw - pad));
     const rotGap = this.selection.cites?.size ? 0 : 44; // 회전 손잡이 자리만큼 더 위로
-    let top = b[1] * s - mh - 8 - rotGap; // 기본: 선택 영역 위
-    if (top < vis.t + pad) top = b[3] * s + 8 <= vis.b - mh - pad ? b[3] * s + 8 : vis.t + pad; // 위가 안 보이면 아래, 그것도 안 되면 화면 맨 위
+    let top = b[1] * s - mh - gap - rotGap; // 기본: 선택 영역 위
+    if (top < vis.t + pad) top = b[3] * s + gap <= vis.b - mh - pad ? b[3] * s + gap : vis.t + pad; // 위가 안 보이면 아래, 그것도 안 되면 화면 맨 위
     top = Math.max(vis.t + pad, Math.min(top, vis.b - mh - pad));
     m.style.left = left + 'px';
     m.style.top = top + 'px';
@@ -1894,13 +1893,18 @@ export class Paper {
     const m = this.lassoMenu;
     if (!m) { if (this._lassoSent) { this._lassoSent = false; h.postMessage({ action: 'lassoMenu' }); } return; }
     const R = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10); };
+    const cs = getComputedStyle(m), cv = (n) => rgbHex(cs.getPropertyValue(n).trim() || '#000');
     const bar = {
       rect: R(m),
+      // 피그마 bg/card · border/card · icon/primary · border/default · border/strong (라이트·다크 그대로)
+      bg: cv('--bg-card'), border: cs.getPropertyValue('--border-card').trim() === 'transparent' ? '' : cv('--border-card'), icon: cv('--icon-primary'), div: cv('--border-default'), ring: cv('--border-strong'), text: cv('--text-primary'),
+      divs: [...m.querySelectorAll('.lm-div')].map(R),
       items: [...m.querySelectorAll('button')].map((b) => ({
-        a: b.dataset.a, rect: R(b), label: b.getAttribute('aria-label') || b.textContent.trim(),
-        icon: { copy: 'plus.square.on.square', cut: 'scissors', del: 'trash' }[b.dataset.a] || '',
+        a: b.dataset.a, rect: R(b), label: b.getAttribute('aria-label') || b.textContent.trim(), hl: b.dataset.hl === '1' ? 1 : 0,
+        path: b.dataset.d || '', eo: b.dataset.eo ? 1 : 0,
+        icon: { copy: 'plus.square.on.square', cut: 'scissors', del: 'trash' }[b.dataset.a] || '', // 옛 앱(111·112)은 이 이름으로 그려요
         text: b.classList.contains('lm-ic') || b.dataset.a === 'color' ? '' : b.textContent.trim(),
-        dots: [...b.querySelectorAll('.lm-dot')].map((d) => ({ c: d.style.background ? rgbHex(d.style.background) : '#ffffff', hl: d.classList.contains('hl') ? 1 : 0, rect: R(d) })),
+        dots: [...b.querySelectorAll('.lm-dot')].map((d) => ({ c: d.style.background ? rgbHex(d.style.background) : '#ffffff', hl: d.classList.contains('hl') ? 1 : 0, mix: d.classList.contains('mix') ? 1 : 0, rect: R(d) })),
       })),
     };
     const p = this.selPal;
@@ -1925,10 +1929,13 @@ export class Paper {
       const c = list[0].color?.toLowerCase();
       out.push({ hl, color: list.every((s) => s.color?.toLowerCase() === c) ? c : null, firstColor: list[0].color });
     }
-    return out.map((k) => ({ ...k, color: k.color || k.firstColor }));
+    return out.map((k) => ({ ...k, mixed: !k.color, color: k.color || k.firstColor })); // mixed: 같은 종류인데 색이 섞임 → 색상휠
   }
-  toggleSelPalette() {
-    if (this.selPal) { this.selPal.remove(); this.selPal = null; this.sendLassoNative(); this.onLayout?.(); return; }
+  toggleSelPalette(hl) {
+    const same = this.selPal && this.selPalHl === hl;
+    if (this.selPal) { this.selPal.remove(); this.selPal = null; }
+    if (same) { this.sendLassoNative(); this.onLayout?.(); return; }
+    this.selPalHl = hl;
     this.showSelPalette();
   }
   showSelPalette() {
@@ -1937,7 +1944,8 @@ export class Paper {
     if (!sel || !menu) return;
     const p = document.createElement('div');
     p.className = 'lasso-pal' + (this.nativeLasso ? ' native' : '');
-    const kinds = this.selKinds();
+    const kinds = this.selKinds().filter((k) => this.selPalHl == null || k.hl === this.selPalHl); // 누른 색(펜 또는 형광펜)만
+    if (!kinds.length) return;
     const sw = (c, cur, hl) => `<button class="pal ${cur && c.toLowerCase() === cur ? 'on' : ''}" data-c="${c}" data-hl="${hl ? 1 : 0}" aria-label="${c}"><i style="background:${c}"></i></button>`;
     p.innerHTML = kinds.map((k) => {
       const base = k.hl ? HL_PALETTE : PEN_PALETTE, mine = (k.hl ? settings.myHl : settings.myPen) || [];
@@ -2506,10 +2514,11 @@ const _penPath = new WeakMap();
 // 앱 글씨 판에서 획을 알아보는 번호 (획 객체마다 하나, 저장되지 않아요)
 const _nid = new WeakMap(); let _nidSeq = 0;
 // 올가미 메뉴 아이콘 (앱은 같은 모양의 SF Symbols)
-const svgI = (d) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const ICON_COPY = svgI('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/><path d="M14 11.5v5M11.5 14h5"/>');
-const ICON_CUT = svgI('<circle cx="6.5" cy="17.5" r="2.8"/><circle cx="17.5" cy="17.5" r="2.8"/><path d="M8.6 15.6 18 4M15.4 15.6 6 4"/>');
-const ICON_DEL = svgI('<path d="M4 6.5h16M9.5 6.5V4.8c0-.4.4-.8.8-.8h3.4c.4 0 .8.4.8.8v1.7M6.5 6.5l.9 12.3c.1 1 .9 1.7 1.9 1.7h5.4c1 0 1.8-.7 1.9-1.7l.9-12.3M10 10.5v6M14 10.5v6"/>');
+// 올가미 메뉴 아이콘: 민정님 피그마 Selection Bar 그대로 (24×24 채움, icon/primary). 앱도 같은 패스를 받아 그려요
+const svgP = (d, eo) => `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path${eo ? ' fill-rule="evenodd" clip-rule="evenodd"' : ''} d="${d}"/></svg>`;
+const ICON_DUP = 'M18 9.00195C19.6569 9.00195 21 10.3451 21 12.002V18.002C21 19.6588 19.6569 21.002 18 21.002H12C10.3431 21.002 9 19.6588 9 18.002V12.002C9 10.3451 10.3431 9.00195 12 9.00195H18ZM12 10.8018C11.3373 10.8018 10.7998 11.3392 10.7998 12.002L10.7998 18.002C10.7998 18.6647 11.3373 19.2021 12 19.2021H18C18.6627 19.2021 19.2002 18.6647 19.2002 18.002V12.002C19.2002 11.3392 18.6627 10.8018 18 10.8018L12 10.8018ZM15 11.752C15.4142 11.752 15.75 12.0877 15.75 12.502V14.252L17.5 14.252C17.9142 14.252 18.25 14.5877 18.25 15.002C18.25 15.4162 17.9142 15.752 17.5 15.752L15.75 15.752L15.75 17.502C15.75 17.9162 15.4142 18.252 15 18.252C14.5858 18.252 14.25 17.9162 14.25 17.502L14.25 15.752H12.5C12.0858 15.752 11.75 15.4162 11.75 15.002C11.75 14.5877 12.0858 14.252 12.5 14.252H14.25V12.502C14.25 12.0877 14.5858 11.752 15 11.752ZM12 2.10156C14.1541 2.10156 15.9004 3.8479 15.9004 6.00195C15.9004 6.49901 15.4971 6.90234 15 6.90234C14.5029 6.90234 14.0996 6.49901 14.0996 6.00195C14.0996 4.84201 13.1599 3.90234 12 3.90234L6 3.90234C4.84006 3.90234 3.90039 4.84201 3.90039 6.00195L3.90039 12.002C3.90039 13.1619 4.84006 14.1016 6 14.1016C6.49706 14.1016 6.90039 14.5049 6.90039 15.002C6.90039 15.499 6.49706 15.9023 6 15.9023C3.84594 15.9023 2.09961 14.156 2.09961 12.002V6.00195C2.09961 3.8479 3.84594 2.10156 6 2.10156H12Z';
+const ICON_CUT = 'M21.5656 15.6133C21.9726 15.8985 22.0714 16.4602 21.7863 16.8672C21.5011 17.2741 20.9394 17.373 20.5324 17.0879L14.2014 12.6494L9.91327 15.6543C10.0018 15.9374 10.049 16.2386 10.049 16.5508C10.049 18.2076 8.70586 19.5508 7.04901 19.5508C5.3922 19.5507 4.04901 18.2076 4.04901 16.5508C4.04901 14.894 5.3922 13.5508 7.04901 13.5508C7.7399 13.5508 8.37486 13.7863 8.88202 14.1787L12.633 11.5498L8.88202 8.92187C8.37478 9.31455 7.74012 9.55078 7.04901 9.55078C5.3922 9.55073 4.04901 8.2076 4.04901 6.55078C4.04901 4.89396 5.3922 3.55083 7.04901 3.55078C8.70586 3.55078 10.049 4.89393 10.049 6.55078C10.049 6.86268 10.0016 7.16349 9.91327 7.44629L14.2014 10.4512L20.5324 6.01367C20.9394 5.72848 21.5011 5.82737 21.7863 6.23437C22.0714 6.6414 21.9726 7.20305 21.5656 7.48828L15.7697 11.5498L21.5656 15.6133ZM8.24921 6.55078C8.24921 5.88804 7.71175 5.35059 7.04901 5.35059C6.38631 5.35064 5.84882 5.88807 5.84882 6.55078C5.84882 7.21349 6.38631 7.75092 7.04901 7.75098C7.71175 7.75098 8.24921 7.21352 8.24921 6.55078ZM8.24921 16.5508C8.24921 15.888 7.71175 15.3506 7.04901 15.3506C6.38631 15.3506 5.84882 15.8881 5.84882 16.5508C5.84882 17.2135 6.38631 17.7509 7.04901 17.751C7.71175 17.751 8.2492 17.2135 8.24921 16.5508Z';
+const ICON_DEL = 'M14.0977 3.30078C15.1292 3.30097 16.0089 4.05072 16.1719 5.06934L16.3691 6.30078H19.8008C20.2977 6.30089 20.7012 6.70418 20.7012 7.20117C20.701 7.69805 20.2977 8.10146 19.8008 8.10156H18.9014V18.4014C18.9012 20.0028 17.6025 21.3018 16.001 21.3018H8.00098C6.39947 21.3018 5.10078 20.0028 5.10059 18.4014L5.10059 8.10156H4.20117C3.7042 8.10156 3.30091 7.69812 3.30078 7.20117C3.30078 6.70412 3.70412 6.30078 4.20117 6.30078H7.63379L7.83105 5.06934C7.99407 4.05071 8.87274 3.30094 9.9043 3.30078H14.0977ZM6.90137 8.10156L6.90137 18.4014C6.90156 19.0087 7.39358 19.501 8.00098 19.501H16.001C16.6084 19.501 17.1004 19.0087 17.1006 18.4014V8.10156H6.90137ZM10.2012 9.90039C10.6981 9.90049 11.1014 10.3039 11.1016 10.8008V16.8008C11.1016 17.2978 10.6981 17.7011 10.2012 17.7012C9.70412 17.7012 9.30078 17.2978 9.30078 16.8008V10.8008C9.30091 10.3038 9.7042 9.90039 10.2012 9.90039ZM13.8008 9.90039C14.2978 9.90039 14.701 10.3038 14.7012 10.8008V16.8008C14.7012 17.2978 14.2978 17.7012 13.8008 17.7012C13.3038 17.7011 12.9004 17.2978 12.9004 16.8008V10.8008C12.9005 10.3039 13.3039 9.90049 13.8008 9.90039ZM9.9043 5.10156C9.75714 5.10172 9.63177 5.20822 9.6084 5.35352L9.45703 6.30078L14.5459 6.30078L14.3945 5.35352C14.3712 5.20822 14.2448 5.10175 14.0977 5.10156L9.9043 5.10156Z';
 // 'rgb(1, 2, 3)' → '#010203'
 function rgbHex(v) { const m = String(v).match(/\d+(\.\d+)?/g); if (!m || m.length < 3 || !/^rgb/.test(v)) return v; return '#' + m.slice(0, 3).map((n) => Math.round(+n).toString(16).padStart(2, '0')).join(''); }
 let inkClip = null; // 올가미로 복사한 글씨 (앱을 켜 둔 동안 노트를 바꿔도 남아요)

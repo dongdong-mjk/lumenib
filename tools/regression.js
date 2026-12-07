@@ -29,6 +29,7 @@ function stroke(pts, page = 0) {
   const [xn, yn] = pts[pts.length - 1];
   pe(c, 'pointerup', r.left + xn, r.top + yn);
 }
+const rgbHexT = (v) => { const m = String(v).match(/\d+/g); return m && /^rgb/.test(v) ? '#' + m.slice(0, 3).map((n) => (+n).toString(16).padStart(2, '0')).join('') : v; };
 const line = (x0, y0, x1, y1, n = 30) => Array.from({ length: n + 1 }, (_, i) => [x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n]);
 const box = (x0, y0, x1, y1) => [...line(x0, y0, x1, y0, 8), ...line(x1, y0, x1, y1, 8), ...line(x1, y1, x0, y1, 8), ...line(x0, y1, x0, y0, 8)];
 function tool(name) { $(`[data-tool="${name}"]`)?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); }
@@ -375,10 +376,34 @@ export async function run() {
     tool('pen'); await settle();
     return true;
   });
+  await check('올가미 색상휠(12/7): 같은 종류에 색이 섞이면 미리보기가 색상휠 · 색을 고르면 그 종류 전부 그 색 · 한 색이면 휠 없음', async () => {
+    const P = window.__lumenibPaper;
+    const tap = (b) => b?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    tool('lasso'); await settle(); tool('pen'); await settle(); // 펜을 두 번 누르면 설정 창이 떠요
+    stroke(line(420, 700, 560, 700)); await settle();
+    const s1 = P.note.pages[0].strokes[P.note.pages[0].strokes.length - 1]; s1.color = '#dc3333';
+    stroke(line(420, 714, 560, 714)); await settle();
+    const s2 = P.note.pages[0].strokes[P.note.pages[0].strokes.length - 1];
+    tool('lasso'); await settle();
+    stroke(box(400, 684, 580, 730)); await settle();
+    if (P.selection?.set?.size !== 2 || !P.selection.set.has(s2)) { const n = P.selection?.set?.size; P.clearSelection(); undo(); undo(); return '두 획이 안 골라졌어요 ' + n; }
+    const dot = $('.lasso-menu .lm-dot');
+    if (!dot?.classList.contains('mix') || !/conic-gradient/.test(getComputedStyle(dot).backgroundImage)) return '색이 섞였는데 색상휠이 아니에요';
+    tap($('.lasso-menu button[data-a="color"]')); await settle();
+    if ($('.lasso-pal .pal.on')) return '섞였는데 한 색이 골라진 것처럼 보여요';
+    tap($('.lasso-pal [data-hl="0"][data-c="#004ce5"]')); await settle();
+    if (![...P.selection.set].every((s) => s.color === '#004ce5')) return '고른 색으로 다 안 바뀌어요';
+    const d2 = $('.lasso-menu .lm-dot');
+    if (d2.classList.contains('mix') || rgbHexT(d2.style.background) !== '#004ce5') return '한 색이 됐는데 휠이 그대로예요';
+    P.clearSelection(); await settle();
+    undo(); await settle(); undo(); await settle(); undo(); await settle();
+    tool('pen'); await settle();
+    return true;
+  });
   await check('올가미 메뉴(12/7): 색 바꾸기(펜·형광펜 따로, 되돌리기 한 번) · 복사 → 빈 곳 톡 → 붙여넣기 · 잘라내기 · 되돌리기', async () => {
     const P = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect();
     const tap = (b) => b?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
-    const btn = (a) => $$('.lasso-menu button').find((b) => b.dataset.a === a);
+    const btn = (a, hl) => $$('.lasso-menu button').find((b) => b.dataset.a === a && (hl == null || b.dataset.hl === (hl ? '1' : '0')));
     const done = async () => { P.clearSelection(); await settle(); };
     tool('hl'); await settle();
     stroke(Array.from({ length: 20 }, (_, i) => [100 + i * 8, 318])); await settle();
@@ -390,13 +415,24 @@ export async function run() {
     const pens = [...sel.set].filter((s) => s.tool !== 'hl').length, hls = [...sel.set].filter((s) => s.tool === 'hl').length;
     if (!pens || !hls) return '펜·형광펜이 같이 안 골라졌어요 ' + pens + '/' + hls;
     if ($$('.lasso-menu .lm-dot').length !== 2) return '색 단추에 펜·형광펜 두 색이 안 보여요';
+    // 피그마 Selection Bar (12/7): 높이 54 알약 · [펜 ● 22 · 형광펜 ▬ 28×14] | [복제 · 잘라내기 · 삭제] 44×44 · ⋯·글자 없음
+    { const m = $('.lasso-menu'), mr = m.getBoundingClientRect(), cs = getComputedStyle(m);
+      if (Math.abs(mr.height - 54) > 0.6 || parseFloat(cs.borderTopLeftRadius) < 27) return '메뉴가 피그마 알약(높이 54)이 아니에요 ' + mr.height;
+      const order = $$('.lasso-menu button').map((b) => b.dataset.a + (b.dataset.a === 'color' ? b.dataset.hl : '')).join(',');
+      if (order !== 'color0,color1,copy,cut,del') return '단추 순서가 피그마와 달라요 ' + order;
+      if (!$('.lasso-menu .lm-div')) return '색과 아이콘 사이 나눔선이 없어요';
+      const [pd, hd] = $$('.lasso-menu .lm-dot').map((e) => e.getBoundingClientRect());
+      if (Math.abs(pd.width - 22) > 0.6 || Math.abs(pd.height - 22) > 0.6 || Math.abs(hd.width - 28) > 0.6 || Math.abs(hd.height - 14) > 0.6) return '펜(22 동그라미)·형광펜(28×14 알약) 미리보기 크기가 달라요';
+      if (btn('copy').getAttribute('aria-label') !== '복제' || btn('color', 0).getAttribute('aria-label') !== '펜 색' || btn('color', 1).getAttribute('aria-label') !== '형광펜 색') return '단추 이름(복제·펜 색·형광펜 색)이 달라요';
+      const sb = P.selection.box, k0 = c.getBoundingClientRect().width / 726, cx = r.left + (sb[0] + sb[2]) / 2 * k0;
+      if (Math.abs((mr.left + mr.right) / 2 - cx) > 2 && mr.left > r.left + 9) return '메뉴가 고른 것 가운데 위에 안 떠요'; }
     if (!btn('copy') || !btn('cut') || !btn('del')) return '복사·잘라내기·삭제가 없어요';
     if (['copy', 'cut', 'del'].some((a) => !btn(a).querySelector('svg') || !btn(a).getAttribute('aria-label') || btn(a).getBoundingClientRect().height < 43 || btn(a).getBoundingClientRect().width < 43)) return '아이콘 단추가 아니거나 44pt보다 작아요';
     if (btn('done')) return '선택 해제 단추가 남아 있어요';
     { const d = $$('.lasso-menu .lm-dot').map((e) => e.getBoundingClientRect()); if (d[1].left - d[0].right < 8) return '펜·형광펜 색 미리보기가 너무 붙어 있어요 ' + (d[1].left - d[0].right).toFixed(1); }
-    tap(btn('color')); await settle();
-    const pal = $('.lasso-pal');
-    if (!pal || pal.querySelectorAll('h6').length !== 2) return '색 고르는 창에 펜·형광펜 두 줄이 없어요';
+    tap(btn('color', 0)); await settle();
+    let pal = $('.lasso-pal');
+    if (!pal || pal.querySelectorAll('h6').length !== 1 || pal.querySelector('[data-hl="1"]')) return '펜 색을 누르면 펜 색만 나와야 해요';
     const pr = pal.getBoundingClientRect(), vr = P.scrollEl.getBoundingClientRect();
     if (pr.left < vr.left - 1 || pr.right > vr.right + 1 || pr.top < vr.top - 1 || pr.bottom > vr.bottom + 1) return '색 창이 보이는 화면 밖으로 나가요';
     { const k0 = c.getBoundingClientRect().width / 726, sb = P.selection.box, sx0 = r.left + sb[0] * k0, sx1 = r.left + sb[2] * k0, sy0 = r.top + sb[1] * k0, sy1 = r.top + sb[3] * k0;
@@ -406,7 +442,13 @@ export async function run() {
     tap(pal.querySelector('[data-hl="0"][data-c="#dc3333"]')); await settle();
     if (![...P.selection.set].filter((s) => s.tool !== 'hl').every((s) => s.color === '#dc3333')) return '펜 글씨 색이 안 바뀌어요';
     if ([...P.selection.set].find((s) => s.tool === 'hl').color !== hlOld) return '펜 색을 골랐는데 형광펜 색까지 바뀌어요';
+    tap(btn('color', 1)); await settle();
+    pal = $('.lasso-pal');
+    if (!pal || pal.querySelector('[data-hl="0"]')) return '형광펜 색을 누르면 형광펜 색만 나와야 해요';
     tap($('.lasso-pal [data-hl="1"][data-c="#1c9c6b"]')); await settle();
+    if (!$('.lasso-pal [data-hl="1"]')) return '형광펜 색을 고른 뒤 색 창이 바뀌어 버려요';
+    tap(btn('color', 1)); await settle();
+    if ($('.lasso-pal')) return '같은 색 단추를 다시 누르면 색 창이 닫혀야 해요';
     if (![...P.selection.set].filter((s) => s.tool === 'hl').every((s) => s.color === '#1c9c6b')) return '형광펜 색이 안 바뀌어요';
     // 복사 = 굿노트처럼 바로 옆에 한 벌 더 놓고 그걸 골라 둠 (12/7) → 되돌리기 → 빈 곳 톡 → 붙여넣기
     const ob = P.selection.box.slice();
