@@ -660,7 +660,7 @@ function NotesScreen() {
     const gs = groups(all.filter(inCat).filter(matches));
     if (!gs.length && all.length && catSel() !== 'all') { // 이 분류로 묶인 노트가 없을 때 (12/5)
       const c = catSel(), nm = c === 'none' ? '' : S.findCategory(c).name;
-      return `<div class="nl-empty cat-empty"><p>${c === 'none' ? '분류 없는 노트가 없어요' : `${esc(nm)}${josaRo(nm)} 묶인 노트가 없어요`}</p><button class="nl-btn outline" data-act="cat-all">전체 보기</button></div>`;
+      return `<div class="nl-empty cat-empty"><p>${c === 'none' ? '분류 없는 노트가 없어요' : `${esc(nm)}${josaRo(nm)} 묶인 노트가 없어요`}</p><button class="nl-btn text" data-act="cat-all">전체 보기</button></div>`;
     }
     const emptyMsg = all.length ? `'${esc(st.q.trim())}'에 맞는 노트가 없어요` : '설교를 기록하면 여기에 최근 노트가 보여요';
     return gs.length ? gs.map((g) => `<section class="nl-group">
@@ -1097,7 +1097,7 @@ const stGroup = (title, rows) => `<section class="st-group">${title ? `<h4>${tit
 // 확인 창 (피그마 확인 창: 제목 · 설명 · [취소][빨간 아닌 검정 버튼])
 function stConfirm(title, desc, yes, onYes) {
   modal(`<div class="modal st-confirm" role="alertdialog"><h3>${title}</h3><p class="desc">${desc}</p>
-    <div class="modal-actions"><button class="btn st-cancel" data-a="no">취소</button><button class="btn btn-primary" data-a="yes">${yes}</button></div></div>`, (d, close) => {
+    <div class="modal-actions"><button class="btn btn-secondary" data-a="no">취소</button><button class="btn btn-primary" data-a="yes">${yes}</button></div></div>`, (d, close) => {
     d.querySelector('[data-a="no"]').addEventListener('click', close);
     d.querySelector('[data-a="yes"]').addEventListener('click', () => { close(); onYes(); });
   });
@@ -1176,7 +1176,7 @@ function SettingsScreen(arg = {}) {
       const n = [...st.pick].filter((id) => rows.some((x) => x.b.id === id)).length;
       return `<section class="st-group"><div class="st-card">${rows.map(({ b, n: all, r }) => `<button class="st-row st-book" data-book="${b.id}"><span class="st-rtt">${esc(b.name)}</span>
           <span class="st-tr"><i class="st-bar sm"><i style="width:${(r / all) * 100}%"></i></i><span class="st-cnt">${r} / ${all}${unitOf(b.id)}</span>${NOTE_ICON(st.pick.has(b.id) ? 'cb-on' : 'cb-off')}</span></button>`).join('<i class="st-div"></i>')}</div></section>
-        <button class="btn btn-l btn-primary st-wide" data-act="reset-books" ${n ? '' : 'disabled'}>${n ? `${n}권 읽기 기록 지우기` : '지울 권을 골라 주세요'}</button>`;
+        <button class="btn btn-l btn-secondary st-wide" data-act="reset-books" ${n ? '' : 'disabled'}>${n ? `${n}권 읽기 기록 지우기` : '지울 권을 골라 주세요'}</button>`;
     },
     display() {
       const th = S.settings.theme;
@@ -1355,7 +1355,7 @@ function OnboardingScreen(arg = {}) {
     app.querySelector('[data-a="next"]')?.addEventListener('click', () => { if (i >= last) finish(); else { i++; render(); } });
     app.querySelector('[data-a="skip"]')?.addEventListener('click', finish);
     app.querySelector('[data-a="later"]')?.addEventListener('click', finish);
-    app.querySelector('[data-a="privacy"]')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); modal(`<div class="modal st-legal-modal"><h3>개인정보 처리방침</h3><article class="st-legal">${L.PRIVACY()}</article><div class="modal-actions"><button class="btn btn-primary" data-a="ok">확인</button></div></div>`, (d, close) => d.querySelector('[data-a="ok"]').addEventListener('click', close)); });
+    app.querySelector('[data-a="privacy"]')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); modal(`<div class="modal content st-legal-modal"><h3>개인정보 처리방침</h3><article class="st-legal">${L.PRIVACY()}</article><div class="modal-actions"><button class="btn btn-primary" data-a="ok">확인</button></div></div>`, (d, close) => d.querySelector('[data-a="ok"]').addEventListener('click', close)); });
     const agree = app.querySelector('[data-a="agree"]');
     agree?.addEventListener('change', () => app.querySelectorAll('[data-p]').forEach((b) => { b.disabled = !agree.checked; }));
     app.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', async () => {
@@ -1785,7 +1785,7 @@ function consentHTML(localCount) {
 
 function askConsentAfterLogin({ localCount }) {
   return new Promise((resolve) => {
-    modal(`<div class="modal"><h3>노트 보관 안내</h3><p class="sub">계속 쓰려면 아래 내용에 동의해 주세요</p>${consentHTML(localCount)}
+    modal(`<div class="modal content"><h3>노트 보관 안내</h3><p class="sub">계속 쓰려면 아래 내용에 동의해 주세요</p>${consentHTML(localCount)}
       <div class="modal-col"><button class="btn btn-l btn-primary" data-a="yes">동의하고 보관</button><button class="btn btn-l btn-text" data-a="no">동의 안 함</button></div></div>`, (d, close) => {
       d.addEventListener('click', (e) => { if (e.target === d) resolve(false); });
       d.querySelector('[data-a="no"]').addEventListener('click', () => { close(); resolve(false); });
@@ -1801,7 +1801,7 @@ function openLogin() {
   const linkMode = C.emailMode !== 'code';
   // 링크 방식은 메일 링크가 Safari로 열려서, 아이패드 앱·홈 화면 앱 안에서는 로그인이 이어지지 않아요
   const email = L.email && !(linkMode && (native || C.isStandalone()));
-  modal(`<div class="modal login">
+  modal(`<div class="modal content login">
     <h3>내 노트를 보관할까요?</h3>
     <p class="sub">로그인하면 iPad를 바꾸거나 앱을 지워도 노트가 남아요</p>
     ${consentHTML(S.unownedCount())}
@@ -2305,7 +2305,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     <header class="topbar">
       <div class="left"><button class="icon-btn" data-act="back" data-glass="back" data-glass-icon="back" aria-label="뒤로">${icon.back}</button><button class="icon-btn" data-act="side" data-glass="side" data-glass-icon="sidebar" aria-label="성경 패널 접기">${icon.sidebar}</button></div>
       <div class="mid"><div class="tb-slot"></div><div class="title">${mainReadonly ? esc(main.title) : from === 'home' || from === 'notes' || from === 'bible' ? '노트' : '오늘 설교 기록하기'}</div></div>
-      <div class="right">${mainReadonly ? '' : '<span class="saved-label">자동 저장됨</span>'}<button class="btn btn-primary" data-act="done" data-glass="done" data-glass-text="${mainReadonly ? '닫기' : '완료'}">${mainReadonly ? '닫기' : '완료'}</button></div>
+      <div class="right">${mainReadonly ? '' : '<span class="saved-label">자동 저장됨</span>'}<button class="btn btn-primary btn-pill btn-s" data-act="done" data-glass="done" data-glass-text="${mainReadonly ? '닫기' : '완료'}">${mainReadonly ? '닫기' : '완료'}</button></div>
     </header>
     <div class="workspace">
       <section class="panel bible-panel"></section>
@@ -3008,7 +3008,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       const file = new File([doc.output('blob')], name, { type: 'application/pdf' });
       toast('PDF가 준비됐어요', 1500);
       modal(`<div class="modal"><h3>PDF가 준비됐어요</h3><p class="desc">${esc(name)}</p>
-        <div class="modal-actions"><button class="btn btn-outline" data-a="no">닫기</button><button class="btn btn-primary" data-a="save">저장 · 공유</button></div></div>`, (d, close) => {
+        <div class="modal-actions"><button class="btn btn-secondary" data-a="no">닫기</button><button class="btn btn-primary" data-a="save">저장 · 공유</button></div></div>`, (d, close) => {
         d.querySelector('[data-a="no"]').addEventListener('click', close);
         d.querySelector('[data-a="save"]').addEventListener('click', async () => {
           // iPad는 공유 시트(파일에 저장 · 메일 · 카카오톡 등), 안 되면 내려받기
@@ -3313,7 +3313,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       <p class="desc">본문을 정해 두면 나중에 같은 본문 노트를 찾을 수 있어요.</p>
       <div class="opts">${cands.slice(0, 3).map((c, i) => `<button class="opt ${i === pick ? 'on' : ''}" data-i="${i}"><span class="radio"></span><span><b>${esc(B.refText(c.p))}</b><small>${c.why}</small></span></button>`).join('')}</div>
       <button class="link" data-a="manual">다른 구절 직접 고르기</button>
-      <div class="modal-actions"><button class="btn btn-outline" data-a="skip">본문 없이 저장</button><button class="btn btn-primary" data-a="ok" ${pick < 0 ? 'disabled' : ''}>이 본문으로 저장</button></div>
+      <div class="modal-actions"><button class="btn btn-secondary" data-a="skip">본문 없이 저장</button><button class="btn btn-primary" data-a="ok" ${pick < 0 ? 'disabled' : ''}>이 본문으로 저장</button></div>
     </div>`, (d, close) => {
       d.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => {
         pick = +b.dataset.i;

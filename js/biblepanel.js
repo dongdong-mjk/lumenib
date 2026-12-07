@@ -206,8 +206,8 @@ export class BiblePanel {
         return `<div class="${cls}" data-n="${v.n}"${isToday(v.n) ? ' data-today="1"' : ''}>${noteVerses.has(v.n) ? '<i class="has-note"></i>' : ''}<span class="vn">${v.n}</span><span class="vt">${esc(v.t)}</span></div>`;
       }).join('')}
       <div class="chapter-nav">
-        ${this.ch > 1 ? `<button class="btn btn-text" data-ch="${this.ch - 1}">${icon.arrowLeft} ${this.ch - 1}장</button>` : '<span></span>'}
-        ${this.ch < last ? `<button class="btn btn-text" data-ch="${this.ch + 1}">${this.ch + 1}장 ${icon.arrowRight}</button>` : '<span></span>'}
+        ${this.ch > 1 ? `<button class="btn btn-text btn-pill" data-ch="${this.ch - 1}">${icon.arrowLeft} ${this.ch - 1}장</button>` : '<span></span>'}
+        ${this.ch < last ? `<button class="btn btn-text btn-pill" data-ch="${this.ch + 1}">${this.ch + 1}장 ${icon.arrowRight}</button>` : '<span></span>'}
       </div></div></div>
       <div class="bp-float"></div>`;
     const body = this.el.querySelector('.bp-body');
@@ -228,24 +228,27 @@ export class BiblePanel {
     const f = this.el.querySelector('.bp-float');
     if (!f) return;
     const sel = this.selection;
-    // 모드 막대 (12/4 피그마 B·C): 안내 문장 + [취소] [적용]. 골랐든 안 골랐든 늘 보여요 (안 고르면 적용은 꺼짐)
-    const bar = this.o.bar?.(sel);
+    // 아래 막대 (12/8 민정님 통일): 늘 바탕을 깐 막대 = 안내 문장 + 버튼.
+    //  · 본문 바꾸기 모드: [취소] [적용]   · 구절만 고르는 화면: [선택 해제] 한 개 (예전 왼쪽 X만)
+    //  · 노트에 넣기 등: [취소] [버튼] (예전 바탕 없는 X + 버튼)
+    let bar = this.o.bar?.(sel);
+    if (!bar && sel) {
+      const acts = this.o.actions ? this.o.actions(sel) : [];
+      bar = { hint: this.o.selHint?.(sel) ?? '앞뒤 구절을 눌러 범위를 늘리거나 줄여요', acts, onCancel: () => this.clearSel() };
+    }
     if (this.el.classList.contains('bp-has-bar') !== !!bar) {
       this.el.classList.toggle('bp-has-bar', !!bar);
       const body = this.el.querySelector('.bp-body'); if (body) refreshScroller(body); // 아래 여백이 바뀌어 스크롤 길이도 바뀌어요
     }
     if (bar) {
-      f.innerHTML = `<div class="bp-bar"><p class="bp-bar-hint">${esc(bar.hint || '')}</p><div class="bp-bar-btns"><button class="btn bp-bar-cancel">취소</button><button class="btn btn-primary bp-bar-ok"${bar.disabled ? ' disabled' : ''}>${esc(bar.label)}</button></div></div>`;
-      f.querySelector('.bp-bar-cancel').addEventListener('click', () => bar.onCancel());
-      f.querySelector('.bp-bar-ok').addEventListener('click', () => { if (!bar.disabled) bar.onOk(); });
-      return;
-    }
-    if (sel) {
-      const acts = this.o.actions ? this.o.actions(sel) : [];
-      // 선택 취소: 생각과 다르게 골라졌을 때 한 번에 풀어요 (11/21)
-      f.innerHTML = `<div class="bp-action"><button class="btn btn-outline bp-cancel" aria-label="선택 취소">${icon.x}</button>${acts.map((a, i) => `<button class="btn ${a.kind === 'outline' ? 'btn-outline' : 'btn-primary'}" data-a="${i}">${esc(a.label)}</button>`).join('')}</div>`; // 본문 고르기처럼 버튼이 없는 화면에도 선택 취소는 보여요
-      f.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => acts[+b.dataset.a].onClick(sel)));
-      f.querySelector('.bp-cancel')?.addEventListener('click', () => this.clearSel());
+      const acts = bar.acts || [{ label: bar.label, disabled: bar.disabled, onClick: () => bar.onOk() }];
+      const hint = bar.hintHTML ?? esc(bar.hint || '');
+      f.innerHTML = `<div class="bp-bar">${hint ? `<p class="bp-bar-hint">${hint}</p>` : ''}<div class="bp-bar-btns">${acts.length
+        ? `<button class="btn btn-secondary bp-bar-cancel">취소</button>${acts.map((a, i) => `<button class="btn ${a.kind === 'outline' || a.kind === 'secondary' ? 'btn-secondary' : 'btn-primary'} bp-bar-ok" data-a="${i}"${a.disabled ? ' disabled' : ''}>${esc(a.label)}</button>`).join('')}`
+        : `<button class="btn btn-secondary bp-bar-clear">선택 해제</button>`}</div></div>`;
+      f.querySelector('.bp-bar-cancel, .bp-bar-clear')?.addEventListener('click', () => bar.onCancel());
+      f.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => { const a = acts[+b.dataset.a]; if (!a.disabled) a.onClick(sel); }));
+      bar.bind?.(f);
       return;
     }
     const pill = this.o.backPill?.(this.book, this.ch);

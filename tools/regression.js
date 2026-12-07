@@ -81,8 +81,8 @@ export async function run() {
     $$('button').find((b) => b.textContent.trim() === '창세기')?.click(); await wait(400);
     $$('button').find((b) => b.textContent.trim() === '1장')?.click(); await wait(600);
     $('.verse[data-n="2"]')?.click(); await wait(300);
-    if (!$('.bp-cancel')) return '× 버튼 없음';
-    $('.bp-cancel').click(); await wait(300);
+    if (!$('.bp-bar-cancel, .bp-bar-clear')) return '취소·선택 해제 버튼 없음';
+    $('.bp-bar-cancel, .bp-bar-clear').click(); await wait(300);
     return !$('.verse.sel') || '선택이 안 풀림';
   });
   $$('button').find((b) => b.textContent.includes('본문 없이 먼저'))?.click(); await wait(1500);
@@ -552,10 +552,10 @@ export async function run() {
     for (let i = 1; i <= 8; i++) { ev('pointermove', r.left + 40, r.top + 10 - i * 15); await wait(16); }
     ev('pointerup', r.left + 40, r.top - 110); await wait(500);
     if (body.scrollTop === st0) return '세로 스크롤 안 됨';
-    return !!$('.bp-cancel') || '× 버튼 없음';
+    return !!$('.bp-bar-cancel, .bp-bar-clear') || '취소·선택 해제 버튼 없음';
   });
   await check('인용 넣기', async () => {
-    $$('.bp-action button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await wait(800);
+    $$('.bp-bar button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await wait(800);
     return $$('.cite-block').length === 1 || '인용 개수 ' + $$('.cite-block').length;
   });
   await check('인용 위에 쓴 글씨만 손잡이로 같이 움직임', async () => {
@@ -668,7 +668,7 @@ export async function run() {
   await check('올가미로 인용 두 개 옮기기 · 되돌리기 (가볍게) · 크기 조절 손잡이도 같이', async () => {
     se.scrollTop = 0; await wait(100);
     $('.verse[data-n="20"]')?.click(); await wait(300);
-    $$('.bp-action button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await settle();
+    $$('.bp-bar button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await settle();
     const blocks = $$('.page')[0].querySelectorAll('.cite-block');
     if (blocks.length < 2) return '인용이 2개가 아님 ' + blocks.length;
     const [b1, b2] = [...blocks].map((b) => b.getBoundingClientRect());
@@ -1345,11 +1345,11 @@ export async function run() {
         $('[data-act="cat-all"]').click(); await wait(200);
         if ($('[data-act="catf"]').textContent.trim() !== '분류: 전체' || $$('.nl-card').length !== S.allNotes().length) return "'전체 보기'가 안 돼요";
       }
-      // 4) 다크 토큰 (12/5 피그마): bg/segmented #333 · segmented-selected #111 · tab-active #222 · chip 투명 · border/chip #555
+      // 4) 다크 토큰 (12/8 피그마): bg/segmented #2c2c2c · segmented-selected #3b3b3b · tab-active #222 · chip 투명 · border/chip #555
       const th = document.documentElement.dataset.theme;
       document.documentElement.dataset.theme = 'dark';
       const cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim().toLowerCase();
-      const want = { '--bg-segmented': '#333333', '--bg-segmented-selected': '#111111', '--bg-tab-active': '#222222', '--bg-chip': 'transparent', '--border-chip': '#555555' };
+      const want = { '--bg-segmented': '#2c2c2c', '--bg-segmented-selected': '#3b3b3b', '--bg-tab-active': '#222222', '--bg-chip': 'transparent', '--border-chip': '#555555' };
       const bad = Object.entries(want).filter(([k, x]) => v(k) !== x);
       if (th) document.documentElement.dataset.theme = th; else delete document.documentElement.dataset.theme;
       if (bad.length) return '다크 토큰이 피그마와 달라요 ' + bad.map(([k]) => k + '=' + v(k));
@@ -1802,7 +1802,7 @@ export async function run() {
     if (Math.round($('.pick-ref').getBoundingClientRect().height) !== 44) return '본문 제목 줄이 44가 아니에요';
     const am = $('.pick-addmore');
     if (am && (Math.round(am.getBoundingClientRect().height) !== 36 || getComputedStyle(am).fontSize !== '13px')) return '본문 추가 단추가 36 · 13이 아니에요';
-    $('.bp-cancel')?.click(); await wait(200);
+    $('.bp-bar-cancel, .bp-bar-clear')?.click(); await wait(200);
     return true;
   });
 
