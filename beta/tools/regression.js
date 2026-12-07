@@ -779,6 +779,36 @@ export async function run() {
     return Math.hypot(lc[0] - ec[0], lc[1] - ec[1]) < 0.5 || '작은 원의 끝이 잘려요';
   });
 
+  await check('볼펜 끝 삐침(12/7): 펜을 떼며 힘이 빠지고 옆으로 비껴간 끝(펜 굵기 이하)은 쓰는 중에도 안 그리고 저장도 안 함 · 힘 준 삐침·ㄱ·작은 원은 그대로 · 예전 글씨 모양은 그대로', async () => {
+    const { slipTail } = await import('../js/ink.js');
+    const w = 2.5, F = (a) => a.flat();
+    const vert = (tail) => { const p = []; for (let y = 0; y <= 30; y++) p.push([100, y, 0.4]); return F(p.concat(tail)); };
+    if (slipTail(vert([[100.6, 30.5, 0.15], [101.5, 30.8, 0.08]]), w) !== 2) return '힘 빠지며 옆으로 비껴간 끝을 못 알아봐요';
+    if (slipTail(vert([[100.9, 30.4, 0.05]]), w) !== 1) return '떼는 순간 비껴간 점을 못 알아봐요';
+    if (slipTail(vert([[100, 31, 0.15], [100, 32, 0.05]]), w)) return '곧게 떼는 끝까지 빼요';
+    if (slipTail(vert([[100.8, 30.6, 0.38], [101.8, 31, 0.36]]), w)) return '힘 준 채 튕긴 삐침까지 빼요';
+    { const p = []; for (let x = 0; x <= 20; x++) p.push([x, 0, 0.4]); for (let y = 1; y <= 15; y++) p.push([20, y, 0.4]); p.push([20, 16, 0.1]); if (slipTail(F(p), w)) return 'ㄱ 끝을 빼요'; }
+    { const p = [], r = 6, N = Math.round(2.2 * Math.PI * r / 0.5); for (let i = 0; i <= N; i++) { const a = i / N * Math.PI * 2.2; p.push([50 + r * Math.cos(a), 50 + r * Math.sin(a), i > N - 3 ? 0.1 : 0.4]); } if (slipTail(F(p), w)) return '작은 원 끝을 빼요'; }
+    if (slipTail(vert([[100.6, 30.5, 0.5], [101.5, 30.8, 0.5]]).map((v, i) => (i % 3 === 2 ? 0.5 : v)), w)) return '힘 정보 없는(마우스) 끝까지 빼요';
+    // 웹에서 실제로 쓰기: 펜(힘 있음)으로 세로획 + 끝 미끄러짐 → 저장된 획에 꼬리가 없어요
+    const P = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect(), k = P.scale;
+    tool('lasso'); await settle(); tool('pen'); await settle();
+    const n0 = P.note.pages[0].strokes.length;
+    const ev = (type, x, y, pr) => c.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * k, clientY: r.top + y * k, pointerType: 'pen', pointerId: 77, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: pr }));
+    const W = (P.note.pages[0].strokes.at(-1)?.w ?? 2) * 1.25;
+    ev('pointerdown', 300, 640, 0.4);
+    for (let y = 641; y <= 680; y++) ev('pointermove', 300, y, 0.4);
+    ev('pointermove', 300 + 1.6, 681, 0.12); ev('pointermove', 300 + 2.4, 681.4, 0.06);
+    ev('pointerup', 300 + 2.4, 681.4, 0);
+    await settle();
+    const s = P.note.pages[0].strokes.at(-1);
+    if (P.note.pages[0].strokes.length !== n0 + 1 || s.tool !== 'pen') return '획이 안 생겼어요';
+    const lx = s.pts.at(-3);
+    undo(); await settle();
+    if (Math.abs(lx - 300) > 0.3) return '저장된 획에 미끄러진 꼬리가 남아 있어요 ' + (lx - 300).toFixed(2) + ' (펜 굵기 ' + W.toFixed(1) + ')';
+    return true;
+  });
+
   await check('앱이 글씨를 그릴 때: 노트를 열면(배치) 글씨 목록이 앱에 넘어감 (12/4 한 장 종이에서 빠졌던 것)', async () => {
     const P = window.__lumenibPaper, n = P.note.pages[0].strokes.length;
     const had = window.webkit, nat = P.nativeCanvas, msgs = [];
