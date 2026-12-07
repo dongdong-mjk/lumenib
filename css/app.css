@@ -394,6 +394,7 @@ button { touch-action: manipulation; }
 .lasso-menu .lm-div { width: 1px; height: 24px; background: var(--border-default); flex: none; }
 .lasso-menu button { white-space: nowrap; min-width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; color: var(--icon-primary); font-size: 13px; font-weight: 600; }
 .lasso-menu button[data-a="only"] { padding: 0 10px; color: var(--text-primary); }
+.lasso-menu button.lm-txt { padding: 0 16px; font-size: 15px; font-weight: 600; color: var(--text-primary); } /* 붙여넣기: 글자 폭만큼 (잘리지 않게) */
 .lasso-menu.native, .lasso-pal.native { visibility: hidden; pointer-events: none; } /* 앱이 같은 자리에 글씨 판 위로 그려요 */
 .lm-dot { width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--border-strong); display: block; }
 .lm-dot.hl { width: 28px; height: 14px; border-radius: 999px; }

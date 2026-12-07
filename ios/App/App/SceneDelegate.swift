@@ -2330,7 +2330,8 @@ final class LassoMenuView: UIView {
                 btn.layer.addSublayer(sh)
             } else if let t = it["text"] as? String, !t.isEmpty {
                 btn.setTitle(t, for: .normal); btn.setTitleColor(UIColor(hexString: bd["text"] as? String ?? "#111111"), for: .normal)
-                btn.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+                btn.titleLabel?.font = .systemFont(ofSize: CGFloat((it["fs"] as? NSNumber)?.doubleValue ?? 13), weight: .semibold)
+                btn.titleLabel?.lineBreakMode = .byClipping; btn.titleLabel?.adjustsFontSizeToFitWidth = true; btn.titleLabel?.minimumScaleFactor = 0.8 // 글자가 '붙…기'처럼 잘리지 않게
             }
             for d in it["dots"] as? [[String: Any]] ?? [] {
                 guard let dr = Self.rect(d["rect"]) else { continue }
