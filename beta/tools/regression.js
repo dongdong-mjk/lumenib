@@ -347,6 +347,34 @@ export async function run() {
     stroke([[600, 900], [601, 900]]); await settle(); // 올가미로 빈 곳을 톡
     return (!$('.lasso-menu') && !window.__lumenibPaper.selection) || '빈 곳을 눌러도 해제 안 됨';
   });
+  await check('올가미로 고른 형광펜(12/7): 앱 글씨 판이 있으면 고른 글씨도 앱 판에 그대로(색이 안 바뀜) · 웹은 상자만 · 옛 앱(옮기는 동안)만 판에서 빼요', async () => {
+    const P = window.__lumenibPaper, pg = P.pages[0];
+    tool('hl'); await settle();
+    stroke(line(100, 318, 260, 318)); await settle();
+    stroke(line(100, 330, 260, 330)); await settle();
+    tool('lasso'); await settle();
+    stroke(box(60, 300, 320, 326)); await settle();
+    const sel = P.selection;
+    if (!sel?.set?.size) return '고르기 안 됨';
+    const msgs = [], had = window.webkit, nc = P.nativeCanvas;
+    window.webkit = { messageHandlers: { lumenibCanvas: { postMessage: (m) => msgs.push(m) } } };
+    try {
+      P.nativeCanvas = true;
+      const total = P.note.pages[0].strokes.length;
+      P.nativeSync(pg);
+      const m1 = msgs.filter((m) => m.action === 'notePage').pop();
+      if (!m1 || m1.ids.length !== total) return '고른 글씨가 앱 판에서 빠져요 (웹이 따로 그리면 형광펜 겹친 곳 색이 달라져요) ' + (m1 && m1.ids.length) + '/' + total;
+      sel.ex = true; msgs.length = 0;
+      P.nativeSync(pg); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))));
+      const m2 = msgs.filter((m) => m.action === 'notePage').pop();
+      if (!m2 || m2.ids.length !== total - sel.set.size) return '옛 앱에서 옮길 때 고른 글씨를 판에서 안 빼요';
+      sel.ex = false;
+    } finally { window.webkit = had; P.nativeCanvas = nc; }
+    P.clearSelection(); await settle();
+    undo(); await settle(); undo(); await settle();
+    tool('pen'); await settle();
+    return true;
+  });
   await check('올가미 메뉴(12/7): 색 바꾸기(펜·형광펜 따로, 되돌리기 한 번) · 복사 → 빈 곳 톡 → 붙여넣기 · 잘라내기 · 되돌리기', async () => {
     const P = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect();
     const tap = (b) => b?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));

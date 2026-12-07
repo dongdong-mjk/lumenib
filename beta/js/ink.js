@@ -66,6 +66,7 @@ export class Paper {
     // iPadOS 18 이하(웹 엔진이 옛것)에서는 앱 글씨 판에 획이 안 보이고 사라졌어요 (12/1 테스터 제보, 26·27은 정상). 그 기기는 예전처럼 웹이 그려요
     this.nativeCanvas = !this.readonly && !!window.webkit?.messageHandlers?.lumenibCanvas && MODERN_WEBKIT; // 이 통로는 글씨 판을 가진 새 앱에만 있어요
     // 인용을 끌 때 같이 가는 글씨를 앱이 직접 옮기는 새 앱(11/25~). 옛 빌드는 웹이 따로 그린 판으로 옮겨요
+    this.nativeSelX = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibSelXform; // 고른 글씨를 앱 판 안에서 옮겨요 (새 빌드)
     this.nativeLasso = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibLasso; // 올가미 메뉴를 앱이 글씨 판 위에 그려요 (새 빌드)
     this.nativeCarry = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibCarry;
     // 두 손가락 확대 동안 종이(웹 화면)까지 앱이 직접 키우는 새 앱(11/25~). 웹이 키우면 한두 화면 늦게 따라왔어요
@@ -981,7 +982,8 @@ export class Paper {
     const h = window.webkit?.messageHandlers?.lumenibCanvas;
     if (!h) return;
     const sel = this.selection && this.selection.page === page.i ? this.selection : null, hid = this._hidden;
-    const list = this.note.pages[page.i].strokes.filter((q) => !(sel && sel.set.has(q)) && !hid?.has(q));
+    // 고른 글씨도 앱 판에 그대로 둬요 (12/7: 웹이 따로 그리면 형광펜 겹친 곳 색이 달라졌어요). 빼는 건 웹이 대신 그릴 때(sel.ex)만
+    const list = this.note.pages[page.i].strokes.filter((q) => !(sel?.ex && sel.set.has(q)) && !hid?.has(q));
     const sent = page._nsent || (page._nsent = new Set());
     const ids = [], add = {}, clip = {}, tok = {};
     const cover = this.citeCoverBoxes(page); // 인용 묶음 글씨는 위에 겹친 인용 자리에서 안 보여요
@@ -1123,6 +1125,7 @@ export class Paper {
         if (Math.hypot(x - rh.x, y - rh.y) <= 22 / this.scale) {
           const c0 = [(this.selection.box[0] + this.selection.box[2]) / 2, (this.selection.box[1] + this.selection.box[3]) / 2];
           cur = { kind: 'rotate', c: c0, a0: Math.atan2(y - c0[1], x - c0[0]), ang: 0 }; this._selOp = true;
+          this.selOpBegin(page, cur);
           this.hideLassoMenu();
           return;
         }
@@ -1132,12 +1135,14 @@ export class Paper {
         const h = this.selection.cites?.size ? null : selHandles(this.selection.box).find((q) => Math.hypot(x - q.x, y - q.y) <= hr); // 인용이 섞이면 크기 조절은 없어요
         if (h) {
           cur = { kind: 'scale', h, kx: 1, ky: 1 }; this._selOp = true;
+          this.selOpBegin(page, cur);
           this.hideLassoMenu();
           return;
         }
       }
       if (this.selection && t === 'lasso' && this.selection.page === page.i && (inBox(this.selection.box, x, y) || (this.selection.poly && pip(this.selection.poly, x, y)))) {
         cur = { kind: 'move', x0: x, y0: y, dx: 0, dy: 0 }; this._selOp = true;
+        this.selOpBegin(page, cur);
         this.hideLassoMenu();
         return;
       }
@@ -1201,7 +1206,7 @@ export class Paper {
                 if (this.scrollEl.scrollTop !== before) {
                   const [mx, my] = this.toLocal(page, { clientX: k.cx, clientY: k.cy });
                   k.dx = this.clampSelMove(mx - k.x0, 0)[0]; k.dy = my - k.y0;
-                  this.moveGhost(page, k);
+                  this.moveGhost(page, k); this.selXformOf(k);
                 }
               }
               k.raf = requestAnimationFrame(tick);
@@ -1227,6 +1232,7 @@ export class Paper {
       else if (cur.kind === 'move') this.moveGhost(page, cur);
       else if (cur.kind === 'scale') this.scaleGhost(page, cur);
       else if (cur.kind === 'rotate') this.rotateGhost(page, cur);
+      if (cur.kind === 'move' || cur.kind === 'scale' || cur.kind === 'rotate') this.selXformOf(cur);
     });
 
     const end = (e) => {
@@ -1255,8 +1261,10 @@ export class Paper {
       } else if (k.kind === 'lasso') {
         this.finishLasso(page, k.pts, k.hadSel);
       } else if (k.kind === 'move') {
+        if (k.opEx && this.selection) this.selection.ex = false;
         this.commitSelMove(page, k);
       } else if (k.kind === 'rotate') {
+        if (k.opEx && this.selection) this.selection.ex = false;
         if (Math.abs(k.ang) > 0.001) {
           this.pagePush(this.selection.page);
           this.cloneSelection();
@@ -1274,6 +1282,7 @@ export class Paper {
         this.drawSelection(page);
         this.showLassoMenu();
       } else if (k.kind === 'scale') {
+        if (k.opEx && this.selection) this.selection.ex = false;
         if (Math.abs(k.kx - 1) > 0.01 || Math.abs(k.ky - 1) > 0.01) {
           this.pagePush(this.selection.page);
           this.cloneSelection();
@@ -1291,6 +1300,7 @@ export class Paper {
         this.drawSelection(page);
         this.showLassoMenu();
       }
+      if (k.kind === 'move' || k.kind === 'scale' || k.kind === 'rotate') this.selOpEnd(page, k);
     };
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
@@ -1572,7 +1582,7 @@ export class Paper {
       ctx.save(); ctx.translate(dx, dy);
       if (rt) { ctx.translate(rt.c[0], rt.c[1]); ctx.rotate(rt.ang); ctx.translate(-rt.c[0], -rt.c[1]); } // 돌리는 중: 글씨와 상자를 같이 돌려 보여요
       ctx.save(); ctx.translate(ox, oy); ctx.scale(kx, ky); ctx.translate(-ox, -oy);
-      if (!noStrokes) {
+      if (!noStrokes && (!this.nativeCanvas || sel.ex)) {
         for (const s of sel.set) if (s.tool === 'hl') drawStroke(ctx, s);
         for (const s of sel.set) if (s.tool !== 'hl') drawStroke(ctx, s);
       }
@@ -1622,8 +1632,10 @@ export class Paper {
       g.appendChild(cv);
       const ctx = cv.getContext('2d');
       ctx.setTransform(k2, 0, 0, k2, -gx * k2, -gy * k2);
-      for (const q of sel.set) if (q.tool === 'hl') drawStroke(ctx, q);
-      for (const q of sel.set) if (q.tool !== 'hl') drawStroke(ctx, q);
+      if (!this.nativeCanvas || sel.ex) { // 앱 판이 있으면 글씨는 앱이 제자리에서 옮겨요 (selXform)
+        for (const q of sel.set) if (q.tool === 'hl') drawStroke(ctx, q);
+        for (const q of sel.set) if (q.tool !== 'hl') drawStroke(ctx, q);
+      }
       if (withBox && !k.noFrame) { const b = sel.box, u = 1 / this.scale; ctx.setLineDash([6 * u, 5 * u]); ctx.strokeStyle = '#3d7bff'; ctx.lineWidth = 1.4 * u; ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); }
       this.pagesEl.appendChild(g);
       this.clearLive(page); // 원래 자리의 선택 그림은 지워요
@@ -1673,7 +1685,7 @@ export class Paper {
     const set = new Set(this.strokesInCite(0, c));
     let box = this.citeBox(c);
     if (set.size) { const b = bbox([...set]); box = [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])]; }
-    this.selection = { page: page.i, set, cites: new Set([c]), box, poly: null, hit: new Set(), full: null };
+    this.selection = { page: page.i, set, cites: new Set([c]), box, poly: null, hit: new Set(), full: null, ex: true };
     this.nativeSync(page); // 고른 글씨는 앱 판에서 빼요 (찍은 그림이 대신 보여요)
     const [x0, y0] = this.toLocal(page, e);
     const k = { kind: 'move', x0, y0, dx: 0, dy: 0, cx: e.clientX, cy: e.clientY, noFrame: true };
@@ -1728,6 +1740,30 @@ export class Paper {
       for (const q of selHandles(nb)) { ctx.beginPath(); ctx.arc(q.x, q.y, (q.dx && q.dy ? 7 : 6) * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
       ctx.restore();
     }, [Math.min(nb[0], nb[2]) - m, Math.min(nb[1], nb[3]) - m, Math.max(nb[0], nb[2]) + m, Math.max(nb[1], nb[3]) + m]);
+  }
+
+  // 올가미로 옮기기·크기·돌리기 (12/7): 새 앱은 고른 글씨 층을 앱 판 안 제자리에서 같이 움직여요 (형광펜 곱하기가 그대로).
+  // 옛 앱(통로 없음)은 예전처럼 앱 판에서 빼고 웹이 찍은 그림을 옮겨요
+  selOpBegin(page, k) {
+    const sel = this.selection;
+    if (!this.nativeCanvas || !sel) return;
+    if (this.nativeSelX) { k.xids = [...sel.set].map(nativeId); return; }
+    sel.ex = true; k.opEx = true;
+    this.drawSelection(page); // 웹이 먼저 그리고
+    this.nativeSync(page); // 앱 판에서는 그 뒤에 빠져요
+  }
+  selXformOf(k) {
+    if (!k.xids) return;
+    let m;
+    if (k.kind === 'move') m = [1, 0, 0, 1, k.dx, k.dy];
+    else if (k.kind === 'scale') { const ox = k.h.ax, oy = k.h.ay; m = [k.kx, 0, 0, k.ky, ox - ox * k.kx, oy - oy * k.ky]; }
+    else { const [cx, cy] = k.c, cs = Math.cos(k.ang), sn = Math.sin(k.ang); m = [cs, sn, -sn, cs, cx - cx * cs + cy * sn, cy - cx * sn - cy * cs]; }
+    window.webkit.messageHandlers.lumenibSelXform.postMessage({ action: 'selXform', ids: k.xids, m });
+  }
+  selOpEnd(page, k) {
+    if (!k.xids && !k.opEx) return;
+    this.nativeSync(page); // 옮긴 글씨(새 획)를 앱 판에
+    if (k.xids) window.webkit.messageHandlers.lumenibSelXform.postMessage({ action: 'selXform', ids: k.xids, m: null }); // 옛 층은 빠졌고, 안 바뀐 것(톡 누르기만 등)은 제자리로
   }
 
   clearSelection() {
