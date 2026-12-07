@@ -1904,6 +1904,7 @@ export class Paper {
         path: b.dataset.d || '', eo: b.dataset.eo ? 1 : 0,
         icon: { copy: 'plus.square.on.square', cut: 'scissors', del: 'trash' }[b.dataset.a] || '', // 옛 앱(111·112)은 이 이름으로 그려요
         text: b.classList.contains('lm-ic') || b.dataset.a === 'color' ? '' : b.textContent.trim(),
+        fs: parseFloat(getComputedStyle(b).fontSize) || 13,
         dots: [...b.querySelectorAll('.lm-dot')].map((d) => ({ c: d.style.background ? rgbHex(d.style.background) : '#ffffff', hl: d.classList.contains('hl') ? 1 : 0, mix: d.classList.contains('mix') ? 1 : 0, rect: R(d) })),
       })),
     };
@@ -2045,7 +2046,7 @@ export class Paper {
     this.hideLassoMenu();
     const m = document.createElement('div');
     m.className = 'lasso-menu' + (this.nativeLasso ? ' native' : ''); m.dataset.paste = '1';
-    m.innerHTML = '<button data-a="paste">붙여넣기</button>';
+    m.innerHTML = '<button data-a="paste" class="lm-txt">붙여넣기</button>'; // 12/7: 툴바와 같은 흰 알약, 글자는 다 보이게
     this._pasteAt = { i: page.i, x, y };
     m.addEventListener('pointerdown', (e) => {
       e.stopPropagation(); e.preventDefault();
@@ -2054,9 +2055,11 @@ export class Paper {
     page.el.appendChild(m);
     this.lassoMenu = m;
     const s = this.scale, vis = this.visRect(page.el);
-    const mw = m.offsetWidth, mh = m.offsetHeight || 38, pad = 8;
+    const mw = m.offsetWidth, mh = m.offsetHeight || 54, pad = 8;
     m.style.left = Math.max(vis.l + pad, Math.min(x * s - mw / 2, vis.r - mw - pad)) + 'px';
-    m.style.top = Math.max(vis.t + pad, Math.min(y * s - mh - 12, vis.b - mh - pad)) + 'px';
+    let top = y * s - mh - 12; // 누른 곳 바로 위, 자리가 없으면 아래
+    if (top < vis.t + pad) top = y * s + 12;
+    m.style.top = Math.max(vis.t + pad, Math.min(top, vis.b - mh - pad)) + 'px';
     this.sendLassoNative();
     this.onLayout?.();
   }

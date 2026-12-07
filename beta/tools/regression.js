@@ -465,6 +465,9 @@ export async function run() {
     stroke([[400, 620], [401, 620]]); await settle();
     const pb = btn('paste');
     if (!pb) return '빈 곳을 눌러도 붙여넣기가 안 나와요';
+    { const mr = $('.lasso-menu').getBoundingClientRect(), br = pb.getBoundingClientRect();
+      if (Math.abs(mr.height - 54) > 0.6 || pb.scrollWidth > pb.clientWidth + 0.5 || br.width < 80) return '붙여넣기가 툴바 알약 모양이 아니거나 글자가 잘려요 ' + br.width.toFixed(0);
+      if (mr.bottom > r.top + 620 * 1 - 4 && mr.top < r.top + 620) return '붙여넣기가 누른 자리를 가려요'; }
     tap(pb); await settle();
     if (P.note.pages[0].strokes.length !== n0 + pens + hls) return '붙여넣은 글씨 수가 달라요 ' + (P.note.pages[0].strokes.length - n0);
     if (P.selection?.set?.size !== pens + hls) return '붙여넣은 글씨가 골라져 있지 않아요';
