@@ -1123,7 +1123,7 @@ function SettingsScreen(arg = {}) {
     const u = C.currentUser(), top = stTop(st.page);
     return `<div class="st-ltitle">설정</div>
       <button class="st-acct${top === 'account' ? ' on' : ''}" data-go="account">${avatarHTML()}
-        <span class="st-acct-t"><b>${u ? esc(C.displayName()) : '로그인하지 않았어요'}</b><span>${u ? esc(syncLine()) : '로그인하면 노트를 보관해요'}</span></span>${ST_CHEV}</button>
+        <span class="st-acct-t"><b>${u ? esc(C.displayName()) : '로그인하지 않았어요'}</b><span>${u ? esc(syncLine()) : localNotesLine()}</span></span>${ST_CHEV}</button>
       <nav class="st-menu">${leftItems.map(([k, l]) => `<button class="st-mi${top === k ? ' on' : ''}" data-go="${k}">${l}</button>`).join('')}</nav>
       <div class="st-fill"></div>
       <div class="st-ver">lumenib ${APP_VERSION}</div>${IS_BETA && S.storeInfo ? `<div class="st-ver st-diag">${esc(S.storeInfo())}</div>` : ''}`;
@@ -1978,6 +1978,7 @@ function Pick(arg = {}) {
     const note = S.newNote({ ...st.info, passages: withTexts, paper: st.paper });
     const loc = passages[0] ? { book: passages[0].book, ch: passages[0].ch, verse: passages[0].from } : lastLocation || { book: bp.book, ch: bp.ch };
     go('note', { noteId: note.id, start: loc, from: 'pick', back: backTo === 'home' ? undefined : backTo });
+    localNotesNudge();
   }
   renderRight();
 }
@@ -1987,6 +1988,21 @@ function paperMenu(anchor, cur, onPick) {
   modal(`<div class="tb-menu" style="position:fixed;left:${r.left}px;bottom:${innerHeight - r.top + 8}px;right:auto">
     <h6>종이 종류</h6><div class="row">${PAPERS.map(([k, l]) => `<button class="paper-opt ${k === cur ? 'on' : ''}" data-p="${k}"><span class="paper-thumb ${k}"></span>${l.replace(' 종이', '')}</button>`).join('')}</div></div>`,
   (d, close) => { d.style.background = 'transparent'; d.classList.add('clear'); d.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { close(); onPick(b.dataset.p); })); });
+}
+
+// 로그인 안 한 사람: 노트가 이 iPad에만 있다는 안내 (12/7 민정님)
+const localNoteCount = () => S.allNotes().filter((n) => !n.seed).length;
+function localNotesLine() {
+  const n = localNoteCount();
+  return n ? `노트 ${n}편이 이 iPad에만 있어요 · 로그인하면 보관돼요` : '로그인하면 노트를 보관해요';
+}
+// 노트를 3편째(이미 3편 넘게 있으면 다음 새 노트) 만들 때 한 번만
+const NUDGE_KEY = 'lumenib.localNudge';
+window.__lumenibLocalNudge = () => localNotesNudge(); // 회귀 점검용
+function localNotesNudge() {
+  try { if (C.currentUser() || localStorage.getItem(NUDGE_KEY) || localNoteCount() < 3) return; localStorage.setItem(NUDGE_KEY, '1'); } catch { return; }
+  track('local_notes_nudge');
+  setTimeout(() => toastAction('노트가 이 iPad에만 있어요. 로그인하면 안전하게 보관돼요', '로그인', () => openLogin(), 6000), 700); // 노트 화면이 열린 뒤에
 }
 
 // 설교 정보 (날짜 · 제목 · 설교자 · 분류)
