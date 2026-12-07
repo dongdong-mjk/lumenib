@@ -82,6 +82,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         webView?.configuration.userContentController.add(self, name: "lumenibCanvas")
         // 인용 끌 때 같이 가는 글씨를 앱이 옮길 수 있다는 표시 (웹은 이 통로가 있으면 noteCarry를 보내요, 11/25)
         webView?.configuration.userContentController.add(self, name: "lumenibCarry")
+        webView?.configuration.userContentController.add(self, name: "lumenibLasso") // 올가미 메뉴·색 창을 앱이 글씨 위에 그려요 (12/7)
         // 두 손가락 확대 동안 종이 칸(웹 화면 포함)을 앱이 직접 키워요. 웹은 이 통로가 있으면 스스로 키우지 않아요 (11/25)
         webView?.configuration.userContentController.add(self, name: "lumenibPinch")
         // Apple로 로그인: 이 통로가 있으면 웹이 Apple 버튼을 보여 주고, 누르면 iPad 기본 Apple 로그인 창을 띄워요 (11/26)
@@ -629,6 +630,21 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         walk(root)
     }
 
+    private let lassoView = LassoMenuView()
+    private func showLassoMenu(_ b: [String: Any]) {
+        guard let web = webView else { return }
+        if lassoView.superview !== web {
+            lassoView.frame = web.bounds; lassoView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            lassoView.onTap = { [weak self] a, c, hl in
+                var arg = "'\(a)'"
+                if let c { arg += ", '\(c)', \(hl)" }
+                self?.js("window.__lumenibLasso && window.__lumenibLasso(\(arg))")
+            }
+            web.addSubview(lassoView)
+        }
+        web.bringSubviewToFront(lassoView) // 글씨 판·쓰는 중 선보다 위
+        lassoView.update(b)
+    }
     private func setupInk() {
         guard let web = webView else { return }
         // 웹뷰 위에 고정 (웹뷰 안 스크롤과 상관없이 화면 좌표 그대로)
@@ -891,6 +907,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         if action == "catPopover" { presentCatPopover(body); return } // 노트 분류 새 분류 · 분류 편집 → iPad 기본 팝오버 (12/5)
         if action == "ctxMenu" { presentCtxMenu(body); return } // 길게 누른 분류 칩: iPad 기본 메뉴 (12/5)
         if action == "keepAwake" { UIApplication.shared.isIdleTimerDisabled = (body["value"] as? Bool) ?? false; return } // 노트 쓰는 동안 화면 켜 두기 (설정, 11/26)
+        if action == "lassoMenu" { showLassoMenu(body); return }
         if action == "penSettings" { presentPenSettings(body); return }
         if action == "sizeSlider" { presentSizeSlider(body); return }
         if action == "slider" { showWebSlider(body); return }
@@ -2242,5 +2259,106 @@ extension PencilBridgeViewController {
         nav.preferredContentSize = CGSize(width: 580, height: 620) // 피그마 Sheet 580 × 620
         nav.presentationController?.delegate = vc
         present(nav, animated: true)
+    }
+}
+
+// 올가미 메뉴 · 색 고르는 창 (12/7): 웹 메뉴는 앱 글씨 판 아래로 깔려서, 웹이 잡은 자리 그대로 앱이 글씨 위에 그려요.
+// 웹이 보낸 것: bar {rect, items[{a, rect, label, icon, text, dots[{c, hl, rect}]}]}, pal {rect, heads[{t, rect}], sw[{c, hl, on, rect}]} (웹뷰 좌표)
+final class LassoMenuView: UIView {
+    var onTap: ((String, String?, Int) -> Void)?
+    private let bar = UIView(), pal = UIView()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        bar.backgroundColor = UIColor(white: 0.067, alpha: 1)
+        bar.layer.cornerRadius = 10; bar.layer.cornerCurve = .continuous; bar.clipsToBounds = true
+        pal.backgroundColor = .white
+        pal.layer.cornerRadius = 14; pal.layer.cornerCurve = .continuous
+        pal.layer.shadowColor = UIColor.black.cgColor; pal.layer.shadowOpacity = 0.18; pal.layer.shadowRadius = 14; pal.layer.shadowOffset = CGSize(width: 0, height: 8)
+        pal.layer.borderWidth = 0.5; pal.layer.borderColor = UIColor(white: 0, alpha: 0.06).cgColor
+        addSubview(bar); addSubview(pal)
+        isHidden = true
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    // 메뉴·색 창이 없는 곳은 아래(글씨 판·웹)가 그대로 받아요
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let v = super.hitTest(point, with: event)
+        return v === self ? nil : v
+    }
+    private static func rect(_ a: Any?) -> CGRect? {
+        guard let a = a as? [Any], a.count >= 4 else { return nil }
+        let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
+        return CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+    }
+    func update(_ b: [String: Any]) {
+        guard let bd = b["bar"] as? [String: Any], let br = Self.rect(bd["rect"]) else { isHidden = true; bar.subviews.forEach { $0.removeFromSuperview() }; pal.subviews.forEach { $0.removeFromSuperview() }; return }
+        isHidden = false
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        bar.frame = br
+        bar.subviews.forEach { $0.removeFromSuperview() }
+        let items = bd["items"] as? [[String: Any]] ?? []
+        for (k, it) in items.enumerated() {
+            guard let r0 = Self.rect(it["rect"]) else { continue }
+            let r = r0.offsetBy(dx: -br.minX, dy: -br.minY)
+            let a = it["a"] as? String ?? ""
+            let btn = UIButton(type: .system)
+            btn.frame = r
+            btn.tintColor = .white
+            btn.accessibilityLabel = it["label"] as? String
+            if let icon = it["icon"] as? String, !icon.isEmpty {
+                btn.setImage(UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
+            } else if let t = it["text"] as? String, !t.isEmpty {
+                btn.setTitle(t, for: .normal); btn.setTitleColor(.white, for: .normal)
+                btn.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+            }
+            for d in it["dots"] as? [[String: Any]] ?? [] {
+                guard let dr = Self.rect(d["rect"]) else { continue }
+                let dot = UIView(frame: dr.offsetBy(dx: -r0.minX, dy: -r0.minY))
+                dot.isUserInteractionEnabled = false
+                dot.backgroundColor = UIColor(hexString: d["c"] as? String ?? "#ffffff")
+                let hl = ((d["hl"] as? NSNumber)?.intValue ?? 0) == 1
+                dot.layer.cornerRadius = hl ? 4 : dr.width / 2
+                dot.layer.borderColor = UIColor.white.cgColor; dot.layer.borderWidth = 1.5
+                if hl { dot.alpha = 0.9 }
+                btn.addSubview(dot)
+            }
+            btn.addAction(UIAction { [weak self] _ in self?.onTap?(a, nil, 0) }, for: .touchDown)
+            bar.addSubview(btn)
+            if k > 0 { let sep = UIView(frame: CGRect(x: r.minX, y: 0, width: 1, height: br.height)); sep.backgroundColor = UIColor(white: 0.2, alpha: 1); sep.isUserInteractionEnabled = false; bar.addSubview(sep) }
+        }
+        pal.subviews.forEach { $0.removeFromSuperview() }
+        if let pd = b["pal"] as? [String: Any], let pr = Self.rect(pd["rect"]) {
+            pal.isHidden = false
+            pal.frame = pr
+            pal.layer.shadowPath = UIBezierPath(roundedRect: pal.bounds, cornerRadius: 14).cgPath
+            for h in pd["heads"] as? [[String: Any]] ?? [] {
+                guard let r = Self.rect(h["rect"]) else { continue }
+                let l = UILabel(frame: r.offsetBy(dx: -pr.minX, dy: -pr.minY))
+                l.text = h["t"] as? String; l.font = .systemFont(ofSize: 12, weight: .semibold); l.textColor = UIColor(white: 0.42, alpha: 1)
+                pal.addSubview(l)
+            }
+            for s in pd["sw"] as? [[String: Any]] ?? [] {
+                guard let r = Self.rect(s["rect"]) else { continue }
+                let c = s["c"] as? String ?? "#000000", hl = (s["hl"] as? NSNumber)?.intValue ?? 0
+                let on = ((s["on"] as? NSNumber)?.intValue ?? 0) == 1
+                let f = r.offsetBy(dx: -pr.minX, dy: -pr.minY)
+                let btn = UIButton(type: .custom)
+                btn.frame = f.insetBy(dx: -6, dy: -6) // 누르는 자리는 조금 넓게
+                btn.accessibilityLabel = c
+                let dot = UIView(frame: CGRect(x: 6, y: 6, width: f.width, height: f.height))
+                dot.isUserInteractionEnabled = false
+                dot.backgroundColor = UIColor(hexString: c); dot.layer.cornerRadius = f.width / 2
+                btn.addSubview(dot)
+                if on {
+                    let ring = UIView(frame: dot.frame.insetBy(dx: -4, dy: -4))
+                    ring.isUserInteractionEnabled = false
+                    ring.layer.cornerRadius = ring.bounds.width / 2; ring.layer.borderWidth = 2; ring.layer.borderColor = UIColor(white: 0.07, alpha: 1).cgColor
+                    btn.addSubview(ring)
+                }
+                btn.addAction(UIAction { [weak self] _ in self?.onTap?("pal", c, hl) }, for: .touchDown)
+                pal.addSubview(btn)
+            }
+        } else { pal.isHidden = true }
+        CATransaction.commit()
     }
 }
