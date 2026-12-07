@@ -3373,11 +3373,6 @@ async function main() {
   // 처음 켠 사람(쓴 노트가 없고 안내를 안 본 사람)에게만 온보딩 (11/26)
   if (!S.settings.onboarded && !S.allNotes().length && !C.currentUser()) go('onboarding'); else go('home');
   C.init().catch((e) => console.warn('[cloud] init', e));
-  // 베타: 실제 사이트(옛 코드)에서 막 넘어오면 거기서 쓴 내용이 조금 늦게 보일 때가 있어 두 번 더 확인해요 (12/6)
-  if (IS_BETA && S.recheckLegacy) [1500, 4000].forEach((ms) => setTimeout(async () => {
-    if (curScreen === 'note') return; // 쓰는 중인 노트는 바꾸지 않아요
-    try { if (await S.recheckLegacy()) C.emitNotes?.(); } catch {}
-  }, ms)); // 로그인돼 있으면 서버 노트를 받아 와요 (홈은 먼저 보여 줘요)
   if (window.__trackMsg) setTimeout(() => toast(window.__trackMsg), 600);
   const wait = Math.max(0, 900 - (Date.now() - t0));
   setTimeout(() => document.getElementById('splash').classList.add('hide'), wait);
