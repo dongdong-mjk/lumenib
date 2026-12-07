@@ -1354,6 +1354,46 @@ export async function run() {
       await S.notesSaved(); localStorage.removeItem(K); await S.loadNotes();
     }
   });
+  await check('전송량(12/7): 읽기 기록·북마크 파일은 서버에서 바뀌었을 때만 받아요 · 기기에서 바뀌면 올리기만 · 받은 양을 셈', async () => {
+    const C = await import('../js/cloud.js');
+    let file = null, ver = 0; const log = [];
+    const q = () => { const api = { select() { return api; }, eq() { return api; }, maybeSingle() { return api; }, upsert() { return api; }, then(res) { return Promise.resolve({ data: [], error: null }).then(res); } }; return api; };
+    const storage = { from: () => ({
+      list: async (dir, o) => ({ data: file && (!o?.search || '_bible.json.gz'.startsWith(o.search)) ? [{ name: '_bible.json.gz', updated_at: 't' + ver, metadata: { eTag: 'e' + ver, size: file.size } }] : [], error: null }),
+      download: async (p) => { log.push('down'); return file ? { data: file, error: null } : { data: null, error: new Error('no file') }; },
+      upload: async (p, body) => { log.push('up'); file = body; ver++; return { error: null }; },
+      remove: async () => ({ error: null }),
+    }) };
+    const fake = { from: q, storage };
+    const uid = 'u-dl-' + Date.now();
+    const old = C.__testSwap({ sb: fake, user: { id: uid } });
+    const snap = JSON.stringify(S.bibleLogSnapshot());
+    try {
+      // 서버에 다른 기기가 올린 기록이 있어요
+      file = new Blob([JSON.stringify({ r: { '1:1': [1, 5] }, b: {} })], { type: 'application/json' }); ver = 1;
+      await C.sync(); const n1 = log.filter((x) => x === 'down').length;
+      if (n1 !== 1) return '처음 동기화에서 한 번 받아야 해요: ' + n1;
+      log.length = 0; await C.sync();
+      if (log.includes('down')) return '서버 파일이 그대로인데 또 받아요';
+      S.setRead(1, 2, true); log.length = 0; await C.sync();
+      if (log.includes('down') || !log.includes('up')) return '기기에서 읽음 표시를 바꿨는데 올리기만 하지 않아요: ' + log.join(',');
+      log.length = 0; await C.sync();
+      if (log.length) return '올린 뒤 다음 동기화에서 또 주고받아요: ' + log.join(',');
+      // 다른 기기가 새로 올림 → 받아요
+      file = new Blob([JSON.stringify({ r: { '1:3': [1, Date.now() + 1000] }, b: {} })], { type: 'application/json' }); ver++;
+      log.length = 0; await C.sync();
+      if (!log.includes('down')) return '다른 기기가 바꿨는데 안 받아요';
+      if (!S.isRead?.(1, 3) && !JSON.stringify(S.bibleLogSnapshot()).includes('"1:3"')) return '받은 기록이 합쳐지지 않아요';
+      if (!/받음 이번 \d+KB\(\d+개\)/.test(C.downloadInfo())) return '받은 양 표시가 이상해요: ' + C.downloadInfo();
+      return true;
+    } finally {
+      C.__testSwap(old);
+      localStorage.removeItem('lumenib.bibleTag.' + uid);
+      // 점검 전 읽기 기록으로 되돌려요
+      const b = JSON.parse(snap);
+      S.setRead(1, 2, !!b.r['1:2']?.[0]); S.setRead(1, 3, !!b.r['1:3']?.[0]); S.setRead(1, 1, !!b.r['1:1']?.[0]);
+    }
+  });
   await check('로그인 안 한 사람 안내(12/7): 설정 계정 칸 "노트 N편 · 이 iPad에만 있어요"(안 잘림, 좁은 창에선 칸이 늘어남) · 노트에서 나온 직후 [로그인] 안내: 3·10·30편 처음 될 때와 14일마다, 하루 한 번까지 (쓰는 중엔 안 뜸)', async () => {
     const made = [];
     const t = $('#toast');
