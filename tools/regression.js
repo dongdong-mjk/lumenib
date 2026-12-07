@@ -61,6 +61,7 @@ function withWebMenus(fn) {
 export async function run() {
   const out = [];
   const check = async (name, fn) => {
+    try { sessionStorage.setItem('regression.now', out.length + 1 + ' ' + name); } catch {}
     try { const r = await fn(); out.push({ 점검: name, 결과: r === true ? '통과' : '실패', 내용: r === true ? '' : String(r) }); }
     catch (e) { out.push({ 점검: name, 결과: '오류', 내용: e.message }); }
   };
@@ -344,6 +345,63 @@ export async function run() {
     if (!$('.lasso-menu')) return '선택 안 됨';
     $$('.lasso-menu button').find((b) => b.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle();
     return !$('.lasso-menu') || '해제 안 됨';
+  });
+  await check('올가미 메뉴(12/7): 색 바꾸기(펜·형광펜 따로, 되돌리기 한 번) · 복사 → 빈 곳 톡 → 붙여넣기 · 잘라내기 · 되돌리기', async () => {
+    const P = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect();
+    const tap = (b) => b?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    const btn = (a) => $$('.lasso-menu button').find((b) => b.dataset.a === a);
+    const done = async () => { tap(btn('done')); await settle(); };
+    tool('hl'); await settle();
+    stroke(Array.from({ length: 20 }, (_, i) => [100 + i * 8, 318])); await settle();
+    const n0 = P.note.pages[0].strokes.length;
+    tool('lasso'); await settle();
+    stroke(box(60, 280, 320, 340)); await settle();
+    const sel = P.selection;
+    if (!sel) return '고르기 안 됨';
+    const pens = [...sel.set].filter((s) => s.tool !== 'hl').length, hls = [...sel.set].filter((s) => s.tool === 'hl').length;
+    if (!pens || !hls) return '펜·형광펜이 같이 안 골라졌어요 ' + pens + '/' + hls;
+    if ($$('.lasso-menu .lm-dot').length !== 2) return '색 단추에 펜·형광펜 두 색이 안 보여요';
+    if (!btn('copy') || !btn('cut')) return '복사·잘라내기가 없어요';
+    tap(btn('color')); await settle();
+    const pal = $('.lasso-pal');
+    if (!pal || pal.querySelectorAll('h6').length !== 2) return '색 고르는 창에 펜·형광펜 두 줄이 없어요';
+    const pr = pal.getBoundingClientRect(), vr = P.scrollEl.getBoundingClientRect();
+    if (pr.left < vr.left - 1 || pr.right > vr.right + 1 || pr.top < vr.top - 1 || pr.bottom > vr.bottom + 1) return '색 창이 보이는 화면 밖으로 나가요';
+    const hlOld = [...P.selection.set].find((s) => s.tool === 'hl').color;
+    tap(pal.querySelector('[data-hl="0"][data-c="#dc3333"]')); await settle();
+    if (![...P.selection.set].filter((s) => s.tool !== 'hl').every((s) => s.color === '#dc3333')) return '펜 글씨 색이 안 바뀌어요';
+    if ([...P.selection.set].find((s) => s.tool === 'hl').color !== hlOld) return '펜 색을 골랐는데 형광펜 색까지 바뀌어요';
+    tap($('.lasso-pal [data-hl="1"][data-c="#1c9c6b"]')); await settle();
+    if (![...P.selection.set].filter((s) => s.tool === 'hl').every((s) => s.color === '#1c9c6b')) return '형광펜 색이 안 바뀌어요';
+    // 복사 → 빈 곳 톡 → 붙여넣기
+    tap(btn('copy')); await settle();
+    const C = (await import('../js/ink.js')).__inkClip();
+    if (!C || C.strokes.length !== pens + hls) return '복사가 안 돼요';
+    await done();
+    stroke([[400, 620], [401, 620]]); await settle();
+    const pb = btn('paste');
+    if (!pb) return '빈 곳을 눌러도 붙여넣기가 안 나와요';
+    tap(pb); await settle();
+    if (P.note.pages[0].strokes.length !== n0 + pens + hls) return '붙여넣은 글씨 수가 달라요 ' + (P.note.pages[0].strokes.length - n0);
+    if (P.selection?.set?.size !== pens + hls) return '붙여넣은 글씨가 골라져 있지 않아요';
+    const k = r.width / 726, b = P.selection.box;
+    if (Math.abs(((b[0] + b[2]) / 2) * k - 400) > 4 || Math.abs(((b[1] + b[3]) / 2) * k - 620) > 4) return '누른 자리에 안 붙어요';
+    await done();
+    undo(); await settle();
+    if (P.note.pages[0].strokes.length !== n0) return '붙여넣기 되돌리기가 안 돼요';
+    // 잘라내기
+    tool('lasso'); await settle();
+    stroke(box(60, 280, 320, 340)); await settle();
+    tap(btn('cut')); await settle();
+    if (P.note.pages[0].strokes.length !== n0 - pens - hls || P.selection) return '잘라내기가 안 돼요';
+    undo(); await settle();
+    if (P.note.pages[0].strokes.length !== n0) return '잘라내기 되돌리기가 안 돼요';
+    // 색 바꾸기 되돌리기 (한 번에 한 종류씩)
+    undo(); await settle(); undo(); await settle();
+    const back = P.note.pages[0].strokes.filter((s) => s.color === '#dc3333' || s.color === '#1c9c6b').length;
+    undo(); await settle(); // 형광펜 한 줄
+    tool('pen'); await settle();
+    return back === 0 || '색 바꾸기 되돌리기가 안 돼요 ' + back;
   });
   await check('올가미로 옮기기 · 되돌리기 · 선택 사각형도 같이', async () => {
     const before = pixels(ink()); // 고르기 전 (고르면 고른 글씨는 선택 판으로 옮겨 그려져요)

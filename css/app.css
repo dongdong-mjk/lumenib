@@ -392,6 +392,13 @@ button { touch-action: manipulation; }
 .lasso-menu { position: absolute; z-index: 4; display: flex; background: #111; border-radius: 10px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
 .lasso-menu button { white-space: nowrap; color: #fff; font-size: 13px; font-weight: 600; padding: 9px 14px; }
 .lasso-menu button + button { border-left: 1px solid #333; }
+/* 올가미 색 바꾸기 · 붙여넣기 (12/7) */
+.lasso-menu .lm-color { display: flex; align-items: center; gap: 4px; padding: 0 12px; }
+.lm-dot { width: 20px; height: 20px; border-radius: 50%; box-shadow: 0 0 0 1.5px #fff; display: block; }
+.lm-dot.hl { width: 22px; height: 12px; border-radius: 4px; opacity: .9; }
+.lasso-pal { position: absolute; z-index: 5; width: 296px; padding: 6px 12px 12px; background: #fff; border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.18), 0 0 0 1px rgba(0,0,0,.05); }
+.lasso-pal h6 { margin: 8px 0 6px; font-size: 12px; font-weight: 600; color: #6b6b6b; }
+.lasso-flash { position: absolute; z-index: 5; padding: 6px 12px; border-radius: 8px; background: rgba(17,17,17,.88); color: #fff; font-size: 12px; font-weight: 600; pointer-events: none; }
 
 /* ---------- 펜 툴바 (모드와 상관없이 라이트) ---------- */
 .toolbar {

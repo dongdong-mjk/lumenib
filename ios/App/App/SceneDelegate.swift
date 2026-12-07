@@ -645,7 +645,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     // 시뮬레이터 점검용 (12/7): `simctl spawn booted notifyutil -p lumen.hl1|hl2|hl3|diag` 로 펜슬 없이 형광펜 획을 그려요
     private func hlTestObserve() {
         let c = CFNotificationCenterGetDarwinNotifyCenter()
-        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js"] {
+        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso"] {
             CFNotificationCenterAddObserver(c, Unmanaged.passUnretained(self).toOpaque(), { _, obs, name, _, _ in
                 guard let obs, let name else { return }
                 let me = Unmanaged<PencilBridgeViewController>.fromOpaque(obs).takeUnretainedValue()
@@ -674,6 +674,18 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             let pts = line(CGPoint(x: cx, y: cy - 150), CGPoint(x: cx + 20, y: cy + 150))
             inkBegin(pts[0]); for p in pts.dropFirst() { inkMove([p], []) }
         case "lumen.hl3": inkEnd()
+        case "lumen.many":
+            for j in 0..<24 {
+                let y = cy - 160 + CGFloat(j % 12) * 26, dx = CGFloat(j / 12) * 40
+                let pts = line(CGPoint(x: cx - 260 + dx, y: y), CGPoint(x: cx + 220 + dx, y: y + 30))
+                inkBegin(pts[0]); for p in pts.dropFirst() { inkMove([p], []) }; inkEnd()
+            }
+        case "lumen.lasso":
+            let pts = (0...60).map { i -> SIMD3<Double> in let t = Double(i) / 60 * 2 * .pi * 1.05; return SIMD3(Double(cx) + 300 * cos(t), Double(cy) + 200 * sin(t), 0.5) }
+            inkBegin(pts[0])
+            var i = 1
+            func step() { guard i < pts.count else { inkEnd(); return }; inkMove([pts[i]], []); i += 1; DispatchQueue.main.asyncAfter(deadline: .now() + 0.008) { step() } }
+            step()
         default:
             print("[hltest] tool=\(inkConfig.tool) area=\(a) noteInk.window=\(noteInk.window != nil) superview=\(String(describing: noteInk.superview.map { type(of: $0) }))")
         }
