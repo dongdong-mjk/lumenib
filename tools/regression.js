@@ -68,6 +68,8 @@ export async function run() {
   const S = await import('../js/store.js');
   const before = new Set(S.allNotes().map((n) => n.id));
   const lastPaper = S.settings.lastPaper;
+  // 로그인 안내(노트에서 나올 때 한 번)가 다른 점검 중에 뜨지 않게 막아 두고, 끝나면 원래대로
+  const NUDGE = 'lumenib.localNudge', nudgePrev = localStorage.getItem(NUDGE); localStorage.setItem(NUDGE, '1');
   // 0. 점검용 노트 만들기: 홈 → 본문 고르기 → 본문 없이 먼저 쓰기
   location.hash = '';
   if (window.__lumenibGo) window.__lumenibGo('home'); else $$('button').find((b) => b.textContent.trim() === '홈')?.click();
@@ -1352,8 +1354,9 @@ export async function run() {
       await S.notesSaved(); localStorage.removeItem(K); await S.loadNotes();
     }
   });
-  await check('로그인 안 한 사람 안내(12/7): 설정 계정 칸에 "노트 N편 · 이 iPad에만 있어요"(안 잘림) · 3편째 새 노트 때 [로그인] 안내 한 번만', async () => {
+  await check('로그인 안 한 사람 안내(12/7): 설정 계정 칸 "노트 N편 · 이 iPad에만 있어요"(안 잘림, 좁은 창에선 칸이 늘어남) · 노트 3편 이상이면 노트 화면에서 나온 직후 [로그인] 안내 한 번만 (쓰는 중엔 안 뜸)', async () => {
     const made = [];
+    const t = $('#toast');
     try {
       while (S.allNotes().filter((n) => !n.seed).length < 3) made.push(S.newNote({ date: '2026-12-07', title: '점검 기기 노트', passages: [] }));
       const N = S.allNotes().filter((n) => !n.seed).length;
@@ -1361,18 +1364,28 @@ export async function run() {
       const line = $('.st-acct-t span')?.textContent || '';
       if (line !== `노트 ${N}편 · 이 iPad에만 있어요`) return '설정 계정 칸 문구가 달라요: ' + line;
       const ln = $('.st-acct-t span'); if (ln.scrollWidth > ln.clientWidth + 1) return '설정 계정 칸 문구가 잘려요';
-      window.__lumenibGo?.('home'); await wait(400);
-      localStorage.removeItem('lumenib.localNudge');
-      const t = $('#toast'); t.classList.remove('show');
-      window.__lumenibLocalNudge(); await wait(900);
-      if (!t.classList.contains('show') || !t.textContent.includes('노트가 이 iPad에만 있어요. 로그인하면 안전하게 보관돼요') || !/로그인/.test(t.querySelector('button')?.textContent || '')) return '3편째 안내가 안 떠요: ' + t.textContent;
+      // 좁은 창(Stage Manager 등): 글이 여러 줄이 돼도 칸 밖으로 안 넘쳐요
+      const acct = $('.st-acct'), side = acct.parentElement, w0 = side.style.width;
+      side.style.width = '220px'; await wait(50);
+      const a = acct.getBoundingClientRect(), tt = $('.st-acct-t').getBoundingClientRect();
+      side.style.width = w0;
+      if (tt.bottom > a.bottom + 0.5 || tt.top < a.top - 0.5) return '좁은 창에서 계정 칸 글이 칸 밖으로 넘쳐요';
+      localStorage.removeItem('lumenib.localNudge'); t.classList.remove('show');
+      // 노트를 쓰는 중에는 안 떠요
+      const nid = S.allNotes().find((n) => !n.seed).id;
+      window.__lumenibGo?.('note', { noteId: nid }); await wait(900);
+      if (t.classList.contains('show') && t.textContent.includes('노트가 이 iPad에만')) return '노트 쓰는 중에 안내가 떠요';
+      window.__lumenibGo?.('home'); await wait(900);
+      if (!t.classList.contains('show') || !t.textContent.includes('노트가 이 iPad에만 있어요. 로그인하면 안전하게 보관돼요') || !/로그인/.test(t.querySelector('button')?.textContent || '')) return '노트에서 나온 뒤 안내가 안 떠요: ' + t.textContent;
       t.classList.remove('show');
-      window.__lumenibLocalNudge(); await wait(900);
-      if (t.classList.contains('show')) return '안내가 또 떠요 (한 번만이어야)';
+      window.__lumenibGo?.('note', { noteId: nid }); await wait(600);
+      window.__lumenibGo?.('home'); await wait(900);
+      if (t.classList.contains('show') && t.textContent.includes('노트가 이 iPad에만')) return '안내가 또 떠요 (한 번만이어야)';
       return true;
     } finally {
+      t.classList.remove('show');
       made.forEach((n) => S.deleteNote(n.id)); await S.notesSaved();
-      localStorage.removeItem('lumenib.localNudge');
+      localStorage.setItem('lumenib.localNudge', '1');
     }
   });
   await check('저장 실패 안내(12/6): 로그인 안 했으면 [로그인] 단추가 있는 토스트, 한 번만', async () => {
@@ -1927,6 +1940,7 @@ export async function run() {
   // 정리: 점검용으로 만든 노트를 지우고 처음 화면으로
   S.allNotes().filter((n) => !before.has(n.id)).forEach((n) => S.deleteNote(n.id));
   S.settings.lastPaper = lastPaper; S.saveSettings();
+  if (nudgePrev == null) localStorage.removeItem(NUDGE); else localStorage.setItem(NUDGE, nudgePrev);
   S.saveNotes(true);
   location.hash = ''; setTimeout(() => location.reload(), 50);
   return out;

@@ -343,11 +343,13 @@ function go(screen, arg) {
     t.classList.add('leave'); t.classList.remove('show');
     setTimeout(() => t.classList.remove('leave'), 200);
   }
+  const leftNote = curScreen === 'note' && screen !== 'note';
   cleanup();
   cleanup = () => {};
   overlay.innerHTML = '';
   document.body.classList.toggle('noting', screen === 'note');
   curScreen = screen;
+  if (leftNote) localNotesNudge(); // 노트 화면에서 나온 직후에만 로그인 안내 (쓰는 중엔 방해돼서, 12/7 민정님)
   if (screen === 'home' && C.currentUser() && Date.now() - C.syncStatus().lastSync > 30000) C.sync();
   trackScreen(screen === 'note' && arg?.noteId ? 'note_view' : screen);
   ({ home: Home, pick: Pick, note: NoteScreen, notes: NotesScreen, bible: BibleScreen, bookmarks: BookmarksScreen, settings: SettingsScreen, onboarding: OnboardingScreen })[screen](arg);
@@ -1978,7 +1980,6 @@ function Pick(arg = {}) {
     const note = S.newNote({ ...st.info, passages: withTexts, paper: st.paper });
     const loc = passages[0] ? { book: passages[0].book, ch: passages[0].ch, verse: passages[0].from } : lastLocation || { book: bp.book, ch: bp.ch };
     go('note', { noteId: note.id, start: loc, from: 'pick', back: backTo === 'home' ? undefined : backTo });
-    localNotesNudge();
   }
   renderRight();
 }
@@ -1997,13 +1998,13 @@ function localNotesLine() {
   const n = localNoteCount();
   return n ? `노트 ${n}편 · 이 iPad에만 있어요` : '노트는 이 iPad에만 저장돼요';
 }
-// 노트를 3편째(이미 3편 넘게 있으면 다음 새 노트) 만들 때 한 번만
+// 로그인 안 했고 노트가 3편 이상이면, 노트 화면에서 나온 직후 한 번만 (12/7: 쓰는 중엔 방해돼서 나올 때로)
 const NUDGE_KEY = 'lumenib.localNudge';
 window.__lumenibLocalNudge = () => localNotesNudge(); // 회귀 점검용
 function localNotesNudge() {
   try { if (C.currentUser() || localStorage.getItem(NUDGE_KEY) || localNoteCount() < 3) return; localStorage.setItem(NUDGE_KEY, '1'); } catch { return; }
   track('local_notes_nudge');
-  setTimeout(() => toastAction('노트가 이 iPad에만 있어요. 로그인하면 안전하게 보관돼요', '로그인', () => openLogin(), 6000), 700); // 노트 화면이 열린 뒤에
+  setTimeout(() => toastAction('노트가 이 iPad에만 있어요. 로그인하면 안전하게 보관돼요', '로그인', () => openLogin(), 6000), 500); // 다음 화면이 그려진 뒤에
 }
 
 // 설교 정보 (날짜 · 제목 · 설교자 · 분류)
