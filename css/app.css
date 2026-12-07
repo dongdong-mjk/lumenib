@@ -4,89 +4,127 @@
 
 :root,
 :root[data-theme="dark"] {
-  --bg-app: #000000;
-  --bg-panel: #1e1e1e;
-  --bg-panel-inset: #2c2c2c;
-  --text-danger: #ff6369; /* 피그마 text/danger (12/1) */
-  --bg-canvas: #111111;
-  --bg-default: #111111; /* 피그마 bg/default */
-  --bg-tab-strip: #1e1e1e;
-  --bg-card: #2c2c2c;
-  --bg-input: #111111;
-  --bg-segmented: #333333; /* 피그마 bg/segmented (12/5 다시 맞춤, 전 #222222) */
-  --bg-segmented-selected: #111111; /* 피그마 bg/segmented-selected (12/5) */
-  --bg-chip: transparent; /* 피그마 bg/chip (12/5) */
-  --border-chip: #555555; /* 피그마 border/chip (12/5) */
-  --bg-tab-active: #222222; /* 피그마 bg/tab-active (12/5 다시 맞춤, 전 #111111) */
+  --bg-app: #111111; /* 피그마 bg/app (12/8) */
+  --bg-panel: #171717; /* 피그마 bg/panel (12/8) */
+  --bg-panel-inset: #2c2c2c; /* 피그마 bg/panel-inset (12/8) */
+  --text-danger: #ff6369; /* 피그마 text/danger (12/8) */
+  --bg-canvas: #111111; /* 피그마 bg/canvas (12/8) */
+  --bg-default: #111111; /* 피그마 bg/default (12/8) */
+  --bg-tab-strip: #171717; /* 피그마 bg/tab-strip (12/8) */
+  --bg-card: #171717; /* 피그마 bg/card (12/8) */
+  --bg-input: #262626; /* 피그마 bg/input (12/8) */
+  --bg-segmented: #2c2c2c; /* 피그마 bg/segmented (12/8) */
+  --bg-segmented-selected: #3b3b3b; /* 피그마 bg/segmented-selected (12/8) */
+  --bg-chip: transparent; /* 피그마 bg/chip (12/8) */
+  --border-chip: #555555; /* 피그마 border/chip (12/8) */
+  --bg-tab-active: #222222; /* 피그마 bg/tab-active (12/8) */
   --bg-hover: rgba(255, 255, 255, 0.06);
-  --bg-dim: rgba(0, 0, 0, 0.7);
-  --border-panel: #333333;
-  --border-card: transparent;
-  --border-default: #555555;
-  --border-strong: #6b6b6b;
+  --bg-dim: rgba(0, 0, 0, 0.5); /* 피그마 bg/dim (12/8) */
+  --border-panel: #222222; /* 피그마 border/panel (12/8) */
+  --border-card: #262626; /* 피그마 border/card (12/8) */
+  --border-default: #555555; /* 피그마 border/default (12/8) */
+  --border-strong: #6b6b6b; /* 피그마 border/strong (12/8) */
   --bg-preview: rgba(255, 255, 255, 0.94); /* 피그마 bg/preview (white-alpha/94) */
-  --text-primary: #fafafa;
-  --text-body: #f5f5f5;
-  --text-secondary: #b5b5b5;
-  --text-tertiary: #9a9a9a; /* 피그마 text/tertiary 다크 */
-  --text-disabled: #6b6b6b;
-  --icon-primary: #fafafa;
-  --icon-secondary: #b5b5b5;
-  --action-primary: #ffffff;
-  --text-on-primary: #111111;
-  --marker-today: #ff5b1f;
-  --accent-mid: #ff5b1f;
-  --chart-dot-empty: #555555;
-  --chart-track: #2c2c2c;
-  --shadow-panel: none;
+  --text-primary: #fafafa; /* 피그마 text/primary (12/8) */
+  --text-body: #f5f5f5; /* 피그마 text/body (12/8) */
+  --text-secondary: #cccccc; /* 피그마 text/secondary (12/8) */
+  --text-tertiary: #9a9a9a; /* 피그마 text/tertiary (12/8) */
+  --text-disabled: #6b6b6b; /* 피그마 text/disabled (12/8) */
+  --icon-primary: #fafafa; /* 피그마 icon/primary (12/8) */
+  --icon-secondary: #cccccc; /* 피그마 icon/secondary (12/8) */
+  --action-primary: #ffffff; /* 피그마 action/primary (12/8) */
+  --text-on-primary: #111111; /* 피그마 text/on-primary (12/8) */
+  --marker-today: #ff5b1f; /* 피그마 marker/today (12/8) */
+  --accent-mid: #ff5b1f; /* 피그마 accent/mid (12/8) */
+  --chart-dot-empty: #555555; /* 피그마 chart/dot-empty (12/8) */
+  --chart-track: #2c2c2c; /* 피그마 chart/track (12/8) */
+  --shadow-panel: none; /* 피그마 shadow/panel (12/8) */
   --shadow-floating: 0 4px 16px rgba(0, 0, 0, 0.12); /* 피그마 shadow/floating */
-  --shadow-paper: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --shadow-paper: 0 8px 24px rgba(0, 0, 0, 0.5); /* 피그마 shadow/paper (12/8) */
   --toast-bg: #ffffff;
   --toast-text: #111111;
+  --action-danger: #ff6369; /* 피그마 action/danger (12/8 새 토큰) */
+  --bg-subtle: #222222; /* 피그마 bg/subtle (12/8 새 토큰) */
+  --bg-segmented-track: #1e1e1e; /* 피그마 bg/segmented-track (12/8 새 토큰) */
+  --border-segmented-selected: #474747; /* 피그마 border/segmented-selected (12/8 새 토큰) */
+  --bg-selected: #1e1e1e; /* 피그마 bg/selected (12/8 새 토큰) */
+  --bg-button-1: #262626; /* 피그마 bg/button-1 (12/8 새 토큰) */
+  --bg-button-2: #2c2c2c; /* 피그마 bg/button-2 (12/8 새 토큰) */
+  --bg-button-3: #3b3b3b; /* 피그마 bg/button-3 (12/8 새 토큰) */
+  --bg-menu: #1e1e1e; /* 피그마 bg/menu (12/8 새 토큰) */
+  --border-menu: #333333; /* 피그마 border/menu (12/8 새 토큰) */
+  --bg-content: #111111; /* 피그마 bg/content (12/8 새 토큰) */
+  --border-content: transparent; /* 피그마 border/content (12/8 새 토큰) */
+  --bg-inverse: #ffffff; /* 피그마 bg/inverse (12/8 새 토큰) */
+  --bg-scroll-index: rgba(0, 0, 0, 0.7); /* 피그마 bg/scroll-index (12/8 새 토큰) */
+  --text-on-accent: #111111; /* 피그마 text/on-accent (12/8 새 토큰) */
+  --icon-tertiary: #9a9a9a; /* 피그마 icon/tertiary (12/8 새 토큰) */
+  --icon-disabled: #555555; /* 피그마 icon/disabled (12/8 새 토큰) */
+  --icon-on-primary: #111111; /* 피그마 icon/on-primary (12/8 새 토큰) */
+  --marker-note: #ff5b1f; /* 피그마 marker/note (12/8 새 토큰) */
   color-scheme: dark;
 }
 
 /* .force-light: 다크 화면 안에서도 라이트 토큰으로 고정 (피그마 모드 Light 고정 레이어, 11/26) */
 :root[data-theme="light"], .force-light {
-  --bg-app: #f7f7f7;
-  --bg-panel: #ffffff;
-  --bg-panel-inset: #f5f5f5;
-  --text-danger: #e5484d; /* 피그마 text/danger (12/1) */
-  --bg-canvas: #f5f5f5; /* 피그마 bg/canvas */
-  --bg-default: #ffffff;
-  --bg-tab-strip: #f5f5f5;
-  --bg-card: #ffffff;
-  --bg-input: #f5f5f5;
-  --bg-segmented: #f0f0f0;
-  --bg-segmented-selected: #ffffff;
-  --bg-chip: #ffffff;
-  --border-chip: #e8e8e8;
-  --bg-tab-active: #ffffff;
+  --bg-app: #f7f7f7; /* 피그마 bg/app (12/8) */
+  --bg-panel: #ffffff; /* 피그마 bg/panel (12/8) */
+  --bg-panel-inset: #f5f5f5; /* 피그마 bg/panel-inset (12/8) */
+  --text-danger: #e5484d; /* 피그마 text/danger (12/8) */
+  --bg-canvas: #f5f5f5; /* 피그마 bg/canvas (12/8) */
+  --bg-default: #ffffff; /* 피그마 bg/default (12/8) */
+  --bg-tab-strip: #f5f5f5; /* 피그마 bg/tab-strip (12/8) */
+  --bg-card: #ffffff; /* 피그마 bg/card (12/8) */
+  --bg-input: #f5f5f5; /* 피그마 bg/input (12/8) */
+  --bg-segmented: #f0f0f0; /* 피그마 bg/segmented (12/8) */
+  --bg-segmented-selected: #ffffff; /* 피그마 bg/segmented-selected (12/8) */
+  --bg-chip: #ffffff; /* 피그마 bg/chip (12/8) */
+  --border-chip: #e8e8e8; /* 피그마 border/chip (12/8) */
+  --bg-tab-active: #ffffff; /* 피그마 bg/tab-active (12/8) */
   --bg-hover: rgba(0, 0, 0, 0.04);
-  --bg-dim: rgba(0, 0, 0, 0.4);
-  --border-panel: #e8e8e8;
-  --border-card: #e8e8e8;
-  --border-default: #e8e8e8;
-  --border-strong: #d4d4d4;
+  --bg-dim: rgba(0, 0, 0, 0.4); /* 피그마 bg/dim (12/8) */
+  --border-panel: #e8e8e8; /* 피그마 border/panel (12/8) */
+  --border-card: #e8e8e8; /* 피그마 border/card (12/8) */
+  --border-default: #e8e8e8; /* 피그마 border/default (12/8) */
+  --border-strong: #d4d4d4; /* 피그마 border/strong (12/8) */
   --bg-preview: rgba(255, 255, 255, 0.94);
-  --text-primary: #111111;
-  --text-body: #222222;
-  --text-secondary: #555555;
-  --text-tertiary: #6b6b6b;
-  --text-disabled: #9a9a9a;
-  --icon-primary: #111111;
-  --icon-secondary: #555555;
-  --action-primary: #111111;
-  --text-on-primary: #ffffff;
-  --marker-today: #111111;
-  --accent-mid: #ff5b1f;
-  --chart-dot-empty: #b5b5b5;
-  --chart-track: #e8e8e8;
-  --shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.04);
+  --text-primary: #222222; /* 피그마 text/primary (12/8) */
+  --text-body: #222222; /* 피그마 text/body (12/8) */
+  --text-secondary: #6b6b6b; /* 피그마 text/secondary (12/8) */
+  --text-tertiary: #767676; /* 피그마 text/tertiary (12/8) */
+  --text-disabled: #9a9a9a; /* 피그마 text/disabled (12/8) */
+  --icon-primary: #222222; /* 피그마 icon/primary (12/8) */
+  --icon-secondary: #6b6b6b; /* 피그마 icon/secondary (12/8) */
+  --action-primary: #111111; /* 피그마 action/primary (12/8) */
+  --text-on-primary: #ffffff; /* 피그마 text/on-primary (12/8) */
+  --marker-today: #111111; /* 피그마 marker/today (12/8) */
+  --accent-mid: #ff5b1f; /* 피그마 accent/mid (12/8) */
+  --chart-dot-empty: #b5b5b5; /* 피그마 chart/dot-empty (12/8) */
+  --chart-track: #e8e8e8; /* 피그마 chart/track (12/8) */
+  --shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.04); /* 피그마 shadow/panel (12/8) */
   --shadow-floating: 0 4px 16px rgba(0, 0, 0, 0.12);
-  --shadow-paper: 0 2px 8px rgba(0, 0, 0, 0.1);
+  --shadow-paper: 0 2px 8px rgba(0, 0, 0, 0.1); /* 피그마 shadow/paper (12/8) */
   --toast-bg: #111111;
   --toast-text: #ffffff;
+  --action-danger: #e5484d; /* 피그마 action/danger (12/8 새 토큰) */
+  --bg-subtle: #f5f5f5; /* 피그마 bg/subtle (12/8 새 토큰) */
+  --bg-segmented-track: #f0f0f0; /* 피그마 bg/segmented-track (12/8 새 토큰) */
+  --border-segmented-selected: #e8e8e8; /* 피그마 border/segmented-selected (12/8 새 토큰) */
+  --bg-selected: #e8e8e8; /* 피그마 bg/selected (12/8 새 토큰) */
+  --bg-button-1: #f0f0f0; /* 피그마 bg/button-1 (12/8 새 토큰) */
+  --bg-button-2: #e8e8e8; /* 피그마 bg/button-2 (12/8 새 토큰) */
+  --bg-button-3: #d4d4d4; /* 피그마 bg/button-3 (12/8 새 토큰) */
+  --bg-menu: #ffffff; /* 피그마 bg/menu (12/8 새 토큰) */
+  --border-menu: #e8e8e8; /* 피그마 border/menu (12/8 새 토큰) */
+  --bg-content: #ffffff; /* 피그마 bg/content (12/8 새 토큰) */
+  --border-content: #e8e8e8; /* 피그마 border/content (12/8 새 토큰) */
+  --bg-inverse: #111111; /* 피그마 bg/inverse (12/8 새 토큰) */
+  --bg-scroll-index: rgba(0, 0, 0, 0.08); /* 피그마 bg/scroll-index (12/8 새 토큰) */
+  --text-on-accent: #111111; /* 피그마 text/on-accent (12/8 새 토큰) */
+  --icon-tertiary: #767676; /* 피그마 icon/tertiary (12/8 새 토큰) */
+  --icon-disabled: #b5b5b5; /* 피그마 icon/disabled (12/8 새 토큰) */
+  --icon-on-primary: #ffffff; /* 피그마 icon/on-primary (12/8 새 토큰) */
+  --marker-note: #111111; /* 피그마 marker/note (12/8 새 토큰) */
   color-scheme: light;
 }
 
