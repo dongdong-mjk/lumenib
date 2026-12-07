@@ -310,8 +310,10 @@ button { touch-action: manipulation; }
 .page canvas.bg { pointer-events: none; }
 .page canvas:not(.bg):not(.ink):not(.live) { mix-blend-mode: multiply; } /* 형광펜만: 본문 글자 위가 아니라 밑에 깔린 것처럼. 펜 글씨(.ink)는 그대로 (종이 줄이 비치지 않게) */
 .page canvas.ink { pointer-events: none; }
-.page-inner { z-index: 0; }
-.page canvas.bg { z-index: -1; }
+.page-inner { z-index: 1; }
+/* 종이 줄(bg) 0 → 본문 1 → 형광펜·펜 글씨·쓰는 중 캔버스 2 → 단추 층 3. 음수 z-index는 iPadOS 18 Safari에서 줄이 글씨 위로 올라와서 안 써요 (12/7) */
+.page canvas.bg { z-index: 0; }
+.page canvas:not(.bg) { z-index: 2; }
 .page-ui { position: absolute; left: 0; top: 0; width: 726px; transform-origin: 0 0; pointer-events: none; z-index: 3; }
 /* 옮기기·빼기: 32×32 (WCAG 2.2 최소 24×24 이상), 아이콘 간격을 좁혀 한 묶음으로 보이게 (11/23, 전 40×40) */
 .cite-ui { position: absolute; right: 22px; display: flex; gap: 0; padding-top: 5px; pointer-events: auto; } /* 피그마: 상자 오른쪽 위에서 5·5 */
