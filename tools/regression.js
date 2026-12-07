@@ -1354,7 +1354,7 @@ export async function run() {
       await S.notesSaved(); localStorage.removeItem(K); await S.loadNotes();
     }
   });
-  await check('로그인 안 한 사람 안내(12/7): 설정 계정 칸 "노트 N편 · 이 iPad에만 있어요"(안 잘림, 좁은 창에선 칸이 늘어남) · 노트 3편 이상이면 노트 화면에서 나온 직후 [로그인] 안내 한 번만 (쓰는 중엔 안 뜸)', async () => {
+  await check('로그인 안 한 사람 안내(12/7): 설정 계정 칸 "노트 N편 · 이 iPad에만 있어요"(안 잘림, 좁은 창에선 칸이 늘어남) · 노트에서 나온 직후 [로그인] 안내: 3·10·30편 처음 될 때와 14일마다, 하루 한 번까지 (쓰는 중엔 안 뜸)', async () => {
     const made = [];
     const t = $('#toast');
     try {
@@ -1380,7 +1380,20 @@ export async function run() {
       t.classList.remove('show');
       window.__lumenibGo?.('note', { noteId: nid }); await wait(600);
       window.__lumenibGo?.('home'); await wait(900);
-      if (t.classList.contains('show') && t.textContent.includes('노트가 이 iPad에만')) return '안내가 또 떠요 (한 번만이어야)';
+      if (t.classList.contains('show') && t.textContent.includes('노트가 이 iPad에만')) return '같은 날 안내가 또 떠요';
+      // 반복 규칙: 3편 단계는 지났고 14일 안 지났으면 안 뜸 · 14일 지나면 뜸 · 10편이 처음 되면 뜸(하루 안이면 안 뜸)
+      const K = 'lumenib.localNudge', D = 864e5;
+      const leave = async () => { t.classList.remove('show'); window.__lumenibGo?.('note', { noteId: nid }); await wait(500); window.__lumenibGo?.('home'); await wait(900); const on = t.classList.contains('show') && t.textContent.includes('노트가 이 iPad에만'); t.classList.remove('show'); return on; };
+      localStorage.setItem(K, JSON.stringify({ at: Date.now() - 2 * D, step: 3 }));
+      if (await leave()) return '3편 단계가 지났고 14일 전인데 또 떠요';
+      localStorage.setItem(K, JSON.stringify({ at: Date.now() - 15 * D, step: 3 }));
+      if (!(await leave())) return '마지막 안내에서 14일 지났는데 안 떠요';
+      while (S.allNotes().filter((n) => !n.seed).length < 10) made.push(S.newNote({ date: '2026-12-07', title: '점검 기기 노트', passages: [] }));
+      localStorage.setItem(K, JSON.stringify({ at: Date.now() - 2 * 3600e3, step: 3 }));
+      if (await leave()) return '10편이 됐어도 하루 안에 두 번 떠요';
+      localStorage.setItem(K, JSON.stringify({ at: Date.now() - 2 * D, step: 3 }));
+      if (!(await leave())) return '10편이 처음 됐는데 안 떠요';
+      if (JSON.parse(localStorage.getItem(K)).step !== 10) return '10편 단계가 기록되지 않아요';
       return true;
     } finally {
       t.classList.remove('show');

@@ -1998,11 +1998,23 @@ function localNotesLine() {
   const n = localNoteCount();
   return n ? `노트 ${n}편 · 이 iPad에만 있어요` : '노트는 이 iPad에만 저장돼요';
 }
-// 로그인 안 했고 노트가 3편 이상이면, 노트 화면에서 나온 직후 한 번만 (12/7: 쓰는 중엔 방해돼서 나올 때로)
-const NUDGE_KEY = 'lumenib.localNudge';
+// 로그인 안 했으면 노트 화면에서 나온 직후에만 띄워요 (쓰는 중엔 방해돼서, 12/7 민정님)
+// 노트가 처음 3편 · 10편 · 30편이 됐을 때 한 번씩, 그 밖에는 마지막 안내에서 14일 지나면 한 번. 하루 두 번은 안 띄워요
+const NUDGE_KEY = 'lumenib.localNudge', NUDGE_STEPS = [3, 10, 30], DAY = 864e5;
 window.__lumenibLocalNudge = () => localNotesNudge(); // 회귀 점검용
-function localNotesNudge() {
-  try { if (C.currentUser() || localStorage.getItem(NUDGE_KEY) || localNoteCount() < 3) return; localStorage.setItem(NUDGE_KEY, '1'); } catch { return; }
+function localNotesNudge(now = Date.now()) {
+  try {
+    const n = localNoteCount();
+    if (C.currentUser() || n < 3) return;
+    const raw = localStorage.getItem(NUDGE_KEY);
+    let st = { at: 0, step: 0 };
+    if (raw === '1') st = { at: 0, step: 3 }; // 예전 기록(한 번만 띄우던 때)
+    else if (raw) try { st = { ...st, ...JSON.parse(raw) }; } catch {}
+    if (now - st.at < DAY) return;
+    const step = Math.max(...NUDGE_STEPS.filter((k) => n >= k));
+    if (!(step > st.step || now - st.at >= 14 * DAY)) return;
+    localStorage.setItem(NUDGE_KEY, JSON.stringify({ at: now, step: Math.max(step, st.step) }));
+  } catch { return; }
   track('local_notes_nudge');
   setTimeout(() => toastAction('노트가 이 iPad에만 있어요. 로그인하면 안전하게 보관돼요', '로그인', () => openLogin(), 6000), 500); // 다음 화면이 그려진 뒤에
 }
