@@ -3,7 +3,7 @@
 import { icon, esc, toast, toastAction, copyText, firstCho, todayISO, fmtFull, fmtShort, fmtMD, fmtHomeTitle } from './util.js';
 import * as B from './bible.js';
 import * as S from './store.js';
-import { Paper, tool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE } from './ink.js';
+import { Paper, tool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE, MODERN_WEBKIT } from './ink.js';
 import { BiblePanel } from './biblepanel.js';
 import { screen as trackScreen, track, tag, isTracking, trackingPref, setTrackingPref } from './analytics.js';
 import * as L from './legal.js';
@@ -1128,7 +1128,7 @@ function SettingsScreen(arg = {}) {
         <span class="st-acct-t"><b>${u ? esc(C.displayName()) : '로그인하지 않았어요'}</b><span>${u ? esc(syncLine()) : localNotesLine()}</span></span>${ST_CHEV}</button>
       <nav class="st-menu">${leftItems.map(([k, l]) => `<button class="st-mi${top === k ? ' on' : ''}" data-go="${k}">${l}</button>`).join('')}</nav>
       <div class="st-fill"></div>
-      <div class="st-ver">lumenib ${APP_VERSION}</div>${IS_BETA && S.storeInfo ? `<div class="st-ver st-diag">${esc(S.storeInfo())}${C.currentUser() && C.downloadInfo ? ' · ' + esc(C.downloadInfo()) : ''}</div>` : ''}`;
+      <div class="st-ver">lumenib ${APP_VERSION}</div>${IS_BETA && S.storeInfo ? `<div class="st-ver st-diag">${esc(S.storeInfo())}${C.currentUser() && C.downloadInfo ? ' · ' + esc(C.downloadInfo()) : ''}${window.webkit?.messageHandlers?.lumenibNative ? ' · 글씨 판 ' + (window.webkit?.messageHandlers?.lumenibCanvas && MODERN_WEBKIT ? '앱' : '웹') + (MODERN_WEBKIT ? '' : '(anchor 없음)') + (window.webkit?.messageHandlers?.lumenibCanvas ? '' : '(통로 없음)') : ''}</div>` : ''}`;
   }
   function headHTML() {
     const back = ST_PARENT[st.page];
