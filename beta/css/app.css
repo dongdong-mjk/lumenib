@@ -963,8 +963,8 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.12); }
 .st-acct { display: flex; align-items: center; gap: 12px; height: 76px; padding: 16px; box-sizing: border-box; border-radius: 16px; background: transparent; text-align: left; color: var(--text-primary); }
 .st-acct.on { background: var(--bg-panel-inset); } /* 계정 · 보관을 볼 때만 배경 (피그마, 11/26) */
 .st-acct-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
-.st-acct-t b { font-size: 17px; line-height: 26px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.st-acct-t span { font-size: 13px; line-height: 18px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; }
+.st-acct-t b { font-size: 17px; line-height: 24px; font-weight: 600; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+.st-acct-t span { font-size: 13px; line-height: 18px; color: var(--text-secondary); white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
 .st-menu { display: flex; flex-direction: column; gap: 8px; }
 .st-mi { height: 48px; padding: 0 14px; border-radius: 12px; text-align: left; font-size: 16px; line-height: 24px; color: var(--text-secondary); }
 .st-mi.on { background: var(--bg-panel-inset); color: var(--text-primary); font-size: 17px; line-height: 26px; font-weight: 600; } /* 고른 메뉴 = bg/panel-inset + Headline */
