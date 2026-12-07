@@ -3,6 +3,31 @@ import { icon, esc, chosung, firstCho } from './util.js';
 import * as B from './bible.js';
 import { recentBooks, pushRecentBook, settings, saveSettings } from './store.js';
 
+// 역본 (12/8 피그마 Version): 기본 역본 · 대조 역본(구절 아래 작게). 성경 탭과 노트 왼쪽 성경이 같은 설정을 써요
+export const trBase = () => (B.TR[settings.trBase] ? settings.trBase : B.TRANSLATION);
+export const trCmp = () => (B.TR[settings.trCmp] && settings.trCmp !== trBase() ? settings.trCmp : '');
+const CHIP_CHEV = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.75 5 6.25l2.5-2.5"/></svg>';
+// 역본 칩 (피그마 Translation Chip 1050:46099): [한글 | KJV ⌄]
+export const trChipHTML = (attr = 'data-act="tr"') => { const c = trCmp(); return `<button class="tr-chip" ${attr} aria-label="역본 ${esc(B.trName(trBase()))}${c ? ' · 대조 ' + esc(B.trName(c)) : ''}"><b>${B.TR[trBase()].short}</b>${c ? `<i></i><span>${B.TR[c].short}</span>` : ''}${CHIP_CHEV}</button>`; };
+// 역본 메뉴 항목: 기본 역본(부제) | 대조 역본 · 구절 아래 작게 (기본 역본은 빠져요)
+export const trMenuItems = () => {
+  const base = trBase(), cmp = trCmp();
+  return [{ header: '기본 역본' }, ...B.TR_IDS.map((id) => ({ id: 'base:' + id, title: B.TR[id].name, sub: B.TR[id].sub, on: id === base })),
+    { divider: true }, { header: '대조 역본 · 구절 아래 작게' }, { id: 'cmp:', title: '없음', on: !cmp },
+    ...B.TR_IDS.filter((id) => id !== base).map((id) => ({ id: 'cmp:' + id, title: B.TR[id].name, on: id === cmp }))];
+};
+// 메뉴에서 고르면: 대조로 보던 역본을 기본으로 고르면 서로 자리를 바꿔요
+export function pickTr(id) {
+  const [k, v] = id.split(':');
+  if (k === 'base') { if (v === trBase()) return false; const old = trBase(); if (v === settings.trCmp) settings.trCmp = old; settings.trBase = v; }
+  else { if ((v || '') === trCmp()) return false; settings.trCmp = v || ''; }
+  saveSettings();
+  return true;
+}
+// 구절 줄: 기본 글 + (대조가 켜져 있으면) 아래 작은 세리프 줄
+export const verseBodyHTML = (t, c) => `<span class="vb"><span class="vt">${esc(t)}</span>${c ? `<span class="vc">${esc(c)}</span>` : ''}</span>`;
+
+
 const SIZES = [15, 16, 18, 20];
 
 // iPad 웹킷이 스크롤 칸의 길이를 예전 값으로 기억할 때가 있어요: 그러면 위아래로 밀어도 튕겨 돌아가고 한참 뒤에야 풀렸어요 (12/4 민정님 영상).
@@ -25,6 +50,9 @@ function lockSelTouch(body) {
     else if (!on && v._lock) { v.removeEventListener('touchmove', stopTouch); v._lock = false; }
   }
 }
+
+// 고른 줄의 역본이 지금 기본·대조 어느 쪽도 아니면(메뉴에서 바꿈) 기본 역본으로
+function sel0Fix(bp, base, cmp) { const s = bp.sel; if (s?.tr && s.tr !== base && s.tr !== cmp) { s.tr = base; return true; } return false; }
 
 export class BiblePanel {
   /**
@@ -58,7 +86,7 @@ export class BiblePanel {
   }
 
   get selection() {
-    return this.sel ? { book: this.book, ch: this.ch, from: this.sel.from, to: this.sel.to } : null;
+    return this.sel ? { book: this.book, ch: this.ch, from: this.sel.from, to: this.sel.to, tr: this.sel.tr || trBase() } : null;
   }
   // 잠깐 회색으로 강조 (인용 제목을 눌러 그 구절로 왔을 때, 12/3)
   flash(from, to) {
@@ -78,6 +106,7 @@ export class BiblePanel {
     for (const v of body.querySelectorAll('.verse')) {
       const n = +v.dataset.n, inSel = !!s && n >= s.from && n <= s.to, c = v.classList;
       c.toggle('sel', inSel); c.toggle('first', inSel && n === s.from); c.toggle('last', inSel && n === s.to);
+      c.toggle('sel-c', inSel && !!s.tr && s.tr !== trBase()); // 대조 줄을 골랐을 때: 작은 줄만 표시
       c.toggle('today', v.dataset.today === '1' && !inSel);
     }
     lockSelTouch(body);
@@ -110,7 +139,7 @@ export class BiblePanel {
       <button class="bp-drop" data-go="books">${esc(b.name)} ${icon.chevDown}</button>
       <button class="bp-drop" data-go="chapters">${this.ch}장 ${icon.chevDown}</button>
       <span class="spacer"></span>
-      <button class="aa" data-act="aa" aria-label="글자 크기">A<span style="font-size:13px">a</span></button>${extra}</div>`;
+      ${this.o.onTrChip ? trChipHTML() : ''}<button class="aa" data-act="aa" aria-label="글자 크기">A<span style="font-size:13px">a</span></button>${extra}</div>`;
   }
 
   // ---------- 권 고르기 ----------
@@ -182,8 +211,11 @@ export class BiblePanel {
   // ---------- 구절 ----------
   async renderVerses(scrollTo, keepScroll) {
     const token = (this._tok = (this._tok || 0) + 1);
-    const verses = await B.getVerses(this.book, this.ch);
+    const base = trBase(), cmp = trCmp();
+    const [verses, cv] = await Promise.all([B.getVerses(this.book, this.ch, 1, undefined, base).catch(() => B.getVerses(this.book, this.ch)), cmp ? B.getVerses(this.book, this.ch, 1, undefined, cmp).catch(() => []) : []]);
     if (token !== this._tok) return;
+    const cmpOf = new Map(cv.map((v) => [v.n, v.t]));
+    if (sel0Fix(this, base, cmp)) { /* 역본을 바꿔 고른 줄의 역본이 사라졌으면 기본으로 */ }
     const marks = this.o.marks?.() || {};
     const today = (marks.today || []).filter((p) => p.book === this.book && p.ch === this.ch);
     const isToday = (n) => today.some((p) => n >= p.from && n <= p.to);
@@ -202,12 +234,12 @@ export class BiblePanel {
       <div class="bp-body" style="${this.o.viewStyle ? this.o.viewStyle() : `--verse-size:${settings.verseSize}px`}"><div class="verses">
       ${verses.map((v) => {
         const inSel = sel && v.n >= sel.from && v.n <= sel.to;
-        const cls = ['verse', isToday(v.n) && !inSel ? 'today' : '', inSel ? 'sel' : '', inSel && v.n === sel.from ? 'first' : '', inSel && v.n === sel.to ? 'last' : ''].join(' ');
-        return `<div class="${cls}" data-n="${v.n}"${isToday(v.n) ? ' data-today="1"' : ''}>${noteVerses.has(v.n) ? '<i class="has-note"></i>' : ''}<span class="vn">${v.n}</span><span class="vt">${esc(v.t)}</span></div>`;
+        const cls = ['verse', isToday(v.n) && !inSel ? 'today' : '', inSel ? 'sel' : '', inSel && v.n === sel.from ? 'first' : '', inSel && v.n === sel.to ? 'last' : '', inSel && sel.tr && sel.tr !== base ? 'sel-c' : ''].join(' ');
+        return `<div class="${cls}" data-n="${v.n}"${isToday(v.n) ? ' data-today="1"' : ''}>${noteVerses.has(v.n) ? '<i class="has-note"></i>' : ''}<span class="vn">${v.n}</span>${verseBodyHTML(v.t, cmpOf.get(v.n))}</div>`;
       }).join('')}
       <div class="chapter-nav">
-        ${this.ch > 1 ? `<button class="btn btn-text" data-ch="${this.ch - 1}">${icon.arrowLeft} ${this.ch - 1}장</button>` : '<span></span>'}
-        ${this.ch < last ? `<button class="btn btn-text" data-ch="${this.ch + 1}">${this.ch + 1}장 ${icon.arrowRight}</button>` : '<span></span>'}
+        ${this.ch > 1 ? `<button class="btn btn-text btn-pill" data-ch="${this.ch - 1}">${icon.arrowLeft} ${this.ch - 1}장</button>` : '<span></span>'}
+        ${this.ch < last ? `<button class="btn btn-text btn-pill" data-ch="${this.ch + 1}">${this.ch + 1}장 ${icon.arrowRight}</button>` : '<span></span>'}
       </div></div></div>
       <div class="bp-float"></div>`;
     const body = this.el.querySelector('.bp-body');
@@ -228,24 +260,29 @@ export class BiblePanel {
     const f = this.el.querySelector('.bp-float');
     if (!f) return;
     const sel = this.selection;
-    // 모드 막대 (12/4 피그마 B·C): 안내 문장 + [취소] [적용]. 골랐든 안 골랐든 늘 보여요 (안 고르면 적용은 꺼짐)
-    const bar = this.o.bar?.(sel);
+    // 아래 막대 (12/8 민정님 통일): 늘 바탕을 깐 막대 = 안내 문장 + 버튼.
+    //  · 본문 바꾸기 모드: [취소] [적용]   · 구절만 고르는 화면: [선택 해제] 한 개 (예전 왼쪽 X만)
+    //  · 노트에 넣기 등: [취소] [버튼] (예전 바탕 없는 X + 버튼)
+    let bar = this.o.bar?.(sel);
+    if (!bar && sel) {
+      const acts = this.o.actions ? this.o.actions(sel) : [];
+      bar = { hint: this.o.selHint?.(sel) ?? '앞뒤 구절을 눌러 범위를 늘리거나 줄여요', acts, onCancel: () => this.clearSel() };
+      // 대조 줄을 골랐으면: 'KJV로 가져와요 [개역한글로 바꾸기]' (12/8 피그마)
+      if (acts.length && sel.tr !== trBase()) { bar.hintHTML = `${esc(B.trRo(sel.tr))} 가져와요 <button class="link-btn s" data-trswap>${esc(B.trRo(trBase()))} 바꾸기</button>`; bar.bind = (f) => f.querySelector('[data-trswap]')?.addEventListener('click', () => { if (this.sel) this.sel.tr = trBase(); if (!this.paintSel()) this.render({ keepScroll: true }); this.o.onChange?.(); }); }
+    }
     if (this.el.classList.contains('bp-has-bar') !== !!bar) {
       this.el.classList.toggle('bp-has-bar', !!bar);
       const body = this.el.querySelector('.bp-body'); if (body) refreshScroller(body); // 아래 여백이 바뀌어 스크롤 길이도 바뀌어요
     }
     if (bar) {
-      f.innerHTML = `<div class="bp-bar"><p class="bp-bar-hint">${esc(bar.hint || '')}</p><div class="bp-bar-btns"><button class="btn bp-bar-cancel">취소</button><button class="btn btn-primary bp-bar-ok"${bar.disabled ? ' disabled' : ''}>${esc(bar.label)}</button></div></div>`;
-      f.querySelector('.bp-bar-cancel').addEventListener('click', () => bar.onCancel());
-      f.querySelector('.bp-bar-ok').addEventListener('click', () => { if (!bar.disabled) bar.onOk(); });
-      return;
-    }
-    if (sel) {
-      const acts = this.o.actions ? this.o.actions(sel) : [];
-      // 선택 취소: 생각과 다르게 골라졌을 때 한 번에 풀어요 (11/21)
-      f.innerHTML = `<div class="bp-action"><button class="btn btn-outline bp-cancel" aria-label="선택 취소">${icon.x}</button>${acts.map((a, i) => `<button class="btn ${a.kind === 'outline' ? 'btn-outline' : 'btn-primary'}" data-a="${i}">${esc(a.label)}</button>`).join('')}</div>`; // 본문 고르기처럼 버튼이 없는 화면에도 선택 취소는 보여요
-      f.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => acts[+b.dataset.a].onClick(sel)));
-      f.querySelector('.bp-cancel')?.addEventListener('click', () => this.clearSel());
+      const acts = bar.acts || [{ label: bar.label, disabled: bar.disabled, onClick: () => bar.onOk() }];
+      const hint = bar.hintHTML ?? esc(bar.hint || '');
+      f.innerHTML = `<div class="bp-bar">${hint ? `<p class="bp-bar-hint">${hint}</p>` : ''}<div class="bp-bar-btns">${acts.length
+        ? `<button class="btn btn-secondary bp-bar-cancel">취소</button>${acts.map((a, i) => `<button class="btn ${a.kind === 'outline' || a.kind === 'secondary' ? 'btn-secondary' : 'btn-primary'} bp-bar-ok" data-a="${i}"${a.disabled ? ' disabled' : ''}>${esc(a.label)}</button>`).join('')}`
+        : `<button class="btn btn-secondary bp-bar-clear">선택 해제</button>`}</div></div>`;
+      f.querySelector('.bp-bar-cancel, .bp-bar-clear')?.addEventListener('click', () => bar.onCancel());
+      f.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => { const a = acts[+b.dataset.a]; if (!a.disabled) a.onClick(sel); }));
+      bar.bind?.(f);
       return;
     }
     const pill = this.o.backPill?.(this.book, this.ch);
@@ -271,6 +308,7 @@ export class BiblePanel {
       if (!ch) { this.view = B.chapterCount(bk) === 1 ? 'verses' : 'chapters'; this.ch = 1; this.render(); this.o.onChange?.(); return; }
       this.setLocation(bk, ch, v ? { from: v, to: v } : null, v);
     }));
+    el.querySelector('[data-act="tr"]')?.addEventListener('click', (e) => this.o.onTrChip?.(e.currentTarget));
     el.querySelector('[data-act="aa"]')?.addEventListener('click', () => {
       if (this.o.onAa) { this.o.onAa(); return; } // 성경 탭과 같은 보기 설정 바텀시트 (11/26)
       const i = SIZES.indexOf(settings.verseSize);
@@ -294,17 +332,19 @@ export class BiblePanel {
       const v = e.target.closest('.verse');
       if (!v) return;
       const n = +v.dataset.n;
+      // 가져올 역본 = 누른 줄 (12/8): 작은 대조 줄을 누르면 대조 역본, 큰 글씨는 기본. 여러 구절이면 처음 누른 줄이 정해요
+      const tr = e.target.closest('.vc') && trCmp() ? trCmp() : trBase();
       // 누르는 대로 이어서 골라요 (11/21): 9 → 10 → 11 을 누르면 9–11.
       //  고른 범위 밖 절 = 그 절까지 넓히기, 끝 절을 다시 누르면 그 절만 빼기, 하나만 고른 절을 다시 누르면 해제
       //  가운데 절 = 가까운 쪽 끝을 그 절로 옮기기: 위쪽 절이면 그 절부터, 아래쪽 절이면 그 절까지 (12/4 민정님: 위를 짧게 하기가 안 되던 것)
-      const s = this.sel;
-      if (!s) this.sel = { from: n, to: n };
-      else if (n < s.from || n > s.to) this.sel = { from: Math.min(s.from, n), to: Math.max(s.to, n) };
+      const s = this.sel, t0 = s?.tr || tr;
+      if (!s) this.sel = { from: n, to: n, tr };
+      else if (n < s.from || n > s.to) this.sel = { from: Math.min(s.from, n), to: Math.max(s.to, n), tr: t0 };
       else if (s.from === s.to) this.sel = null;
-      else if (n === s.to) this.sel = { from: s.from, to: n - 1 };
-      else if (n === s.from) this.sel = { from: n + 1, to: s.to };
-      else if (n - s.from < s.to - n) this.sel = { from: n, to: s.to };
-      else this.sel = { from: s.from, to: n };
+      else if (n === s.to) this.sel = { from: s.from, to: n - 1, tr: t0 };
+      else if (n === s.from) this.sel = { from: n + 1, to: s.to, tr: t0 };
+      else if (n - s.from < s.to - n) this.sel = { from: n, to: s.to, tr: t0 };
+      else this.sel = { from: s.from, to: n, tr: t0 };
       if (!this.paintSel()) this.render({ keepScroll: true });
       this.o.onChange?.();
     });

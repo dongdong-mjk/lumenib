@@ -96,14 +96,13 @@ export const PRIVACY = () => `
 <h4>10. 바뀔 때</h4>
 <p>이 방침이 바뀌면 시행 7일 전에 앱 안에서 알려 드려요.</p>`;
 
-export const BIBLE = () => `
-<h4>성경 본문</h4>
-<p>루메닙의 성경 본문은 <b>개역한글판</b>이에요.</p>
-<ul>
-<li>성경전서 개역한글판 · 대한성서공회 발행</li>
-<li>본문은 바꾸지 않고 그대로 보여 드려요.</li>
-</ul>
-<p>다른 번역(개역개정, 표준새번역)은 저작권자와 허락을 받은 뒤 추가할 예정이에요.</p>`;
+// 성경 본문 저작권 (12/8 피그마 1093:42696): 지금 앱에 있는 역본만 (개역개정 · 새번역은 허락을 받은 뒤에 넣어요)
+const BIBLES = [
+  ['개역한글', '대한성서공회 · 1961년판', '대한성서공회가 펴낸 개역한글판이에요. 저작권 보호 기간이 끝나 누구나 쓸 수 있어요.'],
+  ['KJV', 'King James Version · 1769년 옥스퍼드판', '영어 흠정역 성경이에요. 한국과 미국에서는 저작권이 없어 누구나 쓸 수 있어요.'],
+  ['WEB', 'World English Bible', '현대 영어 번역 성경이에요. 번역한 사람들이 저작권 없이 공개해 누구나 쓸 수 있어요.'],
+];
+export const BIBLE = () => `<section class="st-group"><div class="st-card">${BIBLES.map(([t, s, d]) => `<div class="st-bv"><b>${t}</b><span class="st-bv-s">${s}</span><p>${d}</p></div>`).join('<i class="st-div"></i>')}</div></section>`;
 
 const OSS = [
   ['perfect-freehand', 'Steve Ruiz', 'MIT', '손글씨 선 모양'],

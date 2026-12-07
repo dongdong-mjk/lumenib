@@ -81,8 +81,8 @@ export async function run() {
     $$('button').find((b) => b.textContent.trim() === '창세기')?.click(); await wait(400);
     $$('button').find((b) => b.textContent.trim() === '1장')?.click(); await wait(600);
     $('.verse[data-n="2"]')?.click(); await wait(300);
-    if (!$('.bp-cancel')) return '× 버튼 없음';
-    $('.bp-cancel').click(); await wait(300);
+    if (!$('.bp-bar-cancel, .bp-bar-clear')) return '취소·선택 해제 버튼 없음';
+    $('.bp-bar-cancel, .bp-bar-clear').click(); await wait(300);
     return !$('.verse.sel') || '선택이 안 풀림';
   });
   $$('button').find((b) => b.textContent.includes('본문 없이 먼저'))?.click(); await wait(1500);
@@ -552,10 +552,10 @@ export async function run() {
     for (let i = 1; i <= 8; i++) { ev('pointermove', r.left + 40, r.top + 10 - i * 15); await wait(16); }
     ev('pointerup', r.left + 40, r.top - 110); await wait(500);
     if (body.scrollTop === st0) return '세로 스크롤 안 됨';
-    return !!$('.bp-cancel') || '× 버튼 없음';
+    return !!$('.bp-bar-cancel, .bp-bar-clear') || '취소·선택 해제 버튼 없음';
   });
   await check('인용 넣기', async () => {
-    $$('.bp-action button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await wait(800);
+    $$('.bp-bar button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await wait(800);
     return $$('.cite-block').length === 1 || '인용 개수 ' + $$('.cite-block').length;
   });
   await check('인용 위에 쓴 글씨만 손잡이로 같이 움직임', async () => {
@@ -668,7 +668,7 @@ export async function run() {
   await check('올가미로 인용 두 개 옮기기 · 되돌리기 (가볍게) · 크기 조절 손잡이도 같이', async () => {
     se.scrollTop = 0; await wait(100);
     $('.verse[data-n="20"]')?.click(); await wait(300);
-    $$('.bp-action button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await settle();
+    $$('.bp-bar button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await settle();
     const blocks = $$('.page')[0].querySelectorAll('.cite-block');
     if (blocks.length < 2) return '인용이 2개가 아님 ' + blocks.length;
     const [b1, b2] = [...blocks].map((b) => b.getBoundingClientRect());
@@ -1345,11 +1345,11 @@ export async function run() {
         $('[data-act="cat-all"]').click(); await wait(200);
         if ($('[data-act="catf"]').textContent.trim() !== '분류: 전체' || $$('.nl-card').length !== S.allNotes().length) return "'전체 보기'가 안 돼요";
       }
-      // 4) 다크 토큰 (12/5 피그마): bg/segmented #333 · segmented-selected #111 · tab-active #222 · chip 투명 · border/chip #555
+      // 4) 다크 토큰 (12/8 피그마): bg/segmented #2c2c2c · segmented-selected #3b3b3b · tab-active #222 · chip 투명 · border/chip #555
       const th = document.documentElement.dataset.theme;
       document.documentElement.dataset.theme = 'dark';
       const cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim().toLowerCase();
-      const want = { '--bg-segmented': '#333333', '--bg-segmented-selected': '#111111', '--bg-tab-active': '#222222', '--bg-chip': 'transparent', '--border-chip': '#555555' };
+      const want = { '--bg-segmented': '#2c2c2c', '--bg-segmented-selected': '#3b3b3b', '--bg-tab-active': '#222222', '--bg-chip': 'transparent', '--border-chip': '#555555' };
       const bad = Object.entries(want).filter(([k, x]) => v(k) !== x);
       if (th) document.documentElement.dataset.theme = th; else delete document.documentElement.dataset.theme;
       if (bad.length) return '다크 토큰이 피그마와 달라요 ' + bad.map(([k]) => k + '=' + v(k));
@@ -1573,22 +1573,19 @@ export async function run() {
       S.ownedBy(uid).forEach((n) => S.removeLocal(uid, n.id)); S.saveNotes(true); await S.notesSaved();
     }
   });
-  await check('로그인 안 한 사람 안내(12/7): 설정 계정 칸 "노트 N편 · 이 iPad에만 있어요"(안 잘림, 좁은 창에선 칸이 늘어남) · 노트에서 나온 직후 [로그인] 안내: 3·10·30편 처음 될 때와 14일마다, 하루 한 번까지 (쓰는 중엔 안 뜸)', async () => {
+  await check('로그인 안 한 사람 안내(12/7): 설정 로그인 줄 "지금 노트 N편이 이 iPad에만 있어요" · 노트에서 나온 직후 [로그인] 안내: 3·10·30편 처음 될 때와 14일마다, 하루 한 번까지 (쓰는 중엔 안 뜸)', async () => {
     const made = [];
     const t = $('#toast');
     try {
       while (S.allNotes().filter((n) => !n.seed).length < 3) made.push(S.newNote({ date: '2026-12-07', title: '점검 기기 노트', passages: [] }));
       const N = S.allNotes().filter((n) => !n.seed).length;
       window.__lumenibGo?.('settings'); await wait(600);
-      const line = $('.st-acct-t span')?.textContent || '';
-      if (line !== `노트 ${N}편 · 이 iPad에만 있어요`) return '설정 계정 칸 문구가 달라요: ' + line;
-      const ln = $('.st-acct-t span'); if (ln.scrollWidth > ln.clientWidth + 1) return '설정 계정 칸 문구가 잘려요';
-      // 좁은 창(Stage Manager 등): 글이 여러 줄이 돼도 칸 밖으로 안 넘쳐요
-      const acct = $('.st-acct'), side = acct.parentElement, w0 = side.style.width;
-      side.style.width = '220px'; await wait(50);
-      const a = acct.getBoundingClientRect(), tt = $('.st-acct-t').getBoundingClientRect();
-      side.style.width = w0;
-      if (tt.bottom > a.bottom + 0.5 || tt.top < a.top - 0.5) return '좁은 창에서 계정 칸 글이 칸 밖으로 넘쳐요';
+      // 12/8 설정 v6 시트: 로그인 줄 설명에 "지금 노트 N편이 이 iPad에만 있어요"
+      const row = $$('.st-sheet .st-row').find((r) => /로그인하고 노트 보관하기/.test(r.textContent));
+      const line = row?.querySelector('.st-rts')?.textContent || '';
+      if (!line.startsWith(`지금 노트 ${N}편이 이 iPad에만 있어요.`)) return '설정 로그인 줄 설명이 달라요: ' + line;
+      $('.st-sheet [data-ok]').click(); await wait(300);
+      if ($('.st-sheet')) return '✓를 눌러도 설정 시트가 안 닫혀요';
       localStorage.removeItem('lumenib.localNudge'); t.classList.remove('show');
       // 노트를 쓰는 중에는 안 떠요
       const nid = S.allNotes().find((n) => !n.seed).id;
@@ -1802,7 +1799,7 @@ export async function run() {
     if (Math.round($('.pick-ref').getBoundingClientRect().height) !== 44) return '본문 제목 줄이 44가 아니에요';
     const am = $('.pick-addmore');
     if (am && (Math.round(am.getBoundingClientRect().height) !== 36 || getComputedStyle(am).fontSize !== '13px')) return '본문 추가 단추가 36 · 13이 아니에요';
-    $('.bp-cancel')?.click(); await wait(200);
+    $('.bp-bar-cancel, .bp-bar-clear')?.click(); await wait(200);
     return true;
   });
 
@@ -2076,21 +2073,24 @@ export async function run() {
     }
   });
 
-  await check('설정(v3): 톱니로 열림 · 메뉴 4개 페이지 · 권별 지우기 · 화면 모드 시스템/라이트/다크 · 두 번 탭 기본 iPad 설정 · 도형 끄기 · 약관 페이지', async () => {
+  await check('설정(v6 12/8): 톱니 → 지금 화면 위 한 칸 시트(600 · r38) · 첫 화면 ✓ = 닫기 · 그룹 순서 · 화면 모드 · 두 번 탭(〈 뒤로) · 도형 끄기 · 약관 페이지 · 문의하기 = 메일 · 성경 저작권 = 개역한글·KJV·WEB', async () => {
     const W = wait;
     const th0 = S.settings.theme, tap0 = S.settings.pencilTap, sh0 = S.settings.autoShape;
     try {
       window.__lumenibGo?.('home'); await W(300);
       $('.home-nav [data-act="settings"]').click(); await W(400);
-      if ($('.st-head h2')?.textContent !== '계정 · 보관') return '톱니를 누르면 설정 계정 · 보관이 아니에요';
-      if (!$('[data-act="track"]')) return '앱 사용 기록 스위치가 없어요';
-      for (const [k, t] of [['reading', '읽기 기록'], ['display', '화면과 입력'], ['help', '도움말 · 앱 정보']]) {
-        $(`.st-mi[data-go="${k}"]`).click(); await W(200);
-        if ($('.st-head h2').textContent !== t || !$(`.st-mi[data-go="${k}"]`).classList.contains('on')) return `${t} 메뉴가 안 열려요`;
-      }
+      const sh = () => $('.st-sheet');
+      if (!sh() || !$('.home-inner')) return '톱니를 누르면 홈 위에 설정 시트가 떠야 해요';
+      const r = sh().getBoundingClientRect(), cs = getComputedStyle(sh());
+      if (Math.round(r.width) !== 600 || cs.borderTopLeftRadius !== '38px') return `시트 크기·둥글기가 달라요 ${Math.round(r.width)} ${cs.borderTopLeftRadius}`;
+      if ($('.st-head h2')?.textContent !== '설정' || $('.st-head [data-back]') || !$('.st-head [data-ok]')) return '첫 화면 머리줄은 [제목 설정 · ✓]여야 해요';
+      const groups = $$('.st-sheet .st-group > h4').map((h) => h.textContent);
+      const want = ['입력', '화면 모드', '예배 중', '도움말', '기록 지우기', '개인정보', '약관 · 정보'];
+      const got = groups.filter((x) => want.includes(x));
+      if (got.join(',') !== want.join(',')) return '그룹 순서가 달라요: ' + groups.join(',');
+      if (!$('.st-sheet [data-act="track"]') || !$('.st-sheet [data-act="inquiry"]') || !$('.st-sheet .st-app .st-ver')) return '사용 기록 · 문의하기 · 앱 정보 버전이 없어요';
+      if (!/^버전 /.test($('.st-sheet .st-app .st-ver').textContent)) return '앱 정보 버전 줄이 달라요';
       // 화면 모드
-      $('[data-go="display"]').click(); await W(200);
-      if (S.settings.theme !== 'system' && th0 === undefined) return '화면 모드 기본이 시스템이 아니에요';
       $('[data-theme="light"]').click(); await W(150);
       if (document.documentElement.dataset.theme !== 'light') return '라이트를 골라도 안 바뀌어요';
       $('[data-theme="dark"]').click(); await W(150);
@@ -2098,23 +2098,36 @@ export async function run() {
       $('[data-theme="system"]').click(); await W(150);
       const sys = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       if (document.documentElement.dataset.theme !== sys) return '시스템 설정을 따르지 않아요';
-      // Apple Pencil 두 번 탭
+      // Apple Pencil 두 번 탭: 〈 뒤로
       if (!/iPad 설정 따르기/.test($('[data-act="go-pencil"]').textContent) && !tap0) return '두 번 탭 기본이 iPad 설정이 아니에요';
       $('[data-act="go-pencil"]').click(); await W(200);
+      if ($('.st-head h2').textContent !== 'Apple Pencil' || !$('.st-head [data-back]')) return '안쪽 화면에 〈 뒤로가 없어요';
       $('[data-tap="switchEraser"]').click(); await W(150);
       if (S.settings.pencilTap !== 'switchEraser') return '두 번 탭 고르기가 저장 안 돼요';
-      $('.st-back').click(); await W(150);
-      if (!/지우개로 바꾸기/.test($('[data-act="go-pencil"]').textContent)) return '고른 두 번 탭이 화면과 입력에 안 보여요';
+      $('.st-head [data-back]').click(); await W(150);
+      if (!/지우개로 바꾸기/.test($('[data-act="go-pencil"]').textContent)) return '고른 두 번 탭이 첫 화면에 안 보여요';
       // 도형 끄기
       $('[data-act="shape"]').click(); await W(150);
       if (S.settings.autoShape !== false) return '도형 스위치가 저장 안 돼요';
-      // 약관
-      $('[data-go="help"]').click(); await W(150);
+      // 약관 · 저작권
       for (const k of ['terms', 'privacy', 'bible', 'licenses']) {
         $(`[data-act="go-${k}"]`).click(); await W(150);
         if (!$('.st-legal')?.textContent.trim()) return k + ' 페이지가 비어 있어요';
-        $('.st-back').click(); await W(150);
+        if (k === 'bible') { const ts = $$('.st-bv b').map((b) => b.textContent).join(','); if (ts !== '개역한글,KJV,WEB') return '성경 저작권 역본이 달라요: ' + ts; }
+        $('.st-head [data-back]').click(); await W(150);
       }
+      // 문의하기 = 메일 (앱 버전 · 기기를 미리 넣어요). 메일 앱이 안 열리면 주소 복사 안내
+      const clicks = []; const orig = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { clicks.push(this.href); };
+      try { $('[data-act="inquiry"]').click(); } finally { HTMLAnchorElement.prototype.click = orig; }
+      const mail = decodeURIComponent(clicks[0] || '');
+      if (!mail.startsWith('mailto:lumenib.info@gmail.com?') || !mail.includes('앱 버전:') || !mail.includes('기기:')) return '문의하기가 앱 버전·기기를 넣은 메일이 아니에요 ' + mail.slice(0, 80);
+      await W(1400);
+      if (!/주소/.test($('#toast')?.textContent || '')) return '메일 앱이 안 열렸을 때 주소 안내가 없어요';
+      $('#toast')?.classList.toggle('show', false);
+      // ✓ = 닫기 (뒤 화면은 그대로)
+      $('.st-head [data-ok]').click(); await W(300);
+      if (sh() || !$('.home-inner')) return '✓를 누르면 시트만 닫혀야 해요';
       return true;
     } finally {
       S.settings.theme = th0 || 'system'; S.settings.pencilTap = tap0 || 'system'; S.settings.autoShape = sh0 !== false; S.saveSettings();
@@ -2141,6 +2154,61 @@ export async function run() {
     } finally {
       snap.forEach(([b, arr]) => arr.forEach((on, i) => S.setRead(b, i + 1, on)));
       window.__lumenibGo?.('home'); await W(300);
+    }
+  });
+
+  await check('역본(12/8): 성경 탭 칩 [한글 ⌄] → 메뉴(기본 역본 부제 · 대조 역본, 기본은 대조에서 빠짐) · KJV 대조 = 구절 아래 작은 세리프 줄 · 작은 줄 누르면 KJV로 골라짐 · 노트 왼쪽 [KJV로 넣기] · 안내 줄 [개역한글로 바꾸기] · 넣은 본문 제목 뒤 KJV', async () => {
+    const W = wait, keep = { b: S.settings.trBase, c: S.settings.trCmp };
+    let nid = null;
+    try {
+      S.settings.trBase = 'krv'; S.settings.trCmp = ''; S.saveSettings();
+      window.__lumenibGo?.('bible', { book: 45, ch: 8 }); await W(1200);
+      const chip = $('.bt-hacts .tr-chip');
+      if (!chip || chip.innerText.trim() !== '한글') return '성경 탭 역본 칩이 없거나 달라요: ' + chip?.innerText;
+      const cs = getComputedStyle(chip);
+      if (cs.height !== '32px' || parseFloat(cs.borderTopLeftRadius) < 16) return '역본 칩 모양(32 알약)이 달라요';
+      chip.click(); await W(300);
+      const pop = $('.pop.nl-menu');
+      if (!pop) return '역본 메뉴가 안 떠요';
+      const heads = $$('.pop .nl-mh').map((x) => x.textContent);
+      if (heads.join('|') !== '기본 역본|대조 역본 · 구절 아래 작게') return '메뉴 머리글이 달라요: ' + heads;
+      const ids = $$('.pop [data-mi]').map((b) => b.dataset.mi).join(',');
+      if (ids !== 'base:krv,base:kjv,base:web,cmp:,cmp:kjv,cmp:web') return '메뉴 항목이 달라요(기본 역본이 대조에서 빠져야): ' + ids;
+      if (!$('.pop [data-mi="base:kjv"] small')?.textContent.includes('1611')) return '기본 역본 부제가 없어요';
+      $('.pop [data-mi="cmp:kjv"]').click(); await W(1200);
+      if (S.settings.trCmp !== 'kjv') return 'KJV 대조가 저장되지 않아요';
+      const vc = $('.bt-v .vc');
+      if (!vc || !/no condemnation/.test(vc.textContent)) return '대조 줄(KJV)이 구절 아래 안 나와요';
+      const vs = getComputedStyle(vc), ts = getComputedStyle($('.bt-v .vt'));
+      if (!/serif/i.test(vs.fontFamily) || parseFloat(vs.fontSize) >= parseFloat(ts.fontSize)) return '대조 줄이 작은 세리프가 아니에요';
+      if (!/KJV/.test($('.bt-hacts .tr-chip').innerText)) return '칩에 대조 역본이 안 보여요';
+      vc.click(); await W(400);
+      if (!vc.closest('.bt-v').classList.contains('sel-c')) return '작은 줄을 눌러도 KJV로 골라지지 않아요';
+      // 노트 왼쪽 성경
+      nid = S.newNote({ date: '2026-12-08', title: '역본 점검', passages: [] }).id;
+      window.__lumenibGo?.('note', { noteId: nid }); await W(1500);
+      if (!$('.bp-head .tr-chip')) return '노트 왼쪽 성경에 역본 칩이 없어요';
+      const c1 = $('.verse .vc');
+      if (!c1) return '노트 왼쪽 성경에 대조 줄이 없어요';
+      c1.click(); await W(400);
+      if (!$$('button').some((b) => /KJV로 넣기/.test(b.textContent))) return '[창 1:1 KJV로 넣기] 버튼이 없어요';
+      const sw = $('[data-trswap]');
+      if (!sw || sw.textContent.trim() !== '개역한글로 바꾸기' || !sw.parentElement.textContent.includes('KJV로 가져와요')) return '안내 줄 [개역한글로 바꾸기] 링크가 없어요';
+      sw.click(); await W(400);
+      if (c1.closest('.verse').classList.contains('sel-c') || !$$('button').some((b) => /본문으로 넣기/.test(b.textContent))) return '[개역한글로 바꾸기]가 안 돼요';
+      c1.click(); await W(300); // 해제
+      if (c1.closest('.verse').classList.contains('sel')) { c1.click(); await W(300); }
+      if (!c1.closest('.verse').classList.contains('sel')) { c1.click(); await W(400); }
+      $$('button').find((b) => /KJV로 넣기/.test(b.textContent))?.click(); await W(1800);
+      const h4 = $('h4');
+      if (!h4 || h4.querySelector('.pb-tr')?.textContent !== 'KJV') return '넣은 본문 제목 뒤에 KJV가 안 보여요: ' + h4?.innerHTML;
+      const pv = h4.parentElement.querySelector('.passage-verses')?.textContent || h4.parentElement.textContent.replace(h4.textContent, '');
+      if (/[가-힣]/.test(pv) || !/[a-z]{3,} [a-z]{3,}/i.test(pv)) return '본문이 KJV(영어)로 안 들어가요: ' + pv.slice(0, 60);
+      return true;
+    } finally {
+      S.settings.trBase = keep.b; S.settings.trCmp = keep.c; S.saveSettings();
+      window.__lumenibGo?.('home'); await W(500);
+      if (nid) S.deleteNote(nid);
     }
   });
 
