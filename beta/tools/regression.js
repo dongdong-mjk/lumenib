@@ -343,14 +343,15 @@ export async function run() {
     tool('lasso'); await settle();
     stroke(box(150, 280, 230, 340)); await settle(); // 펜 선(80~300)의 가운데만
     if (!$('.lasso-menu')) return '선택 안 됨';
-    $$('.lasso-menu button').find((b) => b.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle();
-    return !$('.lasso-menu') || '해제 안 됨';
+    if ($$('.lasso-menu button').some((b) => b.textContent.includes('해제'))) return '선택 해제 단추는 이제 없어요 (빈 곳 톡으로 해제, 12/7)';
+    stroke([[600, 900], [601, 900]]); await settle(); // 올가미로 빈 곳을 톡
+    return (!$('.lasso-menu') && !window.__lumenibPaper.selection) || '빈 곳을 눌러도 해제 안 됨';
   });
   await check('올가미 메뉴(12/7): 색 바꾸기(펜·형광펜 따로, 되돌리기 한 번) · 복사 → 빈 곳 톡 → 붙여넣기 · 잘라내기 · 되돌리기', async () => {
     const P = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect();
     const tap = (b) => b?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
     const btn = (a) => $$('.lasso-menu button').find((b) => b.dataset.a === a);
-    const done = async () => { tap(btn('done')); await settle(); };
+    const done = async () => { P.clearSelection(); await settle(); };
     tool('hl'); await settle();
     stroke(Array.from({ length: 20 }, (_, i) => [100 + i * 8, 318])); await settle();
     const n0 = P.note.pages[0].strokes.length;
@@ -361,22 +362,35 @@ export async function run() {
     const pens = [...sel.set].filter((s) => s.tool !== 'hl').length, hls = [...sel.set].filter((s) => s.tool === 'hl').length;
     if (!pens || !hls) return '펜·형광펜이 같이 안 골라졌어요 ' + pens + '/' + hls;
     if ($$('.lasso-menu .lm-dot').length !== 2) return '색 단추에 펜·형광펜 두 색이 안 보여요';
-    if (!btn('copy') || !btn('cut')) return '복사·잘라내기가 없어요';
+    if (!btn('copy') || !btn('cut') || !btn('del')) return '복사·잘라내기·삭제가 없어요';
+    if (['copy', 'cut', 'del'].some((a) => !btn(a).querySelector('svg') || !btn(a).getAttribute('aria-label') || btn(a).getBoundingClientRect().height < 43 || btn(a).getBoundingClientRect().width < 43)) return '아이콘 단추가 아니거나 44pt보다 작아요';
+    if (btn('done')) return '선택 해제 단추가 남아 있어요';
+    { const d = $$('.lasso-menu .lm-dot').map((e) => e.getBoundingClientRect()); if (d[1].left - d[0].right < 8) return '펜·형광펜 색 미리보기가 너무 붙어 있어요 ' + (d[1].left - d[0].right).toFixed(1); }
     tap(btn('color')); await settle();
     const pal = $('.lasso-pal');
     if (!pal || pal.querySelectorAll('h6').length !== 2) return '색 고르는 창에 펜·형광펜 두 줄이 없어요';
     const pr = pal.getBoundingClientRect(), vr = P.scrollEl.getBoundingClientRect();
     if (pr.left < vr.left - 1 || pr.right > vr.right + 1 || pr.top < vr.top - 1 || pr.bottom > vr.bottom + 1) return '색 창이 보이는 화면 밖으로 나가요';
+    { const k0 = c.getBoundingClientRect().width / 726, sb = P.selection.box, sx0 = r.left + sb[0] * k0, sx1 = r.left + sb[2] * k0, sy0 = r.top + sb[1] * k0, sy1 = r.top + sb[3] * k0;
+      if (Math.min(pr.right, sx1) > Math.max(pr.left, sx0) && Math.min(pr.bottom, sy1) > Math.max(pr.top, sy0)) return '색 창이 고른 글씨를 가려요';
+      const mr = $('.lasso-menu').getBoundingClientRect(); if (Math.min(pr.right, mr.right) > Math.max(pr.left, mr.left) && Math.min(pr.bottom, mr.bottom) > Math.max(pr.top, mr.top)) return '색 창이 메뉴를 가려요'; }
     const hlOld = [...P.selection.set].find((s) => s.tool === 'hl').color;
     tap(pal.querySelector('[data-hl="0"][data-c="#dc3333"]')); await settle();
     if (![...P.selection.set].filter((s) => s.tool !== 'hl').every((s) => s.color === '#dc3333')) return '펜 글씨 색이 안 바뀌어요';
     if ([...P.selection.set].find((s) => s.tool === 'hl').color !== hlOld) return '펜 색을 골랐는데 형광펜 색까지 바뀌어요';
     tap($('.lasso-pal [data-hl="1"][data-c="#1c9c6b"]')); await settle();
     if (![...P.selection.set].filter((s) => s.tool === 'hl').every((s) => s.color === '#1c9c6b')) return '형광펜 색이 안 바뀌어요';
-    // 복사 → 빈 곳 톡 → 붙여넣기
+    // 복사 = 굿노트처럼 바로 옆에 한 벌 더 놓고 그걸 골라 둠 (12/7) → 되돌리기 → 빈 곳 톡 → 붙여넣기
+    const ob = P.selection.box.slice();
     tap(btn('copy')); await settle();
     const C = (await import('../js/ink.js')).__inkClip();
-    if (!C || C.strokes.length !== pens + hls) return '복사가 안 돼요';
+    if (!C || C.strokes.length !== pens + hls) return '복사해 둔 것이 없어요';
+    if (P.note.pages[0].strokes.length !== n0 + pens + hls) return '복사해도 바로 한 벌이 안 생겨요';
+    if (P.selection?.set?.size !== pens + hls || !$('.lasso-menu')) return '복사한 것이 골라져 있지 않아요';
+    const nb = P.selection.box;
+    if (Math.abs(nb[0] - ob[0] - 24) > 0.5 || Math.abs(nb[1] - ob[1] - 24) > 0.5) return '복사본이 오른쪽 아래(24)에 안 놓여요 ' + (nb[0] - ob[0]).toFixed(1) + ',' + (nb[1] - ob[1]).toFixed(1);
+    undo(); await settle();
+    if (P.note.pages[0].strokes.length !== n0) return '복사 되돌리기가 안 돼요';
     await done();
     stroke([[400, 620], [401, 620]]); await settle();
     const pb = btn('paste');
@@ -414,7 +428,7 @@ export async function run() {
     if (!$('.lasso-menu')) return '옮긴 뒤 선택 유지 안 됨';
     const k = r.width / 726;
     if (Math.abs((P.selection.box[1] - y0) * k - 50) > 3) return '선택 사각형이 글씨와 같이 안 움직여요';
-    $$('.lasso-menu button').find((b) => b.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle();
+    window.__lumenibPaper.clearSelection(); await settle();
     const moved = ink().getContext('2d').getImageData(0, 0, ink().width, ink().height);
     undo(); await settle();
     return Math.abs(pixels(ink()) - before) < before * 0.05 || '되돌리기 후 그림이 달라요 ' + [before, pixels(ink()), moved.width];
@@ -434,7 +448,7 @@ export async function run() {
     pe(c, 'pointerdown', r.left + cx * k, r.top + hy * k); pe(c, 'pointermove', r.left + tx * k, r.top + ty * k); pe(c, 'pointerup', r.left + tx * k, r.top + ty * k); await settle();
     const s1 = P.note.pages[0].strokes.at(-1), xs = s1.pts.filter((_, i) => i % 3 === 0), ys = s1.pts.filter((_, i) => i % 3 === 1);
     const wdt = Math.max(...xs) - Math.min(...xs), hgt = Math.max(...ys) - Math.min(...ys);
-    $$('.lasso-menu button').find((x) => x.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle();
+    window.__lumenibPaper.clearSelection(); await settle();
     undo(); await settle();
     const back = P.note.pages[0].strokes.at(-1) === s0;
     undo(); await settle();
@@ -514,7 +528,7 @@ export async function run() {
     tool('lasso'); await settle();
     stroke(box(500, top + 5, 560, top + 25)); await settle();
     const ok = !!$('.lasso-menu');
-    $$('.lasso-menu button').find((b) => b.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle();
+    window.__lumenibPaper.clearSelection(); await settle();
     undo(); await settle();
     return ok || '인용이 안 골라짐';
   });
@@ -539,7 +553,7 @@ export async function run() {
     pe(c, 'pointerdown', r.left + 170, r.top + top + 30); pe(c, 'pointermove', r.left + 170, r.top + top + 90); pe(c, 'pointerup', r.left + 170, r.top + top + 90); await settle();
     const moved = P.note.pages[0].strokes.find((q) => q.t === s0.t && q.pts.length === s0.pts.length);
     const citeMoved = Math.abs(cb.getBoundingClientRect().top - ct0) > 1;
-    $$('.lasso-menu button').find((b) => b.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle();
+    window.__lumenibPaper.clearSelection(); await settle();
     undo(); await settle(); undo(); await settle();
     if (citeMoved) return '인용도 같이 움직였어요';
     return (moved && moved.pts[1] - y0 > 20) || '글씨가 안 움직였어요';
@@ -554,7 +568,7 @@ export async function run() {
     const t0 = P.note.pages[0].strokes.at(-1).t;
     tool('lasso'); await settle();
     stroke(box(105, top + 18, 235, top + 42)); await settle();
-    const done = async (msg) => { $$('.lasso-menu button').find((b) => b.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle(); P.undo(); await settle(); P.undo(); await settle(); P.undo(); await settle(); return msg; };
+    const done = async (msg) => { window.__lumenibPaper.clearSelection(); await settle(); P.undo(); await settle(); P.undo(); await settle(); P.undo(); await settle(); return msg; };
     if (!P.selection?.cites?.size) return done('인용이 안 골라짐');
     // 1) 선택 영역 위가 화면 밖이어도 메뉴는 화면 안
     const sv = P.scrollEl; sv.scrollTop += (cb.getBoundingClientRect().top - sv.getBoundingClientRect().top) + 40; sv.dispatchEvent(new Event('scroll')); /* 숨은 창에선 스크롤 알림이 늦게 와서 바로 보내요 */ await settle();
@@ -600,7 +614,7 @@ export async function run() {
     const cost = performance.now() - t1; await settle();
     if (rsLeft) return '옮기는 동안 크기 조절 손잡이가 원래 자리에 남아 있어요';
     const moved = tops();
-    $$('.lasso-menu button').find((b) => b.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle();
+    window.__lumenibPaper.clearSelection(); await settle();
     undo(); await settle();
     const back = tops();
     if (moved.join() === t0.join()) return '안 움직임';

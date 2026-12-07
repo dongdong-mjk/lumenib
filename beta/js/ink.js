@@ -66,6 +66,7 @@ export class Paper {
     // iPadOS 18 이하(웹 엔진이 옛것)에서는 앱 글씨 판에 획이 안 보이고 사라졌어요 (12/1 테스터 제보, 26·27은 정상). 그 기기는 예전처럼 웹이 그려요
     this.nativeCanvas = !this.readonly && !!window.webkit?.messageHandlers?.lumenibCanvas && MODERN_WEBKIT; // 이 통로는 글씨 판을 가진 새 앱에만 있어요
     // 인용을 끌 때 같이 가는 글씨를 앱이 직접 옮기는 새 앱(11/25~). 옛 빌드는 웹이 따로 그린 판으로 옮겨요
+    this.nativeLasso = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibLasso; // 올가미 메뉴를 앱이 글씨 판 위에 그려요 (새 빌드)
     this.nativeCarry = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibCarry;
     // 두 손가락 확대 동안 종이(웹 화면)까지 앱이 직접 키우는 새 앱(11/25~). 웹이 키우면 한두 화면 늦게 따라왔어요
     this.nativeZoom = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibPinch;
@@ -1741,62 +1742,75 @@ export class Paper {
     this.hideLassoMenu();
     if (!this.selection) return;
     const m = document.createElement('div');
-    m.className = 'lasso-menu';
+    m.className = 'lasso-menu' + (this.nativeLasso ? ' native' : '');
     // 인용이 같이 골라졌으면 '글씨만' ↔ '인용 포함'으로 바꿀 수 있어요 (인용 안 글씨만 옮기고 싶을 때, 11/23)
     const sel0 = this.selection, canOnly = sel0.full && sel0.hit?.size;
     const only = canOnly ? `<button data-a="only">${sel0.cites.size ? '글씨만' : '인용 포함'}</button>` : '';
-    // 색 바꾸기 (12/7 굿노트처럼): 고른 글씨의 지금 색. 펜과 형광펜이 섞이면 두 색을 같이 보여요
+    // 색 바꾸기 (12/7 굿노트처럼): 고른 글씨의 지금 색. 펜과 형광펜이 섞이면 두 색을 떨어뜨려 같이 보여요
     const kinds = this.selKinds();
     const dots = kinds.map((k) => `<i class="lm-dot${k.hl ? ' hl' : ''}" style="background:${k.color || '#fff'}"></i>`).join('');
     const color = kinds.length ? `<button data-a="color" class="lm-color" aria-label="색 바꾸기">${dots}</button>` : '';
     const hasStrokes = sel0.set?.size > 0;
-    const copy = hasStrokes ? `<button data-a="copy">복사</button>${sel0.cites?.size ? '' : '<button data-a="cut">잘라내기</button>'}` : '';
-    m.innerHTML = `${color}${copy}${only}<button data-a="del">삭제</button><button data-a="done">선택 해제</button>`;
+    // 아이콘 단추 (12/7 민정님: 글자보다 아이콘). 복사는 굿노트처럼 바로 옆에 한 벌 더 놓고 그걸 골라 둬요
+    const ic = (a, label, svg) => `<button data-a="${a}" class="lm-ic" aria-label="${label}" title="${label}">${svg}</button>`;
+    const copy = hasStrokes ? ic('copy', '복사', ICON_COPY) + (sel0.cites?.size ? '' : ic('cut', '잘라내기', ICON_CUT)) : '';
+    m.innerHTML = `${color}${copy}${only}${ic('del', '삭제', ICON_DEL)}`;
     // 누르는 순간 바로 실행 (click을 기다리면 빠르게 연달아 누를 때 씹혀요)
     m.addEventListener('pointerdown', (e) => {
       e.stopPropagation(); e.preventDefault();
       const a = e.target.closest('button')?.dataset.a;
-      if (a === 'color') { this.toggleSelPalette(); return; }
-      if (a === 'copy') { this.copySelection(); this.flashMenu('복사했어요'); return; }
-      if (a === 'cut') { this.copySelection(); this.deleteSelection(); return; }
-      if (a === 'del') {
-        const sel = this.selection;
-        if (sel.cites?.size) this.pushHistory(); else this.pagePush(sel.page);
-        const arr = this.note.pages[sel.page].strokes;
-        const inCites = new Set();
-        for (const c of sel.cites || []) for (const s of this.strokesInCite(sel.page, c)) inCites.add(s); // 지우는 인용 안의 획도 같이
-        this.note.pages[sel.page].strokes = arr.filter((s) => !sel.set.has(s) && !inCites.has(s));
-        if (sel.cites?.size) {
-          this.note.citations = this.note.citations.filter((c) => !sel.cites.has(c));
-          this.renderCitations(this.pages[sel.page]);
-          this.onChange({});
-        }
-        this.selection = null; this.hideLassoMenu();
-        this.drawPage(this.pages[sel.page]);
-        this.changed(this.pages[sel.page]);
-      } else if (a === 'only') {
-        const sel = this.selection, pg = this.pages[sel.page];
-        for (const c of sel.cites || []) for (const el of [citeEls.get(c), citeUis.get(c), citeRs.get(c)]) if (el) el.style.transform = '';
-        if (sel.cites.size) { sel.set = new Set(sel.hit); sel.cites = new Set(); sel.box = bbox([...sel.set]); }
-        else {
-          sel.set = sel.full.set; sel.cites = sel.full.cites;
-          sel.box = this.selBoxOf(sel.set, sel.cites);
-        }
-        this.drawPage(pg);
-        this.showLassoMenu();
-      } else if (a === 'done') this.clearSelection();
+      if (a) this.lassoAct(a);
     });
     this.pages[this.selection.page].el.appendChild(m);
     this.lassoMenu = m;
     this.positionLassoMenu();
     this.onLayout?.();
   }
+  // 올가미 메뉴 단추 (웹 단추와 앱이 그린 단추 모두 여기로 와요)
+  lassoAct(a, c, hl) {
+    if (a === 'paste') { const p = this._pasteAt; if (p) this.pasteAt(this.pages[p.i], p.x, p.y); return; }
+    if (!this.selection) return;
+    if (a === 'color') { this.toggleSelPalette(); return; }
+    if (a === 'pal') { this.recolorSelection(!!hl, c); return; }
+    if (a === 'copy') { this.duplicateSelection(); return; }
+    if (a === 'cut') { this.copySelection(); this.deleteSelection(); return; }
+    if (a === 'del') {
+      const sel = this.selection;
+      if (sel.cites?.size) this.pushHistory(); else this.pagePush(sel.page);
+      const arr = this.note.pages[sel.page].strokes;
+      const inCites = new Set();
+      for (const c of sel.cites || []) for (const s of this.strokesInCite(sel.page, c)) inCites.add(s); // 지우는 인용 안의 획도 같이
+      this.note.pages[sel.page].strokes = arr.filter((s) => !sel.set.has(s) && !inCites.has(s));
+      if (sel.cites?.size) {
+        this.note.citations = this.note.citations.filter((c) => !sel.cites.has(c));
+        this.renderCitations(this.pages[sel.page]);
+        this.onChange({});
+      }
+      this.selection = null; this.hideLassoMenu();
+      this.drawPage(this.pages[sel.page]);
+      this.changed(this.pages[sel.page]);
+    } else if (a === 'only') {
+      const sel = this.selection, pg = this.pages[sel.page];
+      for (const c of sel.cites || []) for (const el of [citeEls.get(c), citeUis.get(c), citeRs.get(c)]) if (el) el.style.transform = '';
+      if (sel.cites.size) { sel.set = new Set(sel.hit); sel.cites = new Set(); sel.box = bbox([...sel.set]); }
+      else {
+        sel.set = sel.full.set; sel.cites = sel.full.cites;
+        sel.box = this.selBoxOf(sel.set, sel.cites);
+      }
+      this.drawPage(pg);
+      this.showLassoMenu();
+    } else if (a === 'done') this.clearSelection();
+  }
+  // 보이는 화면(종이 안 좌표)
+  visRect(pageEl) {
+    const pr = pageEl.getBoundingClientRect(), sr = this.scrollEl.getBoundingClientRect();
+    return { l: Math.max(0, sr.left - pr.left), r: Math.min(pr.width, sr.right - pr.left), t: Math.max(0, sr.top - pr.top), b: Math.min(pr.height, sr.bottom - pr.top) };
+  }
   positionLassoMenu() {
-    if (!this.lassoMenu || !this.selection) return;
+    if (!this.lassoMenu || !this.selection) { this.sendLassoNative(); return; }
     const b = this.selection.box, s = this.scale, m = this.lassoMenu, pageEl = m.parentElement;
     // 굿노트처럼 지금 보고 있는 화면 안에 띄워요 (선택 영역 위 모서리가 화면 밖이어도 메뉴는 보이게, 11/23)
-    const pr = pageEl.getBoundingClientRect(), sr = this.scrollEl.getBoundingClientRect();
-    const vis = { l: Math.max(0, sr.left - pr.left), r: Math.min(pr.width, sr.right - pr.left), t: Math.max(0, sr.top - pr.top), b: Math.min(pr.height, sr.bottom - pr.top) };
+    const vis = this.visRect(pageEl);
     const mw = m.offsetWidth, mh = m.offsetHeight || 38, pad = 8;
     let left = b[0] * s;
     if (left + mw > vis.r - pad) left = b[2] * s - mw;
@@ -1807,6 +1821,7 @@ export class Paper {
     top = Math.max(vis.t + pad, Math.min(top, vis.b - mh - pad));
     m.style.left = left + 'px';
     m.style.top = top + 'px';
+    if (this.selPal) this.placeSelPalette(); else this.sendLassoNative();
   }
   // 고른 것(획·인용)을 감싸는 상자
   selBoxOf(set, cites) {
@@ -1828,7 +1843,40 @@ export class Paper {
     const cl = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
     return [cl(dx, mx - box[0], PAGE_W - mx - box[2]), cl(dy, my - box[1], this.sheetH - my - box[3])];
   }
-  hideLassoMenu() { this.selPal?.remove(); this.selPal = null; if (!this.lassoMenu) return; this.lassoMenu.remove(); this.lassoMenu = null; this.onLayout?.(); }
+  hideLassoMenu() {
+    this.selPal?.remove(); this.selPal = null;
+    if (!this.lassoMenu) return;
+    this.lassoMenu.remove(); this.lassoMenu = null;
+    this.sendLassoNative();
+    this.onLayout?.();
+  }
+  // 앱(새 빌드)에서는 메뉴와 색 창을 앱이 글씨 판 위에 그려요. 웹 것은 자리만 잡고 안 보이게 두고, 자리·내용을 앱에 알려요 (12/7: 웹 메뉴가 앱 글씨 아래로 깔렸어요)
+  sendLassoNative() {
+    if (!this.nativeLasso) return;
+    const h = window.webkit?.messageHandlers?.lumenibLasso;
+    if (!h) return;
+    const m = this.lassoMenu;
+    if (!m) { if (this._lassoSent) { this._lassoSent = false; h.postMessage({ action: 'lassoMenu' }); } return; }
+    const R = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10); };
+    const bar = {
+      rect: R(m),
+      items: [...m.querySelectorAll('button')].map((b) => ({
+        a: b.dataset.a, rect: R(b), label: b.getAttribute('aria-label') || b.textContent.trim(),
+        icon: { copy: 'plus.square.on.square', cut: 'scissors', del: 'trash' }[b.dataset.a] || '',
+        text: b.classList.contains('lm-ic') || b.dataset.a === 'color' ? '' : b.textContent.trim(),
+        dots: [...b.querySelectorAll('.lm-dot')].map((d) => ({ c: d.style.background ? rgbHex(d.style.background) : '#ffffff', hl: d.classList.contains('hl') ? 1 : 0, rect: R(d) })),
+      })),
+    };
+    const p = this.selPal;
+    const pal = p ? {
+      rect: R(p),
+      heads: [...p.querySelectorAll('h6')].map((e) => ({ t: e.textContent, rect: R(e) })),
+      sw: [...p.querySelectorAll('[data-c]')].map((e) => ({ c: e.dataset.c, hl: +e.dataset.hl, on: e.classList.contains('on') ? 1 : 0, rect: R(e.querySelector('i') || e) })),
+    } : null;
+    this._lassoSent = true;
+    window.__lumenibLasso = (a, c, hl) => this.lassoAct(a, c, hl);
+    h.postMessage({ action: 'lassoMenu', bar, pal });
+  }
 
   // ---------- 올가미: 색 바꾸기 · 복사 · 잘라내기 · 붙여넣기 (12/7) ----------
   // 고른 글씨의 종류(펜·형광펜)와 지금 색 (모두 같은 색이면 그 색, 섞였으면 null)
@@ -1844,7 +1892,7 @@ export class Paper {
     return out.map((k) => ({ ...k, color: k.color || k.firstColor }));
   }
   toggleSelPalette() {
-    if (this.selPal) { this.selPal.remove(); this.selPal = null; this.onLayout?.(); return; }
+    if (this.selPal) { this.selPal.remove(); this.selPal = null; this.sendLassoNative(); this.onLayout?.(); return; }
     this.showSelPalette();
   }
   showSelPalette() {
@@ -1852,7 +1900,7 @@ export class Paper {
     const sel = this.selection, menu = this.lassoMenu;
     if (!sel || !menu) return;
     const p = document.createElement('div');
-    p.className = 'lasso-pal';
+    p.className = 'lasso-pal' + (this.nativeLasso ? ' native' : '');
     const kinds = this.selKinds();
     const sw = (c, cur, hl) => `<button class="pal ${cur && c.toLowerCase() === cur ? 'on' : ''}" data-c="${c}" data-hl="${hl ? 1 : 0}" aria-label="${c}"><i style="background:${c}"></i></button>`;
     p.innerHTML = kinds.map((k) => {
@@ -1865,20 +1913,44 @@ export class Paper {
       e.stopPropagation(); e.preventDefault();
       const b = e.target.closest('[data-c]');
       if (!b) return;
-      this.recolorSelection(b.dataset.hl === '1', b.dataset.c);
+      this.lassoAct('pal', b.dataset.c, b.dataset.hl === '1');
     });
     menu.parentElement.appendChild(p);
     this.selPal = p;
-    // 메뉴 바로 아래(안 되면 위)에, 보이는 화면 안으로
-    const pageEl = menu.parentElement, pr = pageEl.getBoundingClientRect(), sr = this.scrollEl.getBoundingClientRect();
-    const vis = { l: Math.max(0, sr.left - pr.left), r: Math.min(pr.width, sr.right - pr.left), t: Math.max(0, sr.top - pr.top), b: Math.min(pr.height, sr.bottom - pr.top) };
-    const pw = p.offsetWidth, ph = p.offsetHeight, ml = menu.offsetLeft, mt = menu.offsetTop, mh = menu.offsetHeight, pad = 8;
-    let top = mt + mh + 6;
-    if (top + ph > vis.b - pad) top = mt - ph - 6;
-    top = Math.max(vis.t + pad, Math.min(top, vis.b - ph - pad));
-    const left = Math.max(vis.l + pad, Math.min(ml, vis.r - pw - pad));
-    p.style.left = left + 'px'; p.style.top = top + 'px';
+    this.placeSelPalette();
     this.onLayout?.();
+  }
+  // 색 창은 고른 글씨를 가리지 않는 쪽에 (12/7 민정님: 바꾸는 색이 안 보여요). 위·아래·오른쪽·왼쪽 중 덜 가리는 곳, 메뉴와는 안 겹치게
+  placeSelPalette() {
+    const p = this.selPal, menu = this.lassoMenu, sel = this.selection;
+    if (!p || !menu || !sel) return;
+    const s = this.scale, vis = this.visRect(menu.parentElement), pad = 8, gap = 10;
+    const pw = p.offsetWidth, ph = p.offsetHeight;
+    const rotGap = sel.cites?.size ? 0 : 44;
+    const bx = { l: sel.box[0] * s - 12, t: sel.box[1] * s - 12 - rotGap, r: sel.box[2] * s + 12, b: sel.box[3] * s + 12 };
+    const mn = { l: menu.offsetLeft, t: menu.offsetTop, r: menu.offsetLeft + menu.offsetWidth, b: menu.offsetTop + menu.offsetHeight };
+    const clampX = (x) => Math.max(vis.l + pad, Math.min(x, vis.r - pw - pad));
+    const clampY = (y) => Math.max(vis.t + pad, Math.min(y, vis.b - ph - pad));
+    const menuAbove = mn.b <= bx.t + 1;
+    const cands = [
+      menuAbove ? [mn.l, mn.t - ph - 6] : [mn.l, mn.b + 6], // 메뉴 바깥쪽 (고른 것과 반대편)
+      [mn.l, Math.max(bx.b, mn.b) + gap], // 고른 것 아래
+      [mn.l, Math.min(bx.t, mn.t) - ph - gap], // 고른 것 위
+      [bx.r + gap, mn.t], // 오른쪽
+      [bx.l - pw - gap, mn.t], // 왼쪽
+      [bx.r + gap, (bx.t + bx.b - ph) / 2],
+      [bx.l - pw - gap, (bx.t + bx.b - ph) / 2],
+      menuAbove ? [mn.l, mn.b + 6] : [mn.l, mn.t - ph - 6], // 안 되면 메뉴 바로 옆
+    ];
+    const ov = (a, x, y) => Math.max(0, Math.min(a.r, x + pw) - Math.max(a.l, x)) * Math.max(0, Math.min(a.b, y + ph) - Math.max(a.t, y));
+    let best = null;
+    cands.forEach(([x0, y0], k) => {
+      const x = clampX(x0), y = clampY(y0);
+      const cost = ov(bx, x, y) + ov(mn, x, y) * 50 + k; // 메뉴를 가리면 안 돼요. 같으면 앞 순서
+      if (!best || cost < best.cost) best = { x, y, cost };
+    });
+    p.style.left = best.x + 'px'; p.style.top = best.y + 'px';
+    this.sendLassoNative();
   }
   // 고른 글씨 중 한 종류(펜 또는 형광펜)만 새 색으로. 되돌리기 한 번에 원래대로
   recolorSelection(hl, c) {
@@ -1900,12 +1972,21 @@ export class Paper {
     this.showLassoMenu();
     this.showSelPalette();
   }
-  // 복사는 글씨만 (인용은 빼요). 다른 노트에도 붙여넣을 수 있어요
+  // 복사해 둔 글씨 (인용은 빼요). 다른 노트에서 빈 곳을 톡 눌러 붙여넣을 수 있어요
   copySelection() {
     const sel = this.selection;
     if (!sel?.set?.size) return;
     const list = [...sel.set].map((s) => { const n = JSON.parse(JSON.stringify(s)); delete n.cg; return n; });
     inkClip = { strokes: list, box: bbox(list) };
+  }
+  // 복사 = 굿노트처럼 바로 오른쪽 아래에 한 벌 더 놓고 그걸 골라 둬요 (복사해 둔 것으로도 남아 다른 노트에 붙일 수 있어요)
+  duplicateSelection() {
+    const sel = this.selection;
+    if (!sel?.set?.size) return;
+    this.copySelection();
+    const b = inkClip.box, off = 24;
+    const dx = b[2] + off <= PAGE_W ? off : -off, dy = b[3] + off <= this.sheetH ? off : -off;
+    this.placeClip(this.pages[sel.page], (b[0] + b[2]) / 2 + dx, (b[1] + b[3]) / 2 + dy);
   }
   deleteSelection() {
     const sel = this.selection;
@@ -1916,37 +1997,32 @@ export class Paper {
     this.drawPage(this.pages[sel.page]);
     this.changed(this.pages[sel.page]);
   }
-  flashMenu(text) {
-    const m = this.lassoMenu;
-    if (!m) return;
-    const t = document.createElement('div');
-    t.className = 'lasso-flash'; t.textContent = text;
-    m.parentElement.appendChild(t);
-    t.style.left = m.offsetLeft + 'px'; t.style.top = (m.offsetTop - 34) + 'px';
-    setTimeout(() => t.remove(), 1100);
-  }
   showPasteMenu(page, x, y) {
     this.hideLassoMenu();
     const m = document.createElement('div');
-    m.className = 'lasso-menu'; m.dataset.paste = '1';
+    m.className = 'lasso-menu' + (this.nativeLasso ? ' native' : ''); m.dataset.paste = '1';
     m.innerHTML = '<button data-a="paste">붙여넣기</button>';
+    this._pasteAt = { i: page.i, x, y };
     m.addEventListener('pointerdown', (e) => {
       e.stopPropagation(); e.preventDefault();
-      if (e.target.closest('button')?.dataset.a === 'paste') this.pasteAt(page, x, y);
+      if (e.target.closest('button')?.dataset.a === 'paste') this.lassoAct('paste');
     });
     page.el.appendChild(m);
     this.lassoMenu = m;
-    const s = this.scale, pr = page.el.getBoundingClientRect(), sr = this.scrollEl.getBoundingClientRect();
-    const vis = { l: Math.max(0, sr.left - pr.left), r: Math.min(pr.width, sr.right - pr.left), t: Math.max(0, sr.top - pr.top), b: Math.min(pr.height, sr.bottom - pr.top) };
+    const s = this.scale, vis = this.visRect(page.el);
     const mw = m.offsetWidth, mh = m.offsetHeight || 38, pad = 8;
     m.style.left = Math.max(vis.l + pad, Math.min(x * s - mw / 2, vis.r - mw - pad)) + 'px';
     m.style.top = Math.max(vis.t + pad, Math.min(y * s - mh - 12, vis.b - mh - pad)) + 'px';
+    this.sendLassoNative();
     this.onLayout?.();
   }
   // 누른 자리가 가운데가 되게 붙여넣고, 붙인 글씨를 골라 둬요 (바로 옮기거나 색을 바꿀 수 있게)
   pasteAt(page, x, y) {
     if (!inkClip) return;
     this.hideLassoMenu();
+    this.placeClip(page, x, y);
+  }
+  placeClip(page, x, y) {
     const b = inkClip.box;
     let dx = x - (b[0] + b[2]) / 2, dy = y - (b[1] + b[3]) / 2;
     const cl = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
@@ -1958,6 +2034,7 @@ export class Paper {
       n.t = now;
       return n;
     });
+    this.selection = null;
     this.pagePush(page.i);
     this.note.pages[page.i].strokes.push(...list);
     const set = new Set(list);
@@ -2392,6 +2469,13 @@ const shapeWidth = (w, o) => w * 1.25 * o.scale * (1 - (o.thinning || 0) * 0.5);
 const _penPath = new WeakMap();
 // 앱 글씨 판에서 획을 알아보는 번호 (획 객체마다 하나, 저장되지 않아요)
 const _nid = new WeakMap(); let _nidSeq = 0;
+// 올가미 메뉴 아이콘 (앱은 같은 모양의 SF Symbols)
+const svgI = (d) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON_COPY = svgI('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/><path d="M14 11.5v5M11.5 14h5"/>');
+const ICON_CUT = svgI('<circle cx="6.5" cy="17.5" r="2.8"/><circle cx="17.5" cy="17.5" r="2.8"/><path d="M8.6 15.6 18 4M15.4 15.6 6 4"/>');
+const ICON_DEL = svgI('<path d="M4 6.5h16M9.5 6.5V4.8c0-.4.4-.8.8-.8h3.4c.4 0 .8.4.8.8v1.7M6.5 6.5l.9 12.3c.1 1 .9 1.7 1.9 1.7h5.4c1 0 1.8-.7 1.9-1.7l.9-12.3M10 10.5v6M14 10.5v6"/>');
+// 'rgb(1, 2, 3)' → '#010203'
+function rgbHex(v) { const m = String(v).match(/\d+(\.\d+)?/g); if (!m || m.length < 3 || !/^rgb/.test(v)) return v; return '#' + m.slice(0, 3).map((n) => Math.round(+n).toString(16).padStart(2, '0')).join(''); }
 let inkClip = null; // 올가미로 복사한 글씨 (앱을 켜 둔 동안 노트를 바꿔도 남아요)
 export const __inkClip = () => inkClip; // 회귀 점검용
 const _nsig = new WeakMap(); // 앱에 보낸 획의 모양 요약
