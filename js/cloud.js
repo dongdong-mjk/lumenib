@@ -246,21 +246,52 @@ export function avatarUrl() {
 
 // ---------- 동기화 ----------
 const path = (id) => `${user.id}/${id}.json.gz`;
+// 서버에서 내려받은 양 (베타 설정 맨 아래 한 줄에 보여요, 12/7: Supabase 전송량 점검용). 이번 실행 · 이 기기 누적
+const strSum = (t) => { let h = 0x811c9dc5; for (let k = 0; k < t.length; k++) { h ^= t.charCodeAt(k); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36) + t.length; };
+const DL_KEY = 'lumenib.dlBytes';
+const dl = { run: 0, runFiles: 0, total: (() => { try { return Number(localStorage.getItem(DL_KEY)) || 0; } catch { return 0; } })() };
+function countDl(blob) {
+  const b = blob?.size || 0; dl.run += b; dl.runFiles++; dl.total += b;
+  try { localStorage.setItem(DL_KEY, String(dl.total)); } catch {}
+}
+export const downloadInfo = () => `받음 이번 ${(dl.run / 1024).toFixed(0)}KB(${dl.runFiles}개) · 누적 ${(dl.total / 1048576).toFixed(1)}MB`;
 
 // 읽기 기록 · 북마크: 계정 폴더의 파일 하나 (_bible.json.gz). 받아서 합치고, 기기 쪽이 더 새것이 있으면 올려요
 let bibleDirty = false;
 async function syncBible() {
   if (!user) return false;
   const file = `${user.id}/_bible.json.gz`;
-  let remote = null;
-  const { data, error } = await sb.storage.from(BUCKET).download(file);
-  if (!error && data) remote = JSON.parse(await gunzip(data));
-  const { changedLocal, needUpload } = S.mergeBibleLog(remote);
-  if (needUpload || !remote) {
+  // 서버 파일이 지난번 맞춘 뒤로 그대로면 다시 받지 않아요 (목록의 파일 정보만 봐요, 12/7 전송량 줄이기).
+  // 그때 기기 쪽 기록 모양(sum)도 같이 적어 두어서, 기기에서 바뀐 게 있으면 올리기만 해요
+  const tagKey = 'lumenib.bibleTag.' + user.id;
+  const fileTag = async () => {
+    const { data: ls } = await sb.storage.from(BUCKET).list(user.id, { search: '_bible.json.gz', limit: 5 });
+    const m = (ls || []).find((f) => f.name === '_bible.json.gz');
+    return m ? `${m.updated_at || ''}|${m.metadata?.eTag || ''}|${m.metadata?.size || ''}` : '';
+  };
+  const sum = () => strSum(JSON.stringify(S.bibleLogSnapshot()));
+  const tag = await fileTag();
+  let saved = ''; try { saved = localStorage.getItem(tagKey) || ''; } catch {}
+  const same = !!tag && saved.startsWith(tag + '#');
+  let changedLocal = false, needUpload;
+  if (same) needUpload = saved !== tag + '#' + sum();
+  else {
+    let remote = null;
+    if (tag) {
+      const { data, error } = await sb.storage.from(BUCKET).download(file);
+      if (!error && data) { countDl(data); remote = JSON.parse(await gunzip(data)); }
+    }
+    ({ changedLocal, needUpload } = S.mergeBibleLog(remote));
+    if (!remote) needUpload = true;
+  }
+  let newTag = tag;
+  if (needUpload) {
     const body = await gzip(JSON.stringify(S.bibleLogSnapshot()));
     const { error: e2 } = await sb.storage.from(BUCKET).upload(file, body, { upsert: true, contentType: 'application/gzip' });
     if (e2) throw e2;
+    newTag = await fileTag().catch(() => '');
   }
+  try { if (newTag) localStorage.setItem(tagKey, newTag + '#' + sum()); else localStorage.removeItem(tagKey); } catch {}
   bibleDirty = false;
   if (changedLocal) emit('bible');
   return changedLocal;
@@ -320,6 +351,7 @@ async function upload(n) {
 async function download(id) {
   const { data, error } = await sb.storage.from(BUCKET).download(path(id));
   if (error) throw error;
+  countDl(data);
   return JSON.parse(await gunzip(data));
 }
 
