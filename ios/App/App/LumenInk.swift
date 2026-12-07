@@ -975,17 +975,31 @@ final class WebInkOverlay: UIView {
     weak var blendHost: UIView?
     private let hostBox = CALayer()
     private func placeLive() {
+        // 판으로 넘겨준 형광펜 획의 빈 틀 정리
+        for host in [hostBox, layer] { host.sublayers?.filter { $0.name == "hlbox" && ($0.sublayers ?? []).isEmpty }.forEach { $0.removeFromSuperlayer() } }
         if config.tool == .highlighter, let h = blendHost, h.superview != nil, h.window != nil, !h.isHidden {
             let o = h.convert(CGPoint.zero, from: self) // 판이 방금 뗀 획을 넘겨받을 때와 같은 옮김 (apply의 adopt)
             if hostBox.superlayer !== h.layer { hostBox.removeFromSuperlayer(); h.layer.addSublayer(hostBox) }
             hostBox.anchorPoint = .zero; hostBox.bounds = CGRect(origin: .zero, size: bounds.size); hostBox.position = o
             hostBox.zPosition = 5
-            if live.superlayer !== hostBox { live.removeFromSuperlayer(); hostBox.addSublayer(live) }
-        } else if live.superlayer !== layer {
-            live.removeFromSuperlayer(); layer.addSublayer(live)
+            
+            if hlClip.superlayer !== hostBox { hlClip.removeFromSuperlayer(); hostBox.addSublayer(hlClip) }
+        } else if config.tool == .highlighter {
+            if hlClip.superlayer !== layer { hlClip.removeFromSuperlayer(); layer.addSublayer(hlClip) }
         }
-        live.frame = CGRect(origin: .zero, size: bounds.size)
+        if config.tool == .highlighter {
+            // 형광펜은 가리개(mask) 대신 자르는 틀(masksToBounds)로 종이 밖을 잘라요.
+            // 가리개를 씌우면 따로 그려진 뒤 얹혀서 '곱하기'가 아래 형광펜과 섞이지 않았어요 (12/7: 쓰는 중엔 옅고, 판으로 넘어가 가리개가 빠지면 진해짐)
+            let r = (clipRect.isNull || clipRect.isInfinite || clipRect.isEmpty) ? CGRect(origin: .zero, size: bounds.size) : clipRect
+            hlClip.frame = r; hlClip.masksToBounds = true
+            if live.superlayer !== hlClip { live.removeFromSuperlayer(); hlClip.addSublayer(live) }
+            live.frame = CGRect(x: -r.minX, y: -r.minY, width: bounds.width, height: bounds.height)
+        } else {
+            if live.superlayer !== layer { live.removeFromSuperlayer(); layer.addSublayer(live) }
+            live.frame = CGRect(origin: .zero, size: bounds.size)
+        }
     }
+    private let hlClip = CALayer()
     var config = WebInkConfig()
     private(set) var pts: [SIMD3<Double>] = []
 
@@ -996,7 +1010,7 @@ final class WebInkOverlay: UIView {
         layer.addSublayer(live)
     }
     required init?(coder: NSCoder) { fatalError() }
-    override func layoutSubviews() { super.layoutSubviews(); live.frame = bounds }
+    override func layoutSubviews() { super.layoutSubviews(); if live.superlayer === layer { live.frame = bounds } }
 
     // ---- 그리고 멈추면 도형 (굿노트처럼) ----
     // 펜을 떼지 않고 0.5초 멈추면 onHold 로 알려요. 도형이 되면 누른 채로 움직여 크기·각도(직선은 끝점)를 바꿔요
@@ -1080,7 +1094,7 @@ final class WebInkOverlay: UIView {
         clipRect = (page ?? config.area).intersection(config.area.isEmpty ? (page ?? .infinite) : config.area)
         CATransaction.begin(); CATransaction.setDisableActions(true) // 시작할 때 어떤 애니메이션도 없이 바로 보이게
         placeLive()
-        live.mask = clipMask()
+        live.mask = config.tool == .highlighter ? nil : clipMask()
         CATransaction.commit()
         pts = [p]; redraw(predicted: [])
     }
@@ -1124,9 +1138,16 @@ final class WebInkOverlay: UIView {
         }
         l.lineWidth = live.lineWidth; l.lineCap = live.lineCap; l.lineJoin = live.lineJoin
         l.compositingFilter = live.compositingFilter
-        l.mask = clipMask()
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        (live.superlayer ?? layer).insertSublayer(l, below: live) // 형광펜은 판 안(쓰던 그 자리)에 그대로 남겨요
+        if config.tool == .highlighter, let host = hlClip.superlayer {
+            // 형광펜: 쓰던 자리(판 안)에 같은 자르는 틀로 남겨요. 가리개 없이 (곱하기가 아래와 섞이게)
+            let box = CALayer(); box.name = "hlbox"; box.frame = hlClip.frame; box.masksToBounds = true
+            box.addSublayer(l)
+            host.insertSublayer(box, below: hlClip)
+        } else {
+            l.mask = clipMask()
+            layer.insertSublayer(l, below: live)
+        }
         live.path = nil
         CATransaction.commit()
         pending.append(l)
