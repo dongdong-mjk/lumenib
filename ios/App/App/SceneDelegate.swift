@@ -662,7 +662,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     // 시뮬레이터 점검용 (12/7): `simctl spawn booted notifyutil -p lumen.hl1|hl2|hl3|diag` 로 펜슬 없이 형광펜 획을 그려요
     private func hlTestObserve() {
         let c = CFNotificationCenterGetDarwinNotifyCenter()
-        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso", "lumen.pen", "lumen.pen2"] {
+        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso", "lumen.pen", "lumen.pen2", "lumen.pen3"] {
             CFNotificationCenterAddObserver(c, Unmanaged.passUnretained(self).toOpaque(), { _, obs, name, _, _ in
                 guard let obs, let name else { return }
                 let me = Unmanaged<PencilBridgeViewController>.fromOpaque(obs).takeUnretainedValue()
@@ -703,6 +703,17 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             b += [SIMD3(x + w * 0.3, y0 + 40 + w * 0.25, 0.15), SIMD3(x + w * 0.65, y0 + 40 + w * 0.35, 0.06)]
             inkOverlay.onHold = nil // 멈춰 있는 동안 도형으로 안 바뀌게
             inkBegin(b[0]); for q in b.dropFirst() { inkMove([q], []) }
+        case "lumen.pen3":
+            // 볼펜 시작 미끄러짐 (12/7): 닿는 순간 힘이 약하고 옆에서 미끄러져 들어옴 (4개) · 힘 준 채 시작한 갈고리 (2개)
+            let w = inkConfig.width * Double(inkConfig.scale) * 1.25
+            func stroke(_ body: [SIMD3<Double>]) { inkBegin(body[0]); for q in body.dropFirst() { inkMove([q], []) }; inkEnd() }
+            for j in 0..<6 {
+                let x = Double(cx) - 250 + Double(j) * 40, y0 = Double(cy) + 60, side = j % 2 == 0 ? 1.0 : -1.0
+                let f = j < 4 ? [0.05, 0.12, 0.2] : [0.38, 0.38, 0.38]
+                var b = [SIMD3(x + side * w * 0.8, y0 - w * 0.3, f[0]), SIMD3(x + side * w * 0.5, y0 - w * 0.2, f[1]), SIMD3(x + side * w * 0.2, y0 - w * 0.05, f[2])]
+                b += (0...40).map { i in SIMD3(x, y0 + Double(i), 0.4) }
+                stroke(b)
+            }
         case "lumen.pen":
             // 볼펜 끝 미끄러짐 (12/7): 세로획 끝에서 힘이 빠지며 옆으로 비껴감 · 힘 준 채 튕김 · ㄱ · 작은 원
             let w = inkConfig.width * Double(inkConfig.scale) * 1.25

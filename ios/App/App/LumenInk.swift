@@ -246,6 +246,17 @@ func lumenSlipTail(_ p: [SIMD3<Double>], w: Double) -> Int {
     return best
 }
 
+/// 펜이 닿으며 미끄러진 시작 (12/7): 끝과 같은 규칙을 거꾸로 (웹 slipHead 와 같음)
+func lumenSlipHead(_ p: [SIMD3<Double>], w: Double) -> Int { lumenSlipTail(Array(p.reversed()), w: w) }
+/// 펜 획에서 남길 점: 닿으며·떼며 미끄러진 머리와 꼬리를 빼요. 남는 점이 2개 아래면 안 빼요 (웹 slipPts 와 같음)
+func lumenSlipKept(_ p: [SIMD3<Double>], w: Double) -> [SIMD3<Double>] {
+    let t = lumenSlipTail(p, w: w)
+    let body = t > 0 ? Array(p.dropLast(t)) : p
+    let h = lumenSlipHead(body, w: w)
+    if p.count - h - t < 2 { return p }
+    return h > 0 ? Array(body.dropFirst(h)) : body
+}
+
 func lumenCleanPenEnd(_ pts: [SIMD3<Double>]) -> [SIMD3<Double>] {
     if pts.count < 4 { return pts }
     let gap = REF_SIZE * 0.12
@@ -1038,8 +1049,7 @@ final class WebInkOverlay: UIView {
     /// 그리고 넘겨줄 점: 펜은 떼며 미끄러진 끝을 빼요 (쓰는 중에도 똑같이 빼서, 뗄 때 모양이 안 바뀌어요)
     var keptPts: [SIMD3<Double>] {
         if config.tool == .highlighter || shaped { return pts }
-        let c = lumenSlipTail(pts, w: config.width * Double(config.scale) * 1.25)
-        return c > 0 ? Array(pts.dropLast(c)) : pts
+        return lumenSlipKept(pts, w: config.width * Double(config.scale) * 1.25) // 닿으며·떼며 미끄러진 머리·꼬리
     }
 
     override init(frame: CGRect) {
