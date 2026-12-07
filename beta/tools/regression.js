@@ -1366,22 +1366,23 @@ export async function run() {
     }) };
     const fake = { from: q, storage };
     const uid = 'u-dl-' + Date.now();
+    await C.__syncIdle?.();
     const old = C.__testSwap({ sb: fake, user: { id: uid } });
     const snap = JSON.stringify(S.bibleLogSnapshot());
     try {
       // 서버에 다른 기기가 올린 기록이 있어요
       file = new Blob([JSON.stringify({ r: { '1:1': [1, 5] }, b: {} })], { type: 'application/json' }); ver = 1;
-      await C.sync(); const n1 = log.filter((x) => x === 'down').length;
+      await C.sync({ force: true }); const n1 = log.filter((x) => x === 'down').length;
       if (n1 !== 1) return '처음 동기화에서 한 번 받아야 해요: ' + n1;
-      log.length = 0; await C.sync();
+      log.length = 0; await C.sync({ force: true });
       if (log.includes('down')) return '서버 파일이 그대로인데 또 받아요';
-      S.setRead(1, 2, true); log.length = 0; await C.sync();
+      S.setRead(1, 2, true); log.length = 0; await C.sync({ force: true });
       if (log.includes('down') || !log.includes('up')) return '기기에서 읽음 표시를 바꿨는데 올리기만 하지 않아요: ' + log.join(',');
-      log.length = 0; await C.sync();
+      log.length = 0; await C.sync({ force: true });
       if (log.length) return '올린 뒤 다음 동기화에서 또 주고받아요: ' + log.join(',');
       // 다른 기기가 새로 올림 → 받아요
       file = new Blob([JSON.stringify({ r: { '1:3': [1, Date.now() + 1000] }, b: {} })], { type: 'application/json' }); ver++;
-      log.length = 0; await C.sync();
+      log.length = 0; await C.sync({ force: true });
       if (!log.includes('down')) return '다른 기기가 바꿨는데 안 받아요';
       if (!S.isRead?.(1, 3) && !JSON.stringify(S.bibleLogSnapshot()).includes('"1:3"')) return '받은 기록이 합쳐지지 않아요';
       if (!/받음 이번 \d+KB\(\d+개\)/.test(C.downloadInfo())) return '받은 양 표시가 이상해요: ' + C.downloadInfo();
@@ -1392,6 +1393,30 @@ export async function run() {
       // 점검 전 읽기 기록으로 되돌려요
       const b = JSON.parse(snap);
       S.setRead(1, 2, !!b.r['1:2']?.[0]); S.setRead(1, 3, !!b.r['1:3']?.[0]); S.setRead(1, 1, !!b.r['1:1']?.[0]);
+    }
+  });
+  await check('동기화 한 번에 하나(12/7): 동시에 20번 불러도 서버 목록은 한 번, 손글씨 파일은 하나에 한 번만 받아요 · 바로 뒤 또 불러도 건너뜀', async () => {
+    const C = await import('../js/cloud.js');
+    const uid = 'u-one-' + Date.now(), server = {}, log = [];
+    const q = (table) => { const o = { eq: {} }; const api = { select() { o.op = o.op || 'select'; return api; }, eq(k, v) { o.eq[k] = v; return api; }, maybeSingle() { o.single = true; return api; }, upsert(r) { o.op = 'upsert'; o.row = r; return api; },
+      then(res, rej) { let out = { data: null, error: null }; if (o.op === 'select' && table === 'notes') { if (!o.single) log.push('list'); out.data = o.single ? (server[o.eq.id] || null) : Object.values(server); } else if (o.op === 'select') out.data = o.single ? null : []; return new Promise((r) => setTimeout(r, 30)).then(() => out).then(res, rej); } }; return api; };
+    const blob = (id) => new Blob([JSON.stringify({ id, date: '2026-12-07', title: '점검 동시', passages: [], citations: [], pages: [{ strokes: [] }] })]);
+    const storage = { from: () => ({ download: async (p) => { log.push('down ' + p); await wait(40); return { data: blob(p.split('/')[1].replace('.json.gz', '')), error: null }; }, list: async () => ({ data: [], error: null }), upload: async () => ({ error: null }), remove: async () => ({ error: null }) }) };
+    for (let i = 0; i < 4; i++) server['one' + i + uid] = { id: 'one' + i + uid, updated_ms: Date.now() + 1000, deleted: false };
+    await C.__syncIdle?.(); // 앞 점검에서 남은 동기화가 끝난 뒤에
+    const old = C.__testSwap({ sb: { from: q, storage }, user: { id: uid } });
+    try {
+      C.__syncReset?.();
+      await Promise.all(Array.from({ length: 20 }, () => C.sync()));
+      const lists = log.filter((x) => x === 'list').length, downs = log.filter((x) => x.startsWith('down') && !x.includes('_bible'));
+      if (lists !== 1) return '동시에 불렀더니 서버 목록을 ' + lists + '번 읽어요';
+      if (downs.length !== 4 || new Set(downs).size !== 4) return '손글씨 파일을 겹쳐 받아요: ' + downs.length + '번';
+      log.length = 0; await C.sync();
+      if (log.length) return '바로 뒤에 또 불렀는데 다시 받아요';
+      return true;
+    } finally {
+      C.__testSwap(old); C.__syncReset?.();
+      S.ownedBy(uid).forEach((n) => S.removeLocal(uid, n.id)); S.saveNotes(true); await S.notesSaved();
     }
   });
   await check('로그인 안 한 사람 안내(12/7): 설정 계정 칸 "노트 N편 · 이 iPad에만 있어요"(안 잘림, 좁은 창에선 칸이 늘어남) · 노트에서 나온 직후 [로그인] 안내: 3·10·30편 처음 될 때와 14일마다, 하루 한 번까지 (쓰는 중엔 안 뜸)', async () => {
@@ -1505,7 +1530,7 @@ export async function run() {
       // 5) 열린 노트는 동기화가 서버 것으로 안 바꿔요
       C.ui.openNoteIds = () => [b.id];
       server[b.id].updated_ms = Date.now() + 99999;
-      await C.sync();
+      await C.sync({ force: true });
       if (log.some((x) => x[0] === 'download' && String(x[1]).includes(b.id))) return '열린 노트를 서버 것으로 바꾸려 해요';
       return true;
     } finally {
