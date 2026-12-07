@@ -1245,7 +1245,7 @@ export class Paper {
       if (k.raf) cancelAnimationFrame(k.raf);
       if (k.ghost) { k.ghost.remove(); for (const c of this.selection?.cites || []) for (const el of [citeEls.get(c), citeUis.get(c), citeRs.get(c)]) if (el) el.style.visibility = ''; }
       if (k.kind === 'draw') {
-        { const cut = k.snapped ? 0 : slipCut(k.s); if (cut) k.s.pts.length -= cut * 3; } // 쓰는 중에 안 그린 미끄러진 끝은 저장도 안 해요
+        if (!k.snapped) k.s.pts = slipPts(k.s); // 쓰는 중에 안 그린 미끄러진 머리·꼬리는 저장도 안 해요
         if (k.s.pts.length === 3) k.s.pts.push(k.s.pts[0] + 0.3, k.s.pts[1] + 0.3, k.s.pts[2]);
         this.pagePush(page.i);
         k.s.t = Date.now(); // 쓴 시각: 인용보다 나중에 쓴 글씨만 인용과 같이 움직여요
@@ -1324,7 +1324,7 @@ export class Paper {
     const p = s.pts, m = (s.w || 2) * 2 + 4;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0; i < p.length; i += 3) { if (p[i] < x0) x0 = p[i]; if (p[i] > x1) x1 = p[i]; if (p[i + 1] < y0) y0 = p[i + 1]; if (p[i + 1] > y1) y1 = p[i + 1]; }
-    const cut = slipCut(s), sd = cut ? { ...s, pts: s.pts.slice(0, s.pts.length - cut * 3) } : s; // 떼며 미끄러진 끝은 쓰는 중에도 안 그려요
+    const sp = slipPts(s), sd = sp !== s.pts ? { ...s, pts: sp } : s; // 닿으며·떼며 미끄러진 머리·꼬리는 쓰는 중에도 안 그려요
     this.liveDraw(page, (ctx) => drawStroke(ctx, sd, true), [x0 - m, y0 - m, x1 + m, y1 + m]);
   }
 
@@ -2951,8 +2951,20 @@ export function slipTail(p, w) {
   }
   return best;
 }
+// 펜이 닿으며 미끄러진 시작 (12/7 민정님: 끝을 고치니 시작 삐침이 거슬림): 끝과 같은 규칙을 거꾸로 (앱 lumenSlipHead 와 같음)
+export function slipHead(p, w) {
+  const r = [];
+  for (let i = p.length - 3; i >= 0; i -= 3) r.push(p[i], p[i + 1], p[i + 2]);
+  return slipTail(r, w);
+}
 const slipW = (s) => (s.w || 2) * 1.25; // 펜 굵기(종이 단위, 그릴 때 size 와 같음)
-const slipCut = (s) => (s.tool === 'pen' && !s.sh ? slipTail(s.pts, slipW(s)) : 0);
+// 펜 획에서 뺄 점 수 [앞, 뒤]: 닿으며·떼며 미끄러진 머리와 꼬리. 남는 점이 2개 아래면 안 빼요
+const slipCuts = (s) => {
+  if (s.tool !== 'pen' || s.sh) return [0, 0];
+  const w = slipW(s), t = slipTail(s.pts, w), h = slipHead(t ? s.pts.slice(0, s.pts.length - t * 3) : s.pts, w);
+  return s.pts.length / 3 - h - t >= 2 ? [h, t] : [0, 0];
+};
+const slipPts = (s) => { const [h, t] = slipCuts(s); return h || t ? s.pts.slice(h * 3, s.pts.length - t * 3) : s.pts; };
 function cleanPenEnd(pts) {
   if (pts.length < 4) return pts;
   const gap = REF_SIZE * 0.12, out = [pts[0]];

@@ -809,6 +809,32 @@ export async function run() {
     return true;
   });
 
+  await check('볼펜 시작 삐침(12/7): 펜이 닿으며 힘이 약하게 옆에서 미끄러져 들어온 머리(펜 굵기 이하)는 안 그리고 저장도 안 함 · 힘 준 갈고리·ㄱ·작은 원은 그대로', async () => {
+    const { slipHead } = await import('../js/ink.js');
+    const w = 2.5, F = (a) => a.flat();
+    const vert = (head) => { const p = []; for (let y = 0; y <= 30; y++) p.push([100, y, 0.4]); return F(head.concat(p)); };
+    if (slipHead(vert([[101.5, -0.8, 0.08], [100.6, -0.5, 0.15]]), w) !== 2) return '힘 약하게 옆에서 들어온 머리를 못 알아봐요';
+    if (slipHead(vert([[100, -2, 0.05], [100, -1, 0.15]]), w)) return '곧게 시작한 머리까지 빼요';
+    if (slipHead(vert([[101.8, -1, 0.38], [100.8, -0.6, 0.38]]), w)) return '힘 준 채 시작한 갈고리까지 빼요';
+    { const p = [[0, 0, 0.1]]; for (let x = 1; x <= 20; x++) p.push([x, 0, 0.4]); for (let y = 1; y <= 15; y++) p.push([20, y, 0.4]); if (slipHead(F(p), w)) return 'ㄱ 시작을 빼요'; }
+    { const p = [], r = 6, N = Math.round(2.2 * Math.PI * r / 0.5); for (let i = 0; i <= N; i++) { const a = i / N * Math.PI * 2.2; p.push([50 + r * Math.cos(a), 50 + r * Math.sin(a), i < 3 ? 0.1 : 0.4]); } if (slipHead(F(p), w)) return '작은 원 시작을 빼요'; }
+    if (slipHead(vert([[101.5, -0.8, 0.5], [100.6, -0.5, 0.5]]).map((v, i) => (i % 3 === 2 ? 0.5 : v)), w)) return '힘 정보 없는(마우스) 시작까지 빼요';
+    const P = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect(), k = P.scale;
+    tool('lasso'); await settle(); tool('pen'); await settle();
+    const n0 = P.note.pages[0].strokes.length;
+    const ev = (type, x, y, pr) => c.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * k, clientY: r.top + y * k, pointerType: 'pen', pointerId: 77, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: pr }));
+    ev('pointerdown', 302.4, 639.4, 0.06); ev('pointermove', 301.6, 639.7, 0.12);
+    for (let y = 640; y <= 680; y++) ev('pointermove', 300, y, 0.4);
+    ev('pointerup', 300, 680, 0.4);
+    await settle();
+    const s = P.note.pages[0].strokes.at(-1);
+    if (P.note.pages[0].strokes.length !== n0 + 1 || s.tool !== 'pen') return '획이 안 생겼어요';
+    const fx = s.pts[0];
+    undo(); await settle();
+    if (Math.abs(fx - 300) > 0.3) return '저장된 획에 미끄러진 머리가 남아 있어요 ' + (fx - 300).toFixed(2);
+    return true;
+  });
+
   await check('앱이 글씨를 그릴 때: 노트를 열면(배치) 글씨 목록이 앱에 넘어감 (12/4 한 장 종이에서 빠졌던 것)', async () => {
     const P = window.__lumenibPaper, n = P.note.pages[0].strokes.length;
     const had = window.webkit, nat = P.nativeCanvas, msgs = [];
