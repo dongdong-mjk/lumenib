@@ -970,6 +970,22 @@ final class PencilInkGestureRecognizer: UIGestureRecognizer {
 /// 웹뷰 위에 얹는 투명한 그림 레이어 (진행 중인 한 획만)
 final class WebInkOverlay: UIView {
     private let live = CAShapeLayer()
+    /// 형광펜은 글씨 판(NoteInkView) 안에서 그려요 (12/7 민정님): 이 위층에서 '곱하기'로 그리면 아래 판의 형광펜과 섞이지 않아
+    /// 쓰는 동안은 덮은 것처럼 보이다가, 떼어 판으로 넘어가는 순간 겹친 곳이 진해졌어요. 판 안에서 그리면 쓰는 중과 뗀 뒤가 같아요
+    weak var blendHost: UIView?
+    private let hostBox = CALayer()
+    private func placeLive() {
+        if config.tool == .highlighter, let h = blendHost, h.superview != nil, h.window != nil, !h.isHidden {
+            let o = h.convert(CGPoint.zero, from: self) // 판이 방금 뗀 획을 넘겨받을 때와 같은 옮김 (apply의 adopt)
+            if hostBox.superlayer !== h.layer { hostBox.removeFromSuperlayer(); h.layer.addSublayer(hostBox) }
+            hostBox.anchorPoint = .zero; hostBox.bounds = CGRect(origin: .zero, size: bounds.size); hostBox.position = o
+            hostBox.zPosition = 5
+            if live.superlayer !== hostBox { live.removeFromSuperlayer(); hostBox.addSublayer(live) }
+        } else if live.superlayer !== layer {
+            live.removeFromSuperlayer(); layer.addSublayer(live)
+        }
+        live.frame = CGRect(origin: .zero, size: bounds.size)
+    }
     var config = WebInkConfig()
     private(set) var pts: [SIMD3<Double>] = []
 
@@ -1063,6 +1079,7 @@ final class WebInkOverlay: UIView {
         let page = paper.isNull ? nil : (paper.contains(pt) ? paper : nil)
         clipRect = (page ?? config.area).intersection(config.area.isEmpty ? (page ?? .infinite) : config.area)
         CATransaction.begin(); CATransaction.setDisableActions(true) // 시작할 때 어떤 애니메이션도 없이 바로 보이게
+        placeLive()
         live.mask = clipMask()
         CATransaction.commit()
         pts = [p]; redraw(predicted: [])
@@ -1109,7 +1126,7 @@ final class WebInkOverlay: UIView {
         l.compositingFilter = live.compositingFilter
         l.mask = clipMask()
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        layer.insertSublayer(l, below: live)
+        (live.superlayer ?? layer).insertSublayer(l, below: live) // 형광펜은 판 안(쓰던 그 자리)에 그대로 남겨요
         live.path = nil
         CATransaction.commit()
         pending.append(l)

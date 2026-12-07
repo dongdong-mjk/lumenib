@@ -636,6 +636,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         inkOverlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         web.addSubview(inkOverlay)
         inkOverlay.onHold = { [weak self] pts in self?.handleHold(pts) }
+        inkOverlay.blendHost = noteInk // 형광펜을 판 안에서 그려 겹친 곳이 쓰는 중에도 진하게 (12/7)
     }
 
     // iPad '손글씨 입력(Scribble)'을 이 앱 화면에서 꺼요 (69~, 11/29).
