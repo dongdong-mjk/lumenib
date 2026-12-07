@@ -82,6 +82,8 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         webView?.configuration.userContentController.add(self, name: "lumenibCanvas")
         // 인용 끌 때 같이 가는 글씨를 앱이 옮길 수 있다는 표시 (웹은 이 통로가 있으면 noteCarry를 보내요, 11/25)
         webView?.configuration.userContentController.add(self, name: "lumenibCarry")
+        webView?.configuration.userContentController.add(self, name: "lumenibSelXform") // 올가미로 옮길 때 고른 글씨를 앱 판 안에서 같이 (12/7)
+        webView?.configuration.userContentController.add(self, name: "lumenibLasso") // 올가미 메뉴·색 창을 앱이 글씨 위에 그려요 (12/7)
         // 두 손가락 확대 동안 종이 칸(웹 화면 포함)을 앱이 직접 키워요. 웹은 이 통로가 있으면 스스로 키우지 않아요 (11/25)
         webView?.configuration.userContentController.add(self, name: "lumenibPinch")
         // Apple로 로그인: 이 통로가 있으면 웹이 Apple 버튼을 보여 주고, 누르면 iPad 기본 Apple 로그인 창을 띄워요 (11/26)
@@ -629,6 +631,21 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         walk(root)
     }
 
+    private let lassoView = LassoMenuView()
+    private func showLassoMenu(_ b: [String: Any]) {
+        guard let web = webView else { return }
+        if lassoView.superview !== web {
+            lassoView.frame = web.bounds; lassoView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            lassoView.onTap = { [weak self] a, c, hl in
+                var arg = "'\(a)'"
+                if let c { arg += ", '\(c)', \(hl)" }
+                self?.js("window.__lumenibLasso && window.__lumenibLasso(\(arg))")
+            }
+            web.addSubview(lassoView)
+        }
+        web.bringSubviewToFront(lassoView) // 글씨 판·쓰는 중 선보다 위
+        lassoView.update(b)
+    }
     private func setupInk() {
         guard let web = webView else { return }
         // 웹뷰 위에 고정 (웹뷰 안 스크롤과 상관없이 화면 좌표 그대로)
@@ -636,7 +653,62 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         inkOverlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         web.addSubview(inkOverlay)
         inkOverlay.onHold = { [weak self] pts in self?.handleHold(pts) }
+        inkOverlay.blendHost = noteInk // 형광펜을 판 안에서 그려 겹친 곳이 쓰는 중에도 진하게 (12/7)
+        #if DEBUG
+        hlTestObserve()
+        #endif
     }
+    #if DEBUG
+    // 시뮬레이터 점검용 (12/7): `simctl spawn booted notifyutil -p lumen.hl1|hl2|hl3|diag` 로 펜슬 없이 형광펜 획을 그려요
+    private func hlTestObserve() {
+        let c = CFNotificationCenterGetDarwinNotifyCenter()
+        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso"] {
+            CFNotificationCenterAddObserver(c, Unmanaged.passUnretained(self).toOpaque(), { _, obs, name, _, _ in
+                guard let obs, let name else { return }
+                let me = Unmanaged<PencilBridgeViewController>.fromOpaque(obs).takeUnretainedValue()
+                let k = name.rawValue as String
+                DispatchQueue.main.async { me.hlTest(k) }
+            }, n as CFString, nil, .deliverImmediately)
+        }
+    }
+    private func hlTest(_ k: String) {
+        let a = inkConfig.area
+        let cx = a.midX, cy = a.minY + a.height * 0.45
+        func line(_ p0: CGPoint, _ p1: CGPoint) -> [SIMD3<Double>] { (0...40).map { i in let t = Double(i) / 40; return SIMD3(Double(p0.x) + (Double(p1.x) - Double(p0.x)) * t, Double(p0.y) + (Double(p1.y) - Double(p0.y)) * t, 0.5) } }
+        let dir = "/private/tmp/claude-501/s/048169407438/scratchpad/"
+        switch k {
+        case "lumen.js":
+            let js = (try? String(contentsOfFile: dir + "sim.js", encoding: .utf8)) ?? "'no file'"
+            webView?.evaluateJavaScript(js) { r, e in
+                let out = e.map { "ERR \($0)" } ?? String(describing: r ?? "nil")
+                try? out.write(toFile: dir + "sim-out.txt", atomically: true, encoding: .utf8)
+            }
+            return
+        case "lumen.hl1":
+            let pts = line(CGPoint(x: cx - 200, y: cy), CGPoint(x: cx + 200, y: cy))
+            inkBegin(pts[0]); for p in pts.dropFirst() { inkMove([p], []) }; inkEnd()
+        case "lumen.hl2":
+            let pts = line(CGPoint(x: cx, y: cy - 150), CGPoint(x: cx + 20, y: cy + 150))
+            inkBegin(pts[0]); for p in pts.dropFirst() { inkMove([p], []) }
+        case "lumen.hl3": inkEnd()
+        case "lumen.many":
+            for j in 0..<24 {
+                let y = cy - 160 + CGFloat(j % 12) * 26, dx = CGFloat(j / 12) * 40
+                let pts = line(CGPoint(x: cx - 260 + dx, y: y), CGPoint(x: cx + 220 + dx, y: y + 30))
+                inkBegin(pts[0]); for p in pts.dropFirst() { inkMove([p], []) }; inkEnd()
+            }
+        case "lumen.lasso":
+            let pts = (0...60).map { i -> SIMD3<Double> in let t = Double(i) / 60 * 2 * .pi * 1.05; return SIMD3(Double(cx) + 300 * cos(t), Double(cy) + 200 * sin(t), 0.5) }
+            inkBegin(pts[0])
+            var i = 1
+            func step() { guard i < pts.count else { inkEnd(); return }; inkMove([pts[i]], []); i += 1; DispatchQueue.main.asyncAfter(deadline: .now() + 0.008) { step() } }
+            step()
+        default:
+            print("[hltest] tool=\(inkConfig.tool) area=\(a) noteInk.window=\(noteInk.window != nil) superview=\(String(describing: noteInk.superview.map { type(of: $0) }))")
+        }
+        print("[hltest] \(k) center=\(cx),\(cy)")
+    }
+    #endif
 
     // iPad '손글씨 입력(Scribble)'을 이 앱 화면에서 꺼요 (69~, 11/29).
     // 켜져 있으면 펜슬로 글자 칸(설교 제목·설교자) 근처에 쓴 글씨를 iPad가 가로채서, 썼다가 바로 사라졌어요 (테스터 제보)
@@ -836,6 +908,8 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         if action == "catPopover" { presentCatPopover(body); return } // 노트 분류 새 분류 · 분류 편집 → iPad 기본 팝오버 (12/5)
         if action == "ctxMenu" { presentCtxMenu(body); return } // 길게 누른 분류 칩: iPad 기본 메뉴 (12/5)
         if action == "keepAwake" { UIApplication.shared.isIdleTimerDisabled = (body["value"] as? Bool) ?? false; return } // 노트 쓰는 동안 화면 켜 두기 (설정, 11/26)
+        if action == "lassoMenu" { showLassoMenu(body); return }
+        if action == "selXform" { noteInk.selTransform(ids: (body["ids"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }, m: (body["m"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue }); return }
         if action == "penSettings" { presentPenSettings(body); return }
         if action == "sizeSlider" { presentSizeSlider(body); return }
         if action == "slider" { showWebSlider(body); return }
@@ -2187,5 +2261,171 @@ extension PencilBridgeViewController {
         nav.preferredContentSize = CGSize(width: 580, height: 620) // 피그마 Sheet 580 × 620
         nav.presentationController?.delegate = vc
         present(nav, animated: true)
+    }
+}
+
+// 올가미 메뉴 · 색 고르는 창 (12/7): 웹 메뉴는 앱 글씨 판 아래로 깔려서, 웹이 잡은 자리 그대로 앱이 글씨 위에 그려요.
+// 웹이 보낸 것: bar {rect, items[{a, rect, label, icon, text, dots[{c, hl, rect}]}]}, pal {rect, heads[{t, rect}], sw[{c, hl, on, rect}]} (웹뷰 좌표)
+final class LassoMenuView: UIView {
+    var onTap: ((String, String?, Int) -> Void)?
+    private let bar = UIView(), pal = UIView()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        // 피그마 Selection Bar (12/7): 둥근 알약, bg/card · border/card · 그림자 y8 blur32 12%
+        bar.layer.shadowColor = UIColor.black.cgColor; bar.layer.shadowOpacity = 0.12; bar.layer.shadowRadius = 16; bar.layer.shadowOffset = CGSize(width: 0, height: 8)
+        pal.backgroundColor = .white
+        pal.layer.cornerRadius = 14; pal.layer.cornerCurve = .continuous
+        pal.layer.shadowColor = UIColor.black.cgColor; pal.layer.shadowOpacity = 0.18; pal.layer.shadowRadius = 14; pal.layer.shadowOffset = CGSize(width: 0, height: 8)
+        pal.layer.borderWidth = 0.5; pal.layer.borderColor = UIColor(white: 0, alpha: 0.06).cgColor
+        addSubview(bar); addSubview(pal)
+        isHidden = true
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    // 메뉴·색 창이 없는 곳은 아래(글씨 판·웹)가 그대로 받아요
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let v = super.hitTest(point, with: event)
+        return v === self ? nil : v
+    }
+    private static func rect(_ a: Any?) -> CGRect? {
+        guard let a = a as? [Any], a.count >= 4 else { return nil }
+        let v = a.map { CGFloat(($0 as? NSNumber)?.doubleValue ?? 0) }
+        return CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+    }
+    func update(_ b: [String: Any]) {
+        guard let bd = b["bar"] as? [String: Any], let br = Self.rect(bd["rect"]) else { isHidden = true; bar.subviews.forEach { $0.removeFromSuperview() }; pal.subviews.forEach { $0.removeFromSuperview() }; return }
+        isHidden = false
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        bar.frame = br
+        bar.subviews.forEach { $0.removeFromSuperview() }
+        bar.backgroundColor = UIColor(hexString: bd["bg"] as? String ?? "#ffffff")
+        bar.layer.cornerRadius = br.height / 2
+        let bc = bd["border"] as? String ?? ""
+        bar.layer.borderWidth = bc.isEmpty ? 0 : 1; bar.layer.borderColor = bc.isEmpty ? nil : UIColor(hexString: bc).cgColor
+        bar.layer.shadowPath = UIBezierPath(roundedRect: bar.bounds, cornerRadius: br.height / 2).cgPath
+        let iconC = UIColor(hexString: bd["icon"] as? String ?? "#111111")
+        let ringC = UIColor(hexString: bd["ring"] as? String ?? "#d4d4d4")
+        for dv in bd["divs"] as? [Any] ?? [] {
+            guard let r = Self.rect(dv) else { continue }
+            let v = UIView(frame: r.offsetBy(dx: -br.minX, dy: -br.minY)); v.isUserInteractionEnabled = false
+            v.backgroundColor = UIColor(hexString: bd["div"] as? String ?? "#e8e8e8")
+            bar.addSubview(v)
+        }
+        let items = bd["items"] as? [[String: Any]] ?? []
+        for it in items {
+            guard let r0 = Self.rect(it["rect"]) else { continue }
+            let r = r0.offsetBy(dx: -br.minX, dy: -br.minY)
+            let a = it["a"] as? String ?? ""
+            let hl = (it["hl"] as? NSNumber)?.intValue ?? 0
+            let btn = UIButton(type: .custom)
+            btn.frame = r
+            btn.accessibilityLabel = it["label"] as? String
+            if let d = it["path"] as? String, !d.isEmpty {
+                // 웹과 같은 피그마 아이콘 패스 (24×24)를 그대로
+                let sh = CAShapeLayer()
+                sh.path = SVGPath.cgPath(d)
+                sh.fillColor = iconC.cgColor
+                sh.fillRule = ((it["eo"] as? NSNumber)?.intValue ?? 0) == 1 ? .evenOdd : .nonZero
+                sh.frame = CGRect(x: (r.width - 24) / 2, y: (r.height - 24) / 2, width: 24, height: 24)
+                btn.layer.addSublayer(sh)
+            } else if let t = it["text"] as? String, !t.isEmpty {
+                btn.setTitle(t, for: .normal); btn.setTitleColor(UIColor(hexString: bd["text"] as? String ?? "#111111"), for: .normal)
+                btn.titleLabel?.font = .systemFont(ofSize: CGFloat((it["fs"] as? NSNumber)?.doubleValue ?? 13), weight: .semibold)
+                btn.titleLabel?.lineBreakMode = .byClipping; btn.titleLabel?.adjustsFontSizeToFitWidth = true; btn.titleLabel?.minimumScaleFactor = 0.8 // 글자가 '붙…기'처럼 잘리지 않게
+            }
+            for d in it["dots"] as? [[String: Any]] ?? [] {
+                guard let dr = Self.rect(d["rect"]) else { continue }
+                let f = dr.offsetBy(dx: -r0.minX, dy: -r0.minY)
+                let dot = UIView(frame: f)
+                dot.isUserInteractionEnabled = false
+                dot.layer.cornerRadius = min(f.width, f.height) / 2
+                dot.clipsToBounds = true
+                if ((d["mix"] as? NSNumber)?.intValue ?? 0) == 1 {
+                    // 같은 종류에 색이 섞이면 색상휠 (굿노트처럼)
+                    let g = CAGradientLayer()
+                    g.type = .conic; g.frame = dot.bounds
+                    g.startPoint = CGPoint(x: 0.5, y: 0.5); g.endPoint = CGPoint(x: 0.5, y: 0)
+                    g.colors = ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#007aff", "#5856d6", "#af52de", "#ff2d55", "#ff3b30"].map { UIColor(hexString: $0).cgColor }
+                    dot.layer.addSublayer(g)
+                } else {
+                    dot.backgroundColor = UIColor(hexString: d["c"] as? String ?? "#ffffff")
+                }
+                let ring = CAShapeLayer()
+                ring.path = UIBezierPath(roundedRect: dot.bounds.insetBy(dx: 0.5, dy: 0.5), cornerRadius: min(f.width, f.height) / 2 - 0.5).cgPath
+                ring.fillColor = nil; ring.strokeColor = ringC.cgColor; ring.lineWidth = 1
+                dot.layer.addSublayer(ring)
+                btn.addSubview(dot)
+            }
+            btn.addAction(UIAction { [weak self] _ in self?.onTap?(a, a == "color" ? "" : nil, hl) }, for: .touchDown)
+            bar.addSubview(btn)
+        }
+        pal.subviews.forEach { $0.removeFromSuperview() }
+        if let pd = b["pal"] as? [String: Any], let pr = Self.rect(pd["rect"]) {
+            pal.isHidden = false
+            pal.frame = pr
+            pal.layer.shadowPath = UIBezierPath(roundedRect: pal.bounds, cornerRadius: 14).cgPath
+            for h in pd["heads"] as? [[String: Any]] ?? [] {
+                guard let r = Self.rect(h["rect"]) else { continue }
+                let l = UILabel(frame: r.offsetBy(dx: -pr.minX, dy: -pr.minY))
+                l.text = h["t"] as? String; l.font = .systemFont(ofSize: 12, weight: .semibold); l.textColor = UIColor(white: 0.42, alpha: 1)
+                pal.addSubview(l)
+            }
+            for s in pd["sw"] as? [[String: Any]] ?? [] {
+                guard let r = Self.rect(s["rect"]) else { continue }
+                let c = s["c"] as? String ?? "#000000", hl = (s["hl"] as? NSNumber)?.intValue ?? 0
+                let on = ((s["on"] as? NSNumber)?.intValue ?? 0) == 1
+                let f = r.offsetBy(dx: -pr.minX, dy: -pr.minY)
+                let btn = UIButton(type: .custom)
+                btn.frame = f.insetBy(dx: -6, dy: -6) // 누르는 자리는 조금 넓게
+                btn.accessibilityLabel = c
+                let dot = UIView(frame: CGRect(x: 6, y: 6, width: f.width, height: f.height))
+                dot.isUserInteractionEnabled = false
+                dot.backgroundColor = UIColor(hexString: c); dot.layer.cornerRadius = f.width / 2
+                btn.addSubview(dot)
+                if on {
+                    let ring = UIView(frame: dot.frame.insetBy(dx: -4, dy: -4))
+                    ring.isUserInteractionEnabled = false
+                    ring.layer.cornerRadius = ring.bounds.width / 2; ring.layer.borderWidth = 2; ring.layer.borderColor = UIColor(white: 0.07, alpha: 1).cgColor
+                    btn.addSubview(ring)
+                }
+                btn.addAction(UIAction { [weak self] _ in self?.onTap?("pal", c, hl) }, for: .touchDown)
+                pal.addSubview(btn)
+            }
+        } else { pal.isHidden = true }
+        CATransaction.commit()
+    }
+}
+
+/// 피그마에서 내보낸 SVG 패스(절대 좌표 M L H V C Z)를 CGPath로 (올가미 메뉴 아이콘, 12/7)
+enum SVGPath {
+    static func cgPath(_ d: String) -> CGPath {
+        let p = CGMutablePath()
+        var toks: [String] = [], cur = ""
+        func flush() { if !cur.isEmpty { toks.append(cur); cur = "" } }
+        for ch in d {
+            if ch.isLetter && ch != "e" && ch != "E" { flush(); toks.append(String(ch)) }
+            else if ch == "," || ch == " " { flush() }
+            else if ch == "-" && !cur.isEmpty && !(cur.last == "e" || cur.last == "E") { flush(); cur.append(ch) }
+            else if ch == "." && cur.contains(".") { flush(); cur = "0." } // ".5.5" 같은 줄임
+            else { cur.append(ch) }
+        }
+        flush()
+        var i = 0, cmd = "M", pt = CGPoint.zero, start = CGPoint.zero
+        func num() -> CGFloat { defer { i += 1 }; return CGFloat(Double(toks[i]) ?? 0) }
+        while i < toks.count {
+            if let c = toks[i].first, c.isLetter { cmd = toks[i]; i += 1; if cmd == "Z" || cmd == "z" { p.closeSubpath(); pt = start; continue } }
+            guard i < toks.count else { break }
+            switch cmd {
+            case "M": pt = CGPoint(x: num(), y: num()); p.move(to: pt); start = pt; cmd = "L"
+            case "L": pt = CGPoint(x: num(), y: num()); p.addLine(to: pt)
+            case "H": pt.x = num(); p.addLine(to: pt)
+            case "V": pt.y = num(); p.addLine(to: pt)
+            case "C":
+                let c1 = CGPoint(x: num(), y: num()), c2 = CGPoint(x: num(), y: num()); pt = CGPoint(x: num(), y: num())
+                p.addCurve(to: pt, control1: c1, control2: c2)
+            default: i += 1
+            }
+        }
+        return p
     }
 }

@@ -970,6 +970,40 @@ final class PencilInkGestureRecognizer: UIGestureRecognizer {
 /// 웹뷰 위에 얹는 투명한 그림 레이어 (진행 중인 한 획만)
 final class WebInkOverlay: UIView {
     private let live = CAShapeLayer()
+    /// 형광펜은 글씨 판(NoteInkView) 안에서 그려요 (12/7 민정님): 이 위층에서 '곱하기'로 그리면 아래 판의 형광펜과 섞이지 않아
+    /// 쓰는 동안은 덮은 것처럼 보이다가, 떼어 판으로 넘어가는 순간 겹친 곳이 진해졌어요. 판 안에서 그리면 쓰는 중과 뗀 뒤가 같아요
+    weak var blendHost: UIView?
+    private let hostBox = CALayer()
+    private func placeLive(at pt: CGPoint? = nil) {
+        // 판으로 넘겨준 형광펜 획의 빈 틀 정리
+        for host in [hostBox, layer] { host.sublayers?.filter { $0.name == "hlbox" && ($0.sublayers ?? []).isEmpty }.forEach { $0.removeFromSuperlayer() } }
+        // 12/7 (빌드 109): 판 위 따로 된 층(107·108)에서는 쓰는 중 획이 아래 형광펜과 곱해지지 않았어요 (영상 픽셀: 빈 종이 위는 같고, 형광펜 위는 쓰는 중 변화 0 → 떼면 G 170→159).
+        // 뗀 획이 들어가는 바로 그 장의 형광펜 층(hlLayer) 안, 이미 그린 형광펜 바로 옆에서 그려요. 같은 층 안이라 쓰는 중과 뗀 뒤가 같은 방식으로 섞여요
+        if config.tool == .highlighter, let h = blendHost as? NoteInkView, h.window != nil, !h.isHidden,
+           let c = h.liveHighlightLayer(near: h.convert(pt ?? CGPoint(x: bounds.midX, y: bounds.midY), from: self)) {
+            // 시뮬레이터 픽셀 점검(12/7): 틀(hostBox·hlClip) 안에 한 겹이라도 들어가면 곱하기가 빠지고 그냥 덮어 그려졌어요
+            // (겹친 곳 쓰는 중 239,206,102 = 덮어 그리기 / 뗀 뒤 236,197,98 = 곱하기). 이미 그린 형광펜과 같은 층에 바로 넣어요
+            live.name = "livebox"
+            if live.superlayer !== c || c.sublayers?.last !== live { live.removeFromSuperlayer(); c.addSublayer(live) }
+            live.frame = CGRect(origin: c.convert(CGPoint.zero, from: layer), size: bounds.size) // 판이 뗀 획을 넘겨받을 때와 같은 옮김
+            return
+        } else if config.tool == .highlighter {
+            if hlClip.superlayer !== layer { hlClip.removeFromSuperlayer(); layer.addSublayer(hlClip) }
+        }
+        if config.tool == .highlighter {
+            // 형광펜은 가리개(mask) 대신 자르는 틀(masksToBounds)로 종이 밖을 잘라요.
+            // 가리개를 씌우면 따로 그려진 뒤 얹혀서 '곱하기'가 아래 형광펜과 섞이지 않았어요 (12/7: 쓰는 중엔 옅고, 판으로 넘어가 가리개가 빠지면 진해짐)
+            // 109: 자르는 틀(masksToBounds)·가리개(mask)도 따로 그려진 뒤 얹히게 해서 곱하기가 아래와 안 섞일 수 있어요. 틀 없이 두고, 종이 밖은 선 모양 자체를 잘라요 (hlClipped)
+            hlClip.frame = CGRect(origin: .zero, size: bounds.size); hlClip.masksToBounds = false
+            if live.superlayer !== hlClip { live.removeFromSuperlayer(); hlClip.addSublayer(live) }
+            live.frame = CGRect(origin: .zero, size: bounds.size)
+        } else {
+            if live.superlayer !== layer { live.removeFromSuperlayer(); layer.addSublayer(live) }
+            live.frame = CGRect(origin: .zero, size: bounds.size)
+        }
+        live.name = nil
+    }
+    private let hlClip = CALayer()
     var config = WebInkConfig()
     private(set) var pts: [SIMD3<Double>] = []
 
@@ -980,7 +1014,7 @@ final class WebInkOverlay: UIView {
         layer.addSublayer(live)
     }
     required init?(coder: NSCoder) { fatalError() }
-    override func layoutSubviews() { super.layoutSubviews(); live.frame = bounds }
+    override func layoutSubviews() { super.layoutSubviews(); if live.superlayer === layer { live.frame = bounds } }
 
     // ---- 그리고 멈추면 도형 (굿노트처럼) ----
     // 펜을 떼지 않고 0.5초 멈추면 onHold 로 알려요. 도형이 되면 누른 채로 움직여 크기·각도(직선은 끝점)를 바꿔요
@@ -1063,11 +1097,19 @@ final class WebInkOverlay: UIView {
         let page = paper.isNull ? nil : (paper.contains(pt) ? paper : nil)
         clipRect = (page ?? config.area).intersection(config.area.isEmpty ? (page ?? .infinite) : config.area)
         CATransaction.begin(); CATransaction.setDisableActions(true) // 시작할 때 어떤 애니메이션도 없이 바로 보이게
-        live.mask = clipMask()
+        placeLive(at: pt)
+        live.mask = config.tool == .highlighter ? nil : clipMask()
         CATransaction.commit()
         pts = [p]; redraw(predicted: [])
     }
     private var clipRect: CGRect = .null
+    /// 형광펜: 종이 밖으로 나간 부분을 선 모양에서 잘라 낸 채우기 모양 (안 나갔으면 nil, 12/7)
+    private func hlClipped(_ path: CGPath?, width: CGFloat) -> CGPath? {
+        guard let path, !clipRect.isNull, !clipRect.isInfinite, !clipRect.isEmpty else { return nil }
+        let fill = shaped ? path.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10) : path
+        if clipRect.contains(fill.boundingBoxOfPath) { return nil }
+        return fill.intersection(CGPath(rect: clipRect, transform: nil), using: .winding)
+    }
     private func clipMask() -> CALayer? {
         guard !clipRect.isNull, !clipRect.isInfinite, !clipRect.isEmpty else { return nil }
         let m = CALayer(); m.backgroundColor = UIColor.black.cgColor; m.frame = clipRect
@@ -1104,12 +1146,24 @@ final class WebInkOverlay: UIView {
             var flat: [Double] = []
             for p in pts { flat += [p.x, p.y, 0.5] }
             l.path = lumenHlWebPath(flat, stab: config.hlStab, k: Double(config.scale), shaped: shaped, hlWidth: config.width * Double(config.scale))
+            if let c = hlClipped(l.path, width: live.lineWidth) { l.path = c; l.fillColor = l.strokeColor ?? l.fillColor; l.strokeColor = nil }
         }
         l.lineWidth = live.lineWidth; l.lineCap = live.lineCap; l.lineJoin = live.lineJoin
         l.compositingFilter = live.compositingFilter
-        l.mask = clipMask()
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        layer.insertSublayer(l, below: live)
+        if config.tool == .highlighter, live.name == "livebox", let c = live.superlayer {
+            // 형광펜(판 안): 쓰던 그 층에 그대로 남겨요. 틀 없이 (곱하기가 아래와 섞이게)
+            l.name = "hlpend"
+            c.insertSublayer(l, below: live)
+        } else if config.tool == .highlighter, let host = hlClip.superlayer {
+            // 형광펜: 쓰던 자리(판 안)에 같은 자르는 틀로 남겨요. 가리개 없이 (곱하기가 아래와 섞이게)
+            let box = CALayer(); box.name = "hlbox"; box.frame = hlClip.frame; box.masksToBounds = false
+            box.addSublayer(l)
+            host.insertSublayer(box, below: hlClip)
+        } else {
+            l.mask = clipMask()
+            layer.insertSublayer(l, below: live)
+        }
         live.path = nil
         CATransaction.commit()
         pending.append(l)
@@ -1194,6 +1248,7 @@ final class WebInkOverlay: UIView {
             }
             live.lineWidth = CGFloat(s.width)
             live.lineCap = .round; live.lineJoin = .round
+            if let c = hlClipped(hp, width: live.lineWidth) { live.path = c; live.fillColor = live.strokeColor ?? live.fillColor; live.strokeColor = nil; live.fillRule = .nonZero }
             live.compositingFilter = "multiplyBlendMode"
         } else {
             live.path = lumenPenPath(s, live: true)
@@ -1544,7 +1599,7 @@ final class NoteInkView: UIView {
             var t = CGAffineTransform(translationX: o.x - rect.minX, y: o.y - rect.minY)
             l.removeFromSuperlayer()
             l.path = path.copy(using: &t)
-            l.mask = nil; l.opacity = 1; l.removeAllAnimations()
+            l.mask = nil; l.opacity = 1; l.removeAllAnimations(); l.name = nil
             l.frame = CGRect(origin: .zero, size: rect.size)
             layers[id] = l; layerScale[id] = s
         }
@@ -1580,6 +1635,8 @@ final class NoteInkView: UIView {
             if d.tool == "hl" { hlList.append(l) } else { penList.append(l) }
         }
         func same(_ a: [CALayer]?, _ b: [CALayer]) -> Bool { guard let a = a, a.count == b.count else { return b.isEmpty && (a?.isEmpty ?? true) }; for j in 0..<a.count where a[j] !== b[j] { return false }; return true }
+        // 쓰는 중 형광펜(livebox)·막 뗀 형광펜(hlbox)은 이 층 맨 위에 그대로 둬요 (12/7)
+        hlList += (hl.sublayers ?? []).filter { ($0.name == "hlbox" && !($0.sublayers ?? []).isEmpty) || $0.name == "hlpend" || $0.name == "livebox" }
         if !same(hl.sublayers, hlList) { hl.sublayers = hlList }
         if !same(pen.sublayers, penList) { pen.sublayers = penList }
         pageLayer[i]?.sublayerTransform = CATransform3DIdentity // 새 배율로 다 그렸으니 늘리기 끝
@@ -1640,6 +1697,20 @@ final class NoteInkView: UIView {
     private var carryBox: CALayer?
     private var carried: Set<Int> = []
     private var carryFrom = -1
+    /// 올가미로 옮기기·크기·돌리기 (12/7): 고른 획 층을 판 안 제자리에 둔 채 변환만 줘요 (틀 층에 넣으면 형광펜 곱하기가 빠져요).
+    /// m: 종이 단위 [a, b, c, d, tx, ty] (웹 좌표), nil이면 원래대로
+    func selTransform(ids: [Int], m: [Double]?) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for id in ids {
+            guard let l = layers[id] else { continue }
+            guard let m, m.count == 6 else { l.setAffineTransform(.identity); continue }
+            let k = layerScale[id] ?? scale
+            let mt = CGAffineTransform(a: m[0], b: m[1], c: m[2], d: m[3], tx: m[4] * Double(k), ty: m[5] * Double(k))
+            let p = l.position
+            l.setAffineTransform(CGAffineTransform(translationX: p.x, y: p.y).concatenating(mt).concatenating(CGAffineTransform(translationX: -p.x, y: -p.y)))
+        }
+        CATransaction.commit()
+    }
     func carryBegin(page i: Int, ids: [Int]) {
         carryEnd()
         guard let pl = pageLayer[i] else { return }
@@ -1681,6 +1752,15 @@ final class NoteInkView: UIView {
     }
 
     /// 모든 장을 합친 자리 (판 좌표 = 종이 스크롤 안쪽 좌표)
+    /// 쓰는 중 형광펜을 넣을 장의 형광펜 층: 그 점이 든 장, 없으면 가장 가까운 장 (12/7)
+    func liveHighlightLayer(near p: CGPoint) -> CALayer? {
+        let pick = pageLayer.min { a, b in
+            func d(_ r: CGRect) -> CGFloat { r.contains(p) ? -1 : hypot(max(r.minX - p.x, 0, p.x - r.maxX), max(r.minY - p.y, 0, p.y - r.maxY)) }
+            return d(a.value.frame) < d(b.value.frame)
+        }
+        guard let i = pick?.key else { return nil }
+        return hlLayer[i]
+    }
     var pagesBox: CGRect { pageLayer.values.reduce(CGRect.null) { $0.union($1.frame) } }
     func resetPinch() {
         pinchReset?.cancel(); pinchReset = nil

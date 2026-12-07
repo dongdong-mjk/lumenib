@@ -3,7 +3,7 @@
 import { icon, esc, toast, toastAction, copyText, firstCho, todayISO, fmtFull, fmtShort, fmtMD, fmtHomeTitle } from './util.js';
 import * as B from './bible.js';
 import * as S from './store.js';
-import { Paper, tool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE } from './ink.js';
+import { Paper, tool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE, MODERN_WEBKIT } from './ink.js';
 import { BiblePanel } from './biblepanel.js';
 import { screen as trackScreen, track, tag, isTracking, trackingPref, setTrackingPref } from './analytics.js';
 import * as L from './legal.js';
@@ -1128,7 +1128,7 @@ function SettingsScreen(arg = {}) {
         <span class="st-acct-t"><b>${u ? esc(C.displayName()) : '로그인하지 않았어요'}</b><span>${u ? esc(syncLine()) : localNotesLine()}</span></span>${ST_CHEV}</button>
       <nav class="st-menu">${leftItems.map(([k, l]) => `<button class="st-mi${top === k ? ' on' : ''}" data-go="${k}">${l}</button>`).join('')}</nav>
       <div class="st-fill"></div>
-      <div class="st-ver">lumenib ${APP_VERSION}</div>${IS_BETA && S.storeInfo ? `<div class="st-ver st-diag">${esc(S.storeInfo())}${C.currentUser() && C.downloadInfo ? ' · ' + esc(C.downloadInfo()) : ''}</div>` : ''}`;
+      <div class="st-ver">lumenib ${APP_VERSION}</div>${IS_BETA && S.storeInfo ? `<div class="st-ver st-diag">${esc(S.storeInfo())}${C.currentUser() && C.downloadInfo ? ' · ' + esc(C.downloadInfo()) : ''}${window.webkit?.messageHandlers?.lumenibNative ? ' · 글씨 판 ' + (window.webkit?.messageHandlers?.lumenibCanvas && MODERN_WEBKIT ? '앱' : '웹') + (MODERN_WEBKIT ? '' : '(anchor 없음)') + (window.webkit?.messageHandlers?.lumenibCanvas ? '' : '(통로 없음)') : ''}</div>` : ''}`;
   }
   function headHTML() {
     const back = ST_PARENT[st.page];
@@ -2805,7 +2805,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
         }),
       sel: (() => { const sl = p?.selection, pg = sl && p.pages[sl.page]; if (!pg?.el) return null; const r = pg.el.getBoundingClientRect(), b = sl.box, k = p.scale; return [r.left + b[0] * k, r.top + b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k]; })(), // 고른 상자: 이 근처에서 시작하면 옮기기라 앱이 올가미 선을 안 그려요
       pages: [...(p?.scrollEl?.querySelectorAll('.page') || [])].map(rect), // 종이 한 장씩의 자리: 네이티브 임시 선을 종이 안으로 잘라요
-      area: rect(p?.scrollEl), exclude: [rect(toolbarEl), rect(toolbarEl?.querySelector('.tb-menu')), rect(p?.lassoMenu), rect(pop), ...btns].filter(Boolean),
+      area: rect(p?.scrollEl), exclude: [rect(toolbarEl), rect(toolbarEl?.querySelector('.tb-menu')), rect(p?.lassoMenu), rect(p?.selPal), rect(pop), ...btns].filter(Boolean),
     });
   }
   // 스크롤하면 종이·버튼 자리가 바뀌니 네이티브에 다시 알려요 (한 프레임에 한 번)
@@ -3373,11 +3373,6 @@ async function main() {
   // 처음 켠 사람(쓴 노트가 없고 안내를 안 본 사람)에게만 온보딩 (11/26)
   if (!S.settings.onboarded && !S.allNotes().length && !C.currentUser()) go('onboarding'); else go('home');
   C.init().catch((e) => console.warn('[cloud] init', e));
-  // 베타: 실제 사이트(옛 코드)에서 막 넘어오면 거기서 쓴 내용이 조금 늦게 보일 때가 있어 두 번 더 확인해요 (12/6)
-  if (IS_BETA && S.recheckLegacy) [1500, 4000].forEach((ms) => setTimeout(async () => {
-    if (curScreen === 'note') return; // 쓰는 중인 노트는 바꾸지 않아요
-    try { if (await S.recheckLegacy()) C.emitNotes?.(); } catch {}
-  }, ms)); // 로그인돼 있으면 서버 노트를 받아 와요 (홈은 먼저 보여 줘요)
   if (window.__trackMsg) setTimeout(() => toast(window.__trackMsg), 600);
   const wait = Math.max(0, 900 - (Date.now() - t0));
   setTimeout(() => document.getElementById('splash').classList.add('hide'), wait);

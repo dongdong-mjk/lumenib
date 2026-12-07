@@ -389,9 +389,18 @@ button { touch-action: manipulation; }
 .ro-summary { margin: -8px 8px 0; padding: 8px 20px 0; height: 32px; display: flex; align-items: center; justify-content: center; font-size: 12px; line-height: 16px; letter-spacing: -0.3px; color: var(--text-primary); white-space: nowrap; }
 .readonly-badge { position: absolute; right: 28px; top: 12px; z-index: 2; }
 
-.lasso-menu { position: absolute; z-index: 4; display: flex; background: #111; border-radius: 10px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
-.lasso-menu button { white-space: nowrap; color: #fff; font-size: 13px; font-weight: 600; padding: 9px 14px; }
-.lasso-menu button + button { border-left: 1px solid #333; }
+.lasso-menu { position: absolute; z-index: 4; display: flex; align-items: center; gap: 6px; height: 54px; box-sizing: border-box; padding: 4px 6px; background: var(--bg-card); border: 1px solid var(--border-card); border-radius: 999px; box-shadow: 0 8px 32px rgba(0,0,0,.12); color: var(--icon-primary); } /* 피그마 Selection Bar (12/7) */
+.lasso-menu .lm-grp { display: flex; align-items: center; }
+.lasso-menu .lm-div { width: 1px; height: 24px; background: var(--border-default); flex: none; }
+.lasso-menu button { white-space: nowrap; min-width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; color: var(--icon-primary); font-size: 13px; font-weight: 600; }
+.lasso-menu button[data-a="only"] { padding: 0 10px; color: var(--text-primary); }
+.lasso-menu button.lm-txt { padding: 0 16px; font-size: 15px; font-weight: 600; color: var(--text-primary); } /* 붙여넣기: 글자 폭만큼 (잘리지 않게) */
+.lasso-menu.native, .lasso-pal.native { visibility: hidden; pointer-events: none; } /* 앱이 같은 자리에 글씨 판 위로 그려요 */
+.lm-dot { width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--border-strong); display: block; }
+.lm-dot.hl { width: 28px; height: 14px; border-radius: 999px; }
+.lm-dot.mix { background: conic-gradient(from 90deg, #ff3b30, #ff9500, #ffcc00, #34c759, #00c7be, #007aff, #5856d6, #af52de, #ff2d55, #ff3b30); } /* 같은 종류에 색이 섞이면 색상휠 (굿노트처럼) */
+.lasso-pal { position: absolute; z-index: 5; width: 296px; padding: 6px 12px 12px; background: #fff; border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.18), 0 0 0 1px rgba(0,0,0,.05); }
+.lasso-pal h6 { margin: 8px 0 6px; font-size: 12px; font-weight: 600; color: #6b6b6b; }
 
 /* ---------- 펜 툴바 (모드와 상관없이 라이트) ---------- */
 .toolbar {

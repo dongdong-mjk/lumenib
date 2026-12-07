@@ -29,6 +29,7 @@ function stroke(pts, page = 0) {
   const [xn, yn] = pts[pts.length - 1];
   pe(c, 'pointerup', r.left + xn, r.top + yn);
 }
+const rgbHexT = (v) => { const m = String(v).match(/\d+/g); return m && /^rgb/.test(v) ? '#' + m.slice(0, 3).map((n) => (+n).toString(16).padStart(2, '0')).join('') : v; };
 const line = (x0, y0, x1, y1, n = 30) => Array.from({ length: n + 1 }, (_, i) => [x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n]);
 const box = (x0, y0, x1, y1) => [...line(x0, y0, x1, y0, 8), ...line(x1, y0, x1, y1, 8), ...line(x1, y1, x0, y1, 8), ...line(x0, y1, x0, y0, 8)];
 function tool(name) { $(`[data-tool="${name}"]`)?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); }
@@ -61,6 +62,7 @@ function withWebMenus(fn) {
 export async function run() {
   const out = [];
   const check = async (name, fn) => {
+    try { sessionStorage.setItem('regression.now', out.length + 1 + ' ' + name); } catch {}
     try { const r = await fn(); out.push({ 점검: name, 결과: r === true ? '통과' : '실패', 내용: r === true ? '' : String(r) }); }
     catch (e) { out.push({ 점검: name, 결과: '오류', 내용: e.message }); }
   };
@@ -342,8 +344,151 @@ export async function run() {
     tool('lasso'); await settle();
     stroke(box(150, 280, 230, 340)); await settle(); // 펜 선(80~300)의 가운데만
     if (!$('.lasso-menu')) return '선택 안 됨';
-    $$('.lasso-menu button').find((b) => b.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle();
-    return !$('.lasso-menu') || '해제 안 됨';
+    if ($$('.lasso-menu button').some((b) => b.textContent.includes('해제'))) return '선택 해제 단추는 이제 없어요 (빈 곳 톡으로 해제, 12/7)';
+    stroke([[600, 900], [601, 900]]); await settle(); // 올가미로 빈 곳을 톡
+    return (!$('.lasso-menu') && !window.__lumenibPaper.selection) || '빈 곳을 눌러도 해제 안 됨';
+  });
+  await check('올가미로 고른 형광펜(12/7): 앱 글씨 판이 있으면 고른 글씨도 앱 판에 그대로(색이 안 바뀜) · 웹은 상자만 · 옛 앱(옮기는 동안)만 판에서 빼요', async () => {
+    const P = window.__lumenibPaper, pg = P.pages[0];
+    tool('hl'); await settle();
+    stroke(line(100, 318, 260, 318)); await settle();
+    stroke(line(100, 330, 260, 330)); await settle();
+    tool('lasso'); await settle();
+    stroke(box(60, 300, 320, 326)); await settle();
+    const sel = P.selection;
+    if (!sel?.set?.size) return '고르기 안 됨';
+    const msgs = [], had = window.webkit, nc = P.nativeCanvas;
+    window.webkit = { messageHandlers: { lumenibCanvas: { postMessage: (m) => msgs.push(m) } } };
+    try {
+      P.nativeCanvas = true;
+      const total = P.note.pages[0].strokes.length;
+      P.nativeSync(pg);
+      const m1 = msgs.filter((m) => m.action === 'notePage').pop();
+      if (!m1 || m1.ids.length !== total) return '고른 글씨가 앱 판에서 빠져요 (웹이 따로 그리면 형광펜 겹친 곳 색이 달라져요) ' + (m1 && m1.ids.length) + '/' + total;
+      sel.ex = true; msgs.length = 0;
+      P.nativeSync(pg); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))));
+      const m2 = msgs.filter((m) => m.action === 'notePage').pop();
+      if (!m2 || m2.ids.length !== total - sel.set.size) return '옛 앱에서 옮길 때 고른 글씨를 판에서 안 빼요';
+      sel.ex = false;
+    } finally { window.webkit = had; P.nativeCanvas = nc; }
+    P.clearSelection(); await settle();
+    undo(); await settle(); undo(); await settle();
+    tool('pen'); await settle();
+    return true;
+  });
+  await check('올가미 색상휠(12/7): 같은 종류에 색이 섞이면 미리보기가 색상휠 · 색을 고르면 그 종류 전부 그 색 · 한 색이면 휠 없음', async () => {
+    const P = window.__lumenibPaper;
+    const tap = (b) => b?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    tool('lasso'); await settle(); tool('pen'); await settle(); // 펜을 두 번 누르면 설정 창이 떠요
+    stroke(line(420, 700, 560, 700)); await settle();
+    const s1 = P.note.pages[0].strokes[P.note.pages[0].strokes.length - 1]; s1.color = '#dc3333';
+    stroke(line(420, 714, 560, 714)); await settle();
+    const s2 = P.note.pages[0].strokes[P.note.pages[0].strokes.length - 1];
+    tool('lasso'); await settle();
+    stroke(box(400, 684, 580, 730)); await settle();
+    if (P.selection?.set?.size !== 2 || !P.selection.set.has(s2)) { const n = P.selection?.set?.size; P.clearSelection(); undo(); undo(); return '두 획이 안 골라졌어요 ' + n; }
+    const dot = $('.lasso-menu .lm-dot');
+    if (!dot?.classList.contains('mix') || !/conic-gradient/.test(getComputedStyle(dot).backgroundImage)) return '색이 섞였는데 색상휠이 아니에요';
+    tap($('.lasso-menu button[data-a="color"]')); await settle();
+    if ($('.lasso-pal .pal.on')) return '섞였는데 한 색이 골라진 것처럼 보여요';
+    tap($('.lasso-pal [data-hl="0"][data-c="#004ce5"]')); await settle();
+    if (![...P.selection.set].every((s) => s.color === '#004ce5')) return '고른 색으로 다 안 바뀌어요';
+    const d2 = $('.lasso-menu .lm-dot');
+    if (d2.classList.contains('mix') || rgbHexT(d2.style.background) !== '#004ce5') return '한 색이 됐는데 휠이 그대로예요';
+    P.clearSelection(); await settle();
+    undo(); await settle(); undo(); await settle(); undo(); await settle();
+    tool('pen'); await settle();
+    return true;
+  });
+  await check('올가미 메뉴(12/7): 색 바꾸기(펜·형광펜 따로, 되돌리기 한 번) · 복사 → 빈 곳 톡 → 붙여넣기 · 잘라내기 · 되돌리기', async () => {
+    const P = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect();
+    const tap = (b) => b?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    const btn = (a, hl) => $$('.lasso-menu button').find((b) => b.dataset.a === a && (hl == null || b.dataset.hl === (hl ? '1' : '0')));
+    const done = async () => { P.clearSelection(); await settle(); };
+    tool('hl'); await settle();
+    stroke(Array.from({ length: 20 }, (_, i) => [100 + i * 8, 318])); await settle();
+    const n0 = P.note.pages[0].strokes.length;
+    tool('lasso'); await settle();
+    stroke(box(60, 280, 320, 340)); await settle();
+    const sel = P.selection;
+    if (!sel) return '고르기 안 됨';
+    const pens = [...sel.set].filter((s) => s.tool !== 'hl').length, hls = [...sel.set].filter((s) => s.tool === 'hl').length;
+    if (!pens || !hls) return '펜·형광펜이 같이 안 골라졌어요 ' + pens + '/' + hls;
+    if ($$('.lasso-menu .lm-dot').length !== 2) return '색 단추에 펜·형광펜 두 색이 안 보여요';
+    // 피그마 Selection Bar (12/7): 높이 54 알약 · [펜 ● 22 · 형광펜 ▬ 28×14] | [복제 · 잘라내기 · 삭제] 44×44 · ⋯·글자 없음
+    { const m = $('.lasso-menu'), mr = m.getBoundingClientRect(), cs = getComputedStyle(m);
+      if (Math.abs(mr.height - 54) > 0.6 || parseFloat(cs.borderTopLeftRadius) < 27) return '메뉴가 피그마 알약(높이 54)이 아니에요 ' + mr.height;
+      const order = $$('.lasso-menu button').map((b) => b.dataset.a + (b.dataset.a === 'color' ? b.dataset.hl : '')).join(',');
+      if (order !== 'color0,color1,copy,cut,del') return '단추 순서가 피그마와 달라요 ' + order;
+      if (!$('.lasso-menu .lm-div')) return '색과 아이콘 사이 나눔선이 없어요';
+      const [pd, hd] = $$('.lasso-menu .lm-dot').map((e) => e.getBoundingClientRect());
+      if (Math.abs(pd.width - 22) > 0.6 || Math.abs(pd.height - 22) > 0.6 || Math.abs(hd.width - 28) > 0.6 || Math.abs(hd.height - 14) > 0.6) return '펜(22 동그라미)·형광펜(28×14 알약) 미리보기 크기가 달라요';
+      if (btn('copy').getAttribute('aria-label') !== '복제' || btn('color', 0).getAttribute('aria-label') !== '펜 색' || btn('color', 1).getAttribute('aria-label') !== '형광펜 색') return '단추 이름(복제·펜 색·형광펜 색)이 달라요';
+      const sb = P.selection.box, k0 = c.getBoundingClientRect().width / 726, cx = r.left + (sb[0] + sb[2]) / 2 * k0;
+      if (Math.abs((mr.left + mr.right) / 2 - cx) > 2 && mr.left > r.left + 9) return '메뉴가 고른 것 가운데 위에 안 떠요'; }
+    if (!btn('copy') || !btn('cut') || !btn('del')) return '복사·잘라내기·삭제가 없어요';
+    if (['copy', 'cut', 'del'].some((a) => !btn(a).querySelector('svg') || !btn(a).getAttribute('aria-label') || btn(a).getBoundingClientRect().height < 43 || btn(a).getBoundingClientRect().width < 43)) return '아이콘 단추가 아니거나 44pt보다 작아요';
+    if (btn('done')) return '선택 해제 단추가 남아 있어요';
+    { const d = $$('.lasso-menu .lm-dot').map((e) => e.getBoundingClientRect()); if (d[1].left - d[0].right < 8) return '펜·형광펜 색 미리보기가 너무 붙어 있어요 ' + (d[1].left - d[0].right).toFixed(1); }
+    tap(btn('color', 0)); await settle();
+    let pal = $('.lasso-pal');
+    if (!pal || pal.querySelectorAll('h6').length !== 1 || pal.querySelector('[data-hl="1"]')) return '펜 색을 누르면 펜 색만 나와야 해요';
+    const pr = pal.getBoundingClientRect(), vr = P.scrollEl.getBoundingClientRect();
+    if (pr.left < vr.left - 1 || pr.right > vr.right + 1 || pr.top < vr.top - 1 || pr.bottom > vr.bottom + 1) return '색 창이 보이는 화면 밖으로 나가요';
+    { const k0 = c.getBoundingClientRect().width / 726, sb = P.selection.box, sx0 = r.left + sb[0] * k0, sx1 = r.left + sb[2] * k0, sy0 = r.top + sb[1] * k0, sy1 = r.top + sb[3] * k0;
+      if (Math.min(pr.right, sx1) > Math.max(pr.left, sx0) && Math.min(pr.bottom, sy1) > Math.max(pr.top, sy0)) return '색 창이 고른 글씨를 가려요';
+      const mr = $('.lasso-menu').getBoundingClientRect(); if (Math.min(pr.right, mr.right) > Math.max(pr.left, mr.left) && Math.min(pr.bottom, mr.bottom) > Math.max(pr.top, mr.top)) return '색 창이 메뉴를 가려요'; }
+    const hlOld = [...P.selection.set].find((s) => s.tool === 'hl').color;
+    tap(pal.querySelector('[data-hl="0"][data-c="#dc3333"]')); await settle();
+    if (![...P.selection.set].filter((s) => s.tool !== 'hl').every((s) => s.color === '#dc3333')) return '펜 글씨 색이 안 바뀌어요';
+    if ([...P.selection.set].find((s) => s.tool === 'hl').color !== hlOld) return '펜 색을 골랐는데 형광펜 색까지 바뀌어요';
+    tap(btn('color', 1)); await settle();
+    pal = $('.lasso-pal');
+    if (!pal || pal.querySelector('[data-hl="0"]')) return '형광펜 색을 누르면 형광펜 색만 나와야 해요';
+    tap($('.lasso-pal [data-hl="1"][data-c="#1c9c6b"]')); await settle();
+    if (!$('.lasso-pal [data-hl="1"]')) return '형광펜 색을 고른 뒤 색 창이 바뀌어 버려요';
+    tap(btn('color', 1)); await settle();
+    if ($('.lasso-pal')) return '같은 색 단추를 다시 누르면 색 창이 닫혀야 해요';
+    if (![...P.selection.set].filter((s) => s.tool === 'hl').every((s) => s.color === '#1c9c6b')) return '형광펜 색이 안 바뀌어요';
+    // 복사 = 굿노트처럼 바로 옆에 한 벌 더 놓고 그걸 골라 둠 (12/7) → 되돌리기 → 빈 곳 톡 → 붙여넣기
+    const ob = P.selection.box.slice();
+    tap(btn('copy')); await settle();
+    const C = (await import('../js/ink.js')).__inkClip();
+    if (!C || C.strokes.length !== pens + hls) return '복사해 둔 것이 없어요';
+    if (P.note.pages[0].strokes.length !== n0 + pens + hls) return '복사해도 바로 한 벌이 안 생겨요';
+    if (P.selection?.set?.size !== pens + hls || !$('.lasso-menu')) return '복사한 것이 골라져 있지 않아요';
+    const nb = P.selection.box;
+    if (Math.abs(nb[0] - ob[0] - 24) > 0.5 || Math.abs(nb[1] - ob[1] - 24) > 0.5) return '복사본이 오른쪽 아래(24)에 안 놓여요 ' + (nb[0] - ob[0]).toFixed(1) + ',' + (nb[1] - ob[1]).toFixed(1);
+    undo(); await settle();
+    if (P.note.pages[0].strokes.length !== n0) return '복사 되돌리기가 안 돼요';
+    await done();
+    stroke([[400, 620], [401, 620]]); await settle();
+    const pb = btn('paste');
+    if (!pb) return '빈 곳을 눌러도 붙여넣기가 안 나와요';
+    { const mr = $('.lasso-menu').getBoundingClientRect(), br = pb.getBoundingClientRect();
+      if (Math.abs(mr.height - 54) > 0.6 || pb.scrollWidth > pb.clientWidth + 0.5 || br.width < 80) return '붙여넣기가 툴바 알약 모양이 아니거나 글자가 잘려요 ' + br.width.toFixed(0);
+      if (mr.bottom > r.top + 620 * 1 - 4 && mr.top < r.top + 620) return '붙여넣기가 누른 자리를 가려요'; }
+    tap(pb); await settle();
+    if (P.note.pages[0].strokes.length !== n0 + pens + hls) return '붙여넣은 글씨 수가 달라요 ' + (P.note.pages[0].strokes.length - n0);
+    if (P.selection?.set?.size !== pens + hls) return '붙여넣은 글씨가 골라져 있지 않아요';
+    const k = r.width / 726, b = P.selection.box;
+    if (Math.abs(((b[0] + b[2]) / 2) * k - 400) > 4 || Math.abs(((b[1] + b[3]) / 2) * k - 620) > 4) return '누른 자리에 안 붙어요';
+    await done();
+    undo(); await settle();
+    if (P.note.pages[0].strokes.length !== n0) return '붙여넣기 되돌리기가 안 돼요';
+    // 잘라내기
+    tool('lasso'); await settle();
+    stroke(box(60, 280, 320, 340)); await settle();
+    tap(btn('cut')); await settle();
+    if (P.note.pages[0].strokes.length !== n0 - pens - hls || P.selection) return '잘라내기가 안 돼요';
+    undo(); await settle();
+    if (P.note.pages[0].strokes.length !== n0) return '잘라내기 되돌리기가 안 돼요';
+    // 색 바꾸기 되돌리기 (한 번에 한 종류씩)
+    undo(); await settle(); undo(); await settle();
+    const back = P.note.pages[0].strokes.filter((s) => s.color === '#dc3333' || s.color === '#1c9c6b').length;
+    undo(); await settle(); // 형광펜 한 줄
+    tool('pen'); await settle();
+    return back === 0 || '색 바꾸기 되돌리기가 안 돼요 ' + back;
   });
   await check('올가미로 옮기기 · 되돌리기 · 선택 사각형도 같이', async () => {
     const before = pixels(ink()); // 고르기 전 (고르면 고른 글씨는 선택 판으로 옮겨 그려져요)
@@ -356,7 +501,7 @@ export async function run() {
     if (!$('.lasso-menu')) return '옮긴 뒤 선택 유지 안 됨';
     const k = r.width / 726;
     if (Math.abs((P.selection.box[1] - y0) * k - 50) > 3) return '선택 사각형이 글씨와 같이 안 움직여요';
-    $$('.lasso-menu button').find((b) => b.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle();
+    window.__lumenibPaper.clearSelection(); await settle();
     const moved = ink().getContext('2d').getImageData(0, 0, ink().width, ink().height);
     undo(); await settle();
     return Math.abs(pixels(ink()) - before) < before * 0.05 || '되돌리기 후 그림이 달라요 ' + [before, pixels(ink()), moved.width];
@@ -376,7 +521,7 @@ export async function run() {
     pe(c, 'pointerdown', r.left + cx * k, r.top + hy * k); pe(c, 'pointermove', r.left + tx * k, r.top + ty * k); pe(c, 'pointerup', r.left + tx * k, r.top + ty * k); await settle();
     const s1 = P.note.pages[0].strokes.at(-1), xs = s1.pts.filter((_, i) => i % 3 === 0), ys = s1.pts.filter((_, i) => i % 3 === 1);
     const wdt = Math.max(...xs) - Math.min(...xs), hgt = Math.max(...ys) - Math.min(...ys);
-    $$('.lasso-menu button').find((x) => x.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle();
+    window.__lumenibPaper.clearSelection(); await settle();
     undo(); await settle();
     const back = P.note.pages[0].strokes.at(-1) === s0;
     undo(); await settle();
@@ -456,7 +601,7 @@ export async function run() {
     tool('lasso'); await settle();
     stroke(box(500, top + 5, 560, top + 25)); await settle();
     const ok = !!$('.lasso-menu');
-    $$('.lasso-menu button').find((b) => b.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle();
+    window.__lumenibPaper.clearSelection(); await settle();
     undo(); await settle();
     return ok || '인용이 안 골라짐';
   });
@@ -481,7 +626,7 @@ export async function run() {
     pe(c, 'pointerdown', r.left + 170, r.top + top + 30); pe(c, 'pointermove', r.left + 170, r.top + top + 90); pe(c, 'pointerup', r.left + 170, r.top + top + 90); await settle();
     const moved = P.note.pages[0].strokes.find((q) => q.t === s0.t && q.pts.length === s0.pts.length);
     const citeMoved = Math.abs(cb.getBoundingClientRect().top - ct0) > 1;
-    $$('.lasso-menu button').find((b) => b.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle();
+    window.__lumenibPaper.clearSelection(); await settle();
     undo(); await settle(); undo(); await settle();
     if (citeMoved) return '인용도 같이 움직였어요';
     return (moved && moved.pts[1] - y0 > 20) || '글씨가 안 움직였어요';
@@ -496,7 +641,7 @@ export async function run() {
     const t0 = P.note.pages[0].strokes.at(-1).t;
     tool('lasso'); await settle();
     stroke(box(105, top + 18, 235, top + 42)); await settle();
-    const done = async (msg) => { $$('.lasso-menu button').find((b) => b.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle(); P.undo(); await settle(); P.undo(); await settle(); P.undo(); await settle(); return msg; };
+    const done = async (msg) => { window.__lumenibPaper.clearSelection(); await settle(); P.undo(); await settle(); P.undo(); await settle(); P.undo(); await settle(); return msg; };
     if (!P.selection?.cites?.size) return done('인용이 안 골라짐');
     // 1) 선택 영역 위가 화면 밖이어도 메뉴는 화면 안
     const sv = P.scrollEl; sv.scrollTop += (cb.getBoundingClientRect().top - sv.getBoundingClientRect().top) + 40; sv.dispatchEvent(new Event('scroll')); /* 숨은 창에선 스크롤 알림이 늦게 와서 바로 보내요 */ await settle();
@@ -542,7 +687,7 @@ export async function run() {
     const cost = performance.now() - t1; await settle();
     if (rsLeft) return '옮기는 동안 크기 조절 손잡이가 원래 자리에 남아 있어요';
     const moved = tops();
-    $$('.lasso-menu button').find((b) => b.textContent.includes('해제'))?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await settle();
+    window.__lumenibPaper.clearSelection(); await settle();
     undo(); await settle();
     const back = tops();
     if (moved.join() === t0.join()) return '안 움직임';
@@ -1272,54 +1417,7 @@ export async function run() {
       return true;
     } finally { db.close(); }
   });
-  await check('베타 ↔ 실제 사이트(12/6): 실제(옛 코드)가 옛 키에 쓴 새 노트·고친 제목과 손글씨를 베타가 받아들임 · 베타에서만 쓰고 옛 키에 못 적은 노트도 안 잃음 · 옛 코드가 지운 노트는 빠짐 · 합친 결과를 옛 키에 다시 적음', async () => {
-    const K = 'lumenib.v1.notes', mk = (id, t, ms) => ({ id, date: '2026-12-06', title: t, passages: [], pages: [{ strokes: [] }], citations: [], updatedAt: String(ms), createdAt: ms });
-    S.__setMirror(true);
-    const ids = [];
-    try {
-      const t0 = Date.now();
-      const a = mk('chk-mix-a-' + t0, '같이 있는 노트', t0), gone = mk('chk-mix-g-' + t0, '옛 코드가 지울 노트', t0);
-      ids.push(a.id, gone.id);
-      // 베타(새 코드)에서 두 편을 저장 → 옛 키에도 적힘
-      await S.loadNotes();
-      const base = JSON.parse(localStorage.getItem(K) || '[]');
-      localStorage.setItem(K, JSON.stringify([...base, a, gone])); await S.loadNotes();
-      if (!S.getNote(a.id) || !S.getNote(gone.id)) return '처음 두 편이 안 들어가요';
-      await S.flushNotes();
-      const mirrored = JSON.parse(localStorage.getItem(K) || '[]');
-      if (!mirrored.some((n) => n.id === a.id)) return '베타가 옛 키에 같이 안 적어요';
-      // 베타에서만 쓴 노트: 옛 키에 적는 게 실패했다고 치고 옛 키는 그대로 둬요
-      const lsBefore = localStorage.getItem(K), setItem = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (k, v) { if (k === K) throw new DOMException('full', 'QuotaExceededError'); return setItem.call(this, k, v); };
-      let b;
-      try { b = S.newNote({ date: '2026-12-06', title: '베타에서만 쓴 노트', passages: [] }); ids.push(b.id); S.saveNotes(true); await S.notesSaved(); }
-      finally { Storage.prototype.setItem = setItem; }
-      if (localStorage.getItem(K) !== lsBefore) return '점검 준비: 옛 키가 바뀌었어요';
-      // 실제 사이트(옛 코드): 옛 키를 읽고 새 노트를 더하고, 한 편을 지우고, 통째로 다시 적어요 (옛 코드의 저장 방식 그대로)
-      const old = JSON.parse(localStorage.getItem(K)).filter((n) => n.id !== gone.id);
-      const r = mk('chk-mix-r-' + t0, '실제 사이트에서 쓴 노트', t0 + 5); ids.push(r.id);
-      old.unshift(r);
-      const ea = old.find((n) => n.id === a.id); ea.title = '실제에서 고친 제목'; ea.pages[0].strokes = [{ tool: 'pen', color: '#000', size: 2, pts: [[10, 10, 0.5], [60, 60, 0.5]] }]; ea.updatedAt = String(t0 + 9);
-      localStorage.setItem(K, JSON.stringify(old));
-      // 다시 베타로
-      await S.loadNotes();
-      if (!S.getNote(r.id)) return '실제 사이트에서 쓴 노트가 베타에 안 보여요';
-      if (!S.getNote(b.id)) return '베타에서만 쓴 노트가 사라졌어요';
-      if (S.getNote(gone.id)) return '옛 코드가 지운 노트가 되살아났어요';
-      const ga = S.getNote(a.id);
-      if (ga.title !== '실제에서 고친 제목' || ga.pages?.[0]?.strokes?.length !== 1) return '실제 사이트에서 고친 제목·손글씨가 베타에 안 들어와요: ' + ga.title;
-      await S.notesSaved();
-      const back = JSON.parse(localStorage.getItem(K) || '[]');
-      if (!back.some((n) => n.id === b.id) || !back.some((n) => n.id === r.id)) return '합친 결과를 옛 키에 다시 안 적어요';
-      return true;
-    } finally {
-      ids.forEach((id) => S.getNote(id) && S.deleteNote(id));
-      await S.notesSaved();
-      S.__setMirror(false);
-      localStorage.removeItem(K); await S.loadNotes();
-    }
-  });
-  await check('바로 넘어가기 전 저장(12/6): 기다리던 저장을 flushNotes가 바로 끝냄 · 베타는 켠 뒤 옛 키가 늦게 바뀌어도 다시 받아옴', async () => {
+  await check('바로 넘어가기 전 저장(12/6): 기다리던 저장을 flushNotes가 바로 끝냄 · 옛 키에는 안 적음(12/7)', async () => {
     const K = 'lumenib.v1.notes';
     const db = await new Promise((ok, no) => { const r = indexedDB.open('lumenib'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
     const getOne = (k) => new Promise((ok) => { const r = db.transaction('notes').objectStore('notes').get(k); r.onsuccess = () => ok(r.result); });
@@ -1329,27 +1427,17 @@ export async function run() {
       await S.flushNotes();
       const got = await getOne('\u0001' + n.id);
       if (got?.pages?.[0]?.strokes?.length !== 1) return '넘어가기 전에 방금 쓴 손글씨가 저장되지 않아요';
-      // 베타: 켠 다음에 옛 키가 바뀌면(옛 코드가 늦게 적음) 다시 확인할 때 받아와요
       // 표시에 안 잡히는 고침(조용히 바뀐 칸)도 떠날 때는 저장돼요
       n.zzCheck = 1; S.saveNotes(true); await S.notesSaved();
       await S.flushNotes();
       if ((await getOne('\u0001' + n.id))?.zzCheck !== 1) return '떠날 때 조용히 바뀐 내용이 저장되지 않아요';
-      // 베타: 평소 저장은 옛 키를 건드리지 않고(앱이 멈칫하지 않게), 떠날 때만 옛 키에 적어요
-      S.__setMirror(true);
-      const before = localStorage.getItem(K);
-      n.title = '점검 옛 키 적기'; S.touch(n); S.saveNotes(true); await S.notesSaved();
-      if (localStorage.getItem(K) !== before) return '평소 저장 때마다 옛 키를 통째로 다시 써요';
-      await S.flushNotes();
-      if (!(JSON.parse(localStorage.getItem(K) || '[]')).some((y) => y.id === n.id && y.title === '점검 옛 키 적기')) return '떠날 때 옛 키에 안 적어요';
-      if (await S.recheckLegacy()) return '바뀐 게 없는데 다시 읽어요';
-      const list = JSON.parse(localStorage.getItem(K)); const x = list.find((y) => y.id === n.id);
-      x.pages[0].strokes.push({ tool: 'pen', color: '#000', size: 2, pts: [[2, 2, 0.5], [8, 8, 0.5]] }); x.updatedAt = String(Date.now() + 5);
-      localStorage.setItem(K, JSON.stringify(list));
-      if (!(await S.recheckLegacy())) return '옛 키가 늦게 바뀐 걸 다시 받아오지 않아요';
-      if (S.getNote(n.id)?.pages?.[0]?.strokes?.length !== 2) return '늦게 적힌 손글씨가 안 보여요';
+      // 12/7: 옛 키에는 이제 아무 때도 안 적어요 (저장·떠날 때 모두)
+      n.title = '점검 옛 키 안 적기'; S.touch(n); S.saveNotes(true); await S.notesSaved(); await S.flushNotes();
+      if (localStorage.getItem(K) != null) return '옛 키에 다시 적어요';
+      if (S.recheckLegacy) return '옛 키 다시 읽기가 남아 있어요';
       return true;
     } finally {
-      db.close(); S.__setMirror(false);
+      db.close();
       if (S.getNote(n.id)) S.deleteNote(n.id);
       await S.notesSaved(); localStorage.removeItem(K); await S.loadNotes();
     }

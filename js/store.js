@@ -83,13 +83,8 @@ let userNotes = read(KEY_NOTES, []);
 // ---------- 기기 노트 저장소: IndexedDB (12/6 민정님) ----------
 // localStorage는 5MB 정도라 손글씨 노트 10편쯤이면 차서 저장이 조용히 실패했어요. IndexedDB는 iPad 용량의 15% 정도까지 써요.
 // 노트를 한 편씩 따로 저장해요 (바뀐 노트만). 열 수 없으면(사생활 보호 모드 등) 예전처럼 localStorage에 저장해요.
-// 옛 키(lumenib.v1.notes)와 같이 쓰기: 베타와 진짜 사이트가 같은 기기 저장소를 써서, 진짜 사이트가 아직 옛 코드인 동안에는
-//  - 베타(새 코드)는 옛 키에도 같이 적어 둬요 (진짜 사이트로 돌아가도 노트가 그대로 보이게)
-//  - 옛 코드가 옛 키를 고쳤으면(마지막으로 적어 둔 것과 다르면) 다음에 켤 때 그걸 받아들여요
-// 진짜 사이트에 새 코드가 올라가면 진짜 사이트는 옛 키를 옮긴 뒤 지워요 (MIRROR_LS = 베타에서만)
-const IS_BETA_PATH = typeof location !== 'undefined' && /\/beta\//.test(location.pathname);
-let MIRROR_LS = IS_BETA_PATH;
-export const __setMirror = (v) => { MIRROR_LS = v; }; // 회귀 점검용 (베타 주소처럼)
+// 옛 키(lumenib.v1.notes): 옛 코드가 남긴 노트가 있으면 받아들여 IndexedDB에 합치고, 다 들어간 걸 센 뒤에 지워요.
+// 12/7: 진짜 사이트도 새 코드라 베타가 옛 키에 같이 적던 것(MIRROR)과 켠 뒤 다시 읽기를 뺐어요 (베타 localStorage가 4.98MB로 꽉 차 있었어요)
 const IDB_NAME = 'lumenib', IDB_NOTES = 'notes', IDB_META = 'meta';
 let idb = null;
 const noteKey = (n) => (n.owner || '') + '\u0001' + n.id;
@@ -110,7 +105,6 @@ let meta = {};
 const putMeta = (t) => t.objectStore(IDB_META).put(meta, 'state');
 // 앱을 켤 때 한 번 (홈을 그리기 전에). 실패해도 지금처럼 localStorage로 계속 써요
 export async function loadNotes() {
-  let remirror = false;
   try {
     idb = await openIdb();
     meta = (await req(idb.transaction(IDB_META).objectStore(IDB_META).get('state'))) || {};
@@ -119,14 +113,13 @@ export async function loadNotes() {
     if (!meta.migrated || lsNew) {
       const list = lsRaw ? JSON.parse(lsRaw) : (meta.migrated ? null : []);
       if (list && meta.migrated) {
-        remirror = false;
         // 옛 키를 그대로 덮어쓰지 않고 합쳐요 (12/6): 같은 노트는 더 새것, 베타에서만 쓰고 옛 키에 못 적은 노트는 남겨요.
         // 옛 키에 적어 둔 적이 있는데 지금 없는 노트는 옛 코드가 지운 것이라 빼요
         const inLs = new Map(list.map((n, i) => [noteKey(n), i])), was = new Set(meta.lsKeys || []);
         for (const n of await req(idb.transaction(IDB_NOTES).objectStore(IDB_NOTES).getAll())) {
           const k = noteKey(n), i = inLs.get(k);
-          if (i != null) { if ((Number(n.updatedAt) || 0) > (Number(list[i].updatedAt) || 0)) { list[i] = n; remirror = true; } }
-          else if (!was.has(k)) { list.push(n); remirror = true; }
+          if (i != null) { if ((Number(n.updatedAt) || 0) > (Number(list[i].updatedAt) || 0)) { list[i] = n; } }
+          else if (!was.has(k)) { list.push(n); }
         }
       }
       if (list) {
@@ -145,10 +138,16 @@ export async function loadNotes() {
     }
     savedSum.clear();
     for (const n of userNotes) savedSum.set(noteKey(n), strSum(JSON.stringify(n)));
-    // 진짜 사이트(새 코드)는 옮기고 나면 옛 키를 지워요. 베타는 진짜 사이트(옛 코드)를 위해 남겨 둬요
-    if (!MIRROR_LS && lsRaw != null) { try { localStorage.removeItem(KEY_NOTES); } catch {} meta.lsSum = null; const t = idb.transaction(IDB_META, 'readwrite'); putMeta(t); await txDone(t).catch(() => {}); }
+    // 옛 키는 그 안의 노트가 IndexedDB에 다 있는 걸 센 뒤에만 지워요
+    let allIn = false;
+    if (lsRaw != null) {
+      try {
+        const have = new Set((await req(idb.transaction(IDB_NOTES).objectStore(IDB_NOTES).getAllKeys())).map(String));
+        allIn = JSON.parse(lsRaw).every((n) => have.has(noteKey(n)));
+      } catch { allIn = false; }
+    }
+    if (allIn) { try { localStorage.removeItem(KEY_NOTES); } catch {} meta.lsSum = null; const t = idb.transaction(IDB_META, 'readwrite'); putMeta(t); await txDone(t).catch(() => {}); }
     loadInfo = lsRaw == null ? '옛 키 없음' : lsNew || !meta.movedAt ? '옛 키 받아옴' : '옛 키 같음';
-    if (remirror && MIRROR_LS) flushNotes(); // 합친 결과를 옛 키에도 적어 둬요
     try { navigator.storage?.persist?.(); } catch {} // 기기 공간이 모자랄 때 iPad가 지우지 않게 부탁
   } catch (e) {
     console.warn('[store] IndexedDB를 쓸 수 없어 기기 저장소(localStorage)에 저장해요', e);
@@ -168,26 +167,10 @@ export const saveHooks = { failed: () => {} }; // 저장 실패 안내 (app.js�
 let lastSave = Promise.resolve(true);
 export const notesSaved = () => lastSave; // 회귀 점검용: 마지막 저장이 끝날 때까지
 // 기다리던 저장을 바로 하고 끝날 때까지 (베타 모드 전환처럼 페이지를 바꾸기 전에, 12/6)
-// 베타: 옛 키 적기는 떠날 때만, 그 자리에서 바로 (매번 통째로 쓰면 앱이 멈칫해요. 페이지가 닫히기 전에 끝나야 해요).
-// 꽉 차서 실패해도 괜찮아요: 저장의 기준은 IndexedDB예요
-function mirrorLs() {
-  const raw = JSON.stringify(userNotes);
-  try { localStorage.setItem(KEY_NOTES, raw); meta.lsSum = strSum(raw); meta.lsKeys = userNotes.map(noteKey); }
-  catch { try { const cur = localStorage.getItem(KEY_NOTES); meta.lsSum = cur != null ? strSum(cur) : null; } catch {} }
-}
 export function flushNotes() {
   clearTimeout(saveTimer); savePending = false;
-  if (idb && MIRROR_LS) mirrorLs();
   if (idb) { lastSave = lastSave.then(() => saveToIdb(true, true)).catch((e) => { console.warn('[store] 저장 실패', e); saveHooks.failed(e); return false; }); return lastSave; }
   saveNotes(true); return lastSave;
-}
-// 베타: 실제 사이트(옛 코드)가 막 떠나며 옛 키에 적은 것이 늦게 보일 때가 있어요(iPad). 켠 뒤 잠깐 있다 한 번 더 봐요 (12/6)
-export async function recheckLegacy() {
-  if (!idb || !MIRROR_LS || savePending) return false;
-  let raw = null; try { raw = localStorage.getItem(KEY_NOTES); } catch {}
-  if (raw == null || strSum(raw) === meta.lsSum) return false;
-  await lastSave;
-  return loadNotes();
 }
 // 노트마다 글자로 바꾸는 건 무거워서(손글씨가 많으면 수 MB), 겉으로 보이는 표시가 그대로인 노트는 건너뛰어요.
 // 떠날 때(flush)는 전부 다시 비교해서 표시에 안 잡힌 고침도 빠짐없이 저장해요 (12/6)
@@ -209,8 +192,6 @@ function saveToIdb(full = false) {
     if (savedSum.get(k) !== sum) { st.put(n, k); n0++; }
   }
   for (const k of savedSum.keys()) if (!now.has(k)) { st.delete(k); n0++; }
-  let mirrored = full && MIRROR_LS; // 떠날 때 옛 키에 적은 지문(meta)도 같이 남겨요
-  if (mirrored) putMeta(t);
   return txDone(t).then(() => { savedSum.clear(); now.forEach((v, k) => savedSum.set(k, v)); return true; });
 }
 
