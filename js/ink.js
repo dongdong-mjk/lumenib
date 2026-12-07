@@ -1245,6 +1245,7 @@ export class Paper {
       if (k.raf) cancelAnimationFrame(k.raf);
       if (k.ghost) { k.ghost.remove(); for (const c of this.selection?.cites || []) for (const el of [citeEls.get(c), citeUis.get(c), citeRs.get(c)]) if (el) el.style.visibility = ''; }
       if (k.kind === 'draw') {
+        { const cut = k.snapped ? 0 : slipCut(k.s); if (cut) k.s.pts.length -= cut * 3; } // 쓰는 중에 안 그린 미끄러진 끝은 저장도 안 해요
         if (k.s.pts.length === 3) k.s.pts.push(k.s.pts[0] + 0.3, k.s.pts[1] + 0.3, k.s.pts[2]);
         this.pagePush(page.i);
         k.s.t = Date.now(); // 쓴 시각: 인용보다 나중에 쓴 글씨만 인용과 같이 움직여요
@@ -1323,7 +1324,8 @@ export class Paper {
     const p = s.pts, m = (s.w || 2) * 2 + 4;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0; i < p.length; i += 3) { if (p[i] < x0) x0 = p[i]; if (p[i] > x1) x1 = p[i]; if (p[i + 1] < y0) y0 = p[i + 1]; if (p[i + 1] > y1) y1 = p[i + 1]; }
-    this.liveDraw(page, (ctx) => drawStroke(ctx, s, true), [x0 - m, y0 - m, x1 + m, y1 + m]);
+    const cut = slipCut(s), sd = cut ? { ...s, pts: s.pts.slice(0, s.pts.length - cut * 3) } : s; // 떼며 미끄러진 끝은 쓰는 중에도 안 그려요
+    this.liveDraw(page, (ctx) => drawStroke(ctx, sd, true), [x0 - m, y0 - m, x1 + m, y1 + m]);
   }
 
   // 형광펜 쓰는 중: 완성본처럼 본문·펜 글씨 밑(곱하기)에 깔리는 전용 캔버스에, 새로 그은 부분만 이어 그려요.
@@ -2925,6 +2927,32 @@ function smoothPressure(pts) {
 //  1) 거의 같은 자리에 몰린 점은 하나로 (멈추며 뗄 때 끝에 점이 몰려 방향이 흔들렸어요)
 //  2) 끝에서 진행 방향과 크게 꺾이거나 되돌아온 짧은 점은 빼요 (그 자리에서 선이 잘록해졌다 뭉쳐 보였어요)
 export const cleanPenEndForTest = (pts) => cleanPenEnd(pts); // 점검용
+// 펜을 떼며 미끄러진 끝 (12/7 볼펜 끝 삐침, 앱 lumenSlipTail 과 같음): 쓰는 중에 바로 알아보고 그리지도, 저장하지도 않아요 (쓰는 중 = 뗀 뒤).
+// 끝의 짧은 꼬리(펜 굵기 w 이하)가 ① 앞 구간 최대 힘의 60% 아래로 힘이 빠지고 ② 쓰던 방향에서 30° 넘게 비껴가면 미끄러짐.
+// 힘을 준 채 꺾는 획(ㄱ)·작은 원은 그대로. 그리는 방식은 그대로라 예전 글씨는 안 바뀌어요. 돌려주는 값 = 끝에서 뺄 점 수
+export function slipTail(p, w) {
+  const n = p.length / 3;
+  if (n < 5 || !(w > 0)) return 0;
+  const X = (i) => p[i * 3], Y = (i) => p[i * 3 + 1], Z = (i) => p[i * 3 + 2], dist = (i, j) => Math.hypot(X(j) - X(i), Y(j) - Y(i));
+  let best = 0, tl = 0;
+  for (let k = 1; k <= Math.min(10, n - 3); k++) {
+    const a = n - 1 - k;
+    tl += dist(a, a + 1);
+    if (tl > w) break;
+    let b = a, d = 0, pRef = Z(a);
+    while (b > 0 && d < w * 0.8) { d += dist(b - 1, b); b--; pRef = Math.max(pRef, Z(b)); }
+    if (d < w * 0.8) break; // 너무 짧은 획은 판단 안 해요
+    let low = true;
+    for (let m = a + 1; m < n; m++) if (Z(m) >= pRef * 0.6) { low = false; break; }
+    if (!low) continue;
+    const rx = X(a) - X(b), ry = Y(a) - Y(b), rl = Math.hypot(rx, ry), tx = X(n - 1) - X(a), ty = Y(n - 1) - Y(a), tlen = Math.hypot(tx, ty);
+    const cos = tlen < 1e-6 || rl < 1e-6 ? -1 : (rx * tx + ry * ty) / (rl * tlen);
+    if (cos < 0.866) best = k;
+  }
+  return best;
+}
+const slipW = (s) => (s.w || 2) * 1.25; // 펜 굵기(종이 단위, 그릴 때 size 와 같음)
+const slipCut = (s) => (s.tool === 'pen' && !s.sh ? slipTail(s.pts, slipW(s)) : 0);
 function cleanPenEnd(pts) {
   if (pts.length < 4) return pts;
   const gap = REF_SIZE * 0.12, out = [pts[0]];

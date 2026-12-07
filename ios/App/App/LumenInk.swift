@@ -217,6 +217,35 @@ private func lumenParamsBody(_ st: LumenPenStyle, _ v: (LumenPenOption) -> Doubl
 }
 
 /// 펜 획 → 종이 단위 외곽선 경로 (웹의 drawStroke 와 같은 계산)
+/// 펜을 떼며 미끄러진 끝 (12/7 볼펜 끝 삐침): 쓰는 중에 바로 알아보고 그리지도, 저장하지도 않아요 (쓰는 중 = 뗀 뒤).
+/// 끝의 짧은 꼬리(펜 굵기 w 이하)가 ① 앞 구간 최대 힘의 60% 아래로 힘이 빠지고 ② 쓰던 방향에서 30° 넘게 비껴가면 미끄러짐으로 봐요.
+/// 힘을 준 채 꺾는 획(ㄱ)·작은 원은 그대로예요. 그리는 방식은 그대로라 예전 글씨는 안 바뀌어요. 웹 slipTail 과 같음
+func lumenSlipTail(_ p: [SIMD3<Double>], w: Double) -> Int {
+    let n = p.count
+    if n < 5 || w <= 0 { return 0 }
+    func dist(_ i: Int, _ j: Int) -> Double { hypot(p[j].x - p[i].x, p[j].y - p[i].y) }
+    var best = 0, tl = 0.0
+    var k = 1
+    while k <= min(10, n - 3) {
+        let a = n - 1 - k
+        tl += dist(a, a + 1)
+        if tl > w { break }
+        var b = a, d = 0.0, pRef = p[a].z
+        while b > 0 && d < w * 0.8 { d += dist(b - 1, b); b -= 1; pRef = max(pRef, p[b].z) }
+        if d < w * 0.8 { break } // 너무 짧은 획은 판단 안 해요
+        var low = true
+        for m in (a + 1)..<n where p[m].z >= pRef * 0.6 { low = false; break }
+        if low {
+            let rx = p[a].x - p[b].x, ry = p[a].y - p[b].y, rl = hypot(rx, ry)
+            let tx = p[n - 1].x - p[a].x, ty = p[n - 1].y - p[a].y, tlen = hypot(tx, ty)
+            let cos = tlen < 1e-6 || rl < 1e-6 ? -1 : (rx * tx + ry * ty) / (rl * tlen)
+            if cos < 0.866 { best = k }
+        }
+        k += 1
+    }
+    return best
+}
+
 func lumenCleanPenEnd(_ pts: [SIMD3<Double>]) -> [SIMD3<Double>] {
     if pts.count < 4 { return pts }
     let gap = REF_SIZE * 0.12
@@ -1006,6 +1035,12 @@ final class WebInkOverlay: UIView {
     private let hlClip = CALayer()
     var config = WebInkConfig()
     private(set) var pts: [SIMD3<Double>] = []
+    /// 그리고 넘겨줄 점: 펜은 떼며 미끄러진 끝을 빼요 (쓰는 중에도 똑같이 빼서, 뗄 때 모양이 안 바뀌어요)
+    var keptPts: [SIMD3<Double>] {
+        if config.tool == .highlighter || shaped { return pts }
+        let c = lumenSlipTail(pts, w: config.width * Double(config.scale) * 1.25)
+        return c > 0 ? Array(pts.dropLast(c)) : pts
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1136,7 +1171,7 @@ final class WebInkOverlay: UIView {
         if config.tool != .highlighter, !pts.isEmpty {
             // 펜을 뗀 뒤 모양(끝 가늘어짐 포함)으로 바꿔 둬요. 웹이 그린 선과 똑같아서 넘어갈 때 달라 보이지 않아요
             var flat: [Double] = []
-            for p in pts { flat += [p.x, p.y, p.z] }
+            for p in keptPts { flat += [p.x, p.y, p.z] }
             let st = LumenStroke(tool: config.tool, style: config.style, opts: drawOpts, color: config.color,
                                  width: config.width * Double(config.scale), pts: flat)
             l.path = lumenPenPath(st, live: false)
@@ -1234,7 +1269,7 @@ final class WebInkOverlay: UIView {
     private func redraw(predicted: [SIMD3<Double>]) {
         // 화면 좌표 그대로 그려요: 굵기만 종이 배율을 곱하면 웹에서 그린 것과 같은 모양
         var flat: [Double] = []
-        for p in pts + predicted { flat += [p.x, p.y, config.tool == .highlighter ? 0.5 : p.z] }
+        for p in keptPts + predicted { flat += [p.x, p.y, config.tool == .highlighter ? 0.5 : p.z] }
         let s = LumenStroke(tool: config.tool, style: config.style, opts: drawOpts, color: config.color,
                             width: config.width * Double(config.scale), pts: flat)
         CATransaction.begin(); CATransaction.setDisableActions(true)

@@ -662,7 +662,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     // 시뮬레이터 점검용 (12/7): `simctl spawn booted notifyutil -p lumen.hl1|hl2|hl3|diag` 로 펜슬 없이 형광펜 획을 그려요
     private func hlTestObserve() {
         let c = CFNotificationCenterGetDarwinNotifyCenter()
-        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso"] {
+        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso", "lumen.pen", "lumen.pen2"] {
             CFNotificationCenterAddObserver(c, Unmanaged.passUnretained(self).toOpaque(), { _, obs, name, _, _ in
                 guard let obs, let name else { return }
                 let me = Unmanaged<PencilBridgeViewController>.fromOpaque(obs).takeUnretainedValue()
@@ -690,12 +690,44 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         case "lumen.hl2":
             let pts = line(CGPoint(x: cx, y: cy - 150), CGPoint(x: cx + 20, y: cy + 150))
             inkBegin(pts[0]); for p in pts.dropFirst() { inkMove([p], []) }
-        case "lumen.hl3": inkEnd()
+        case "lumen.hl3": inkEnd(); inkOverlay.onHold = { [weak self] pts in self?.handleHold(pts) }
         case "lumen.many":
             for j in 0..<24 {
                 let y = cy - 160 + CGFloat(j % 12) * 26, dx = CGFloat(j / 12) * 40
                 let pts = line(CGPoint(x: cx - 260 + dx, y: y), CGPoint(x: cx + 220 + dx, y: y + 30))
                 inkBegin(pts[0]); for p in pts.dropFirst() { inkMove([p], []) }; inkEnd()
+            }
+        case "lumen.pen2": // 쓰는 중에서 멈춤 (뗀 뒤와 같은지 보려고, lumen.hl3 으로 떼요)
+            let w = inkConfig.width * Double(inkConfig.scale) * 1.25, x = Double(cx) - 250, y0 = Double(cy) + 40
+            var b = (0...40).map { i in SIMD3(x, y0 + Double(i), 0.4) }
+            b += [SIMD3(x + w * 0.3, y0 + 40 + w * 0.25, 0.15), SIMD3(x + w * 0.65, y0 + 40 + w * 0.35, 0.06)]
+            inkOverlay.onHold = nil // 멈춰 있는 동안 도형으로 안 바뀌게
+            inkBegin(b[0]); for q in b.dropFirst() { inkMove([q], []) }
+        case "lumen.pen":
+            // 볼펜 끝 미끄러짐 (12/7): 세로획 끝에서 힘이 빠지며 옆으로 비껴감 · 힘 준 채 튕김 · ㄱ · 작은 원
+            let w = inkConfig.width * Double(inkConfig.scale) * 1.25
+            func stroke(_ body: [SIMD3<Double>]) { inkBegin(body[0]); for q in body.dropFirst() { inkMove([q], []) }; inkEnd() }
+            for j in 0..<6 {
+                let x = Double(cx) - 250 + Double(j) * 40, y0 = Double(cy) - 120
+                var b = (0...40).map { i in SIMD3(x, y0 + Double(i), 0.4) }
+                let side = j % 2 == 0 ? 1.0 : -1.0
+                if j < 4 { b += [SIMD3(x + side * w * 0.3, y0 + 40 + w * 0.25, 0.15), SIMD3(x + side * w * 0.65, y0 + 40 + w * 0.35, 0.06), SIMD3(x + side * w * 0.8, y0 + 40 + w * 0.3, 0.05)] }
+                else { b += [SIMD3(x + side * w * 0.4, y0 + 40 + w * 0.3, 0.38), SIMD3(x + side * w * 0.9, y0 + 40 + w * 0.5, 0.36)] } // 힘 준 채 튕김: 남아요
+                stroke(b)
+            }
+            // ㄱ
+            do {
+                let x0 = Double(cx) + 20, y0 = Double(cy) - 120
+                var b = (0...50).map { i in SIMD3(x0 + Double(i), y0, 0.4) }
+                b += (1...40).map { i in SIMD3(x0 + 50, y0 + Double(i), 0.4) }
+                b += [SIMD3(x0 + 50, y0 + 41, 0.1)]
+                stroke(b)
+            }
+            // 작은 원 (힘 준 채)
+            do {
+                let ox = Double(cx) + 150, oy = Double(cy) - 100, r = 12.0
+                let b = (0...60).map { i -> SIMD3<Double> in let t = Double(i) / 60 * 2.1 * .pi; return SIMD3(ox + r * cos(t), oy + r * sin(t), 0.4) }
+                stroke(b)
             }
         case "lumen.lasso":
             let pts = (0...60).map { i -> SIMD3<Double> in let t = Double(i) / 60 * 2 * .pi * 1.05; return SIMD3(Double(cx) + 300 * cos(t), Double(cy) + 200 * sin(t), 0.5) }
@@ -732,7 +764,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         if relaying { relay("up", [inkLastPoint ?? SIMD3(0, 0, 0.5)]); relaying = false; return }
         do {
             let q: Double = inkOverlay.shaped ? 100 : 10 // 도형(원)은 더 촘촘하게 (확대 시 지글거림)
-            let pts = inkOverlay.pts.map { [($0.x * q).rounded() / q, ($0.y * q).rounded() / q, ($0.z * 100).rounded() / 100] }
+            let pts = inkOverlay.keptPts.map { [($0.x * q).rounded() / q, ($0.y * q).rounded() / q, ($0.z * 100).rounded() / 100] }
             guard let data = try? JSONSerialization.data(withJSONObject: pts), let json = String(data: data, encoding: .utf8) else { inkOverlay.clear(); return }
             // 웹이 노트에 넣어 다시 그린 다음에 지워서 깜빡이지 않게
             let shaped = inkOverlay.shaped
