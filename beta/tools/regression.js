@@ -631,6 +631,27 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     undo(); await settle();
     return ok || '인용이 안 골라짐';
   });
+  await check('올가미로 인용+글씨 옮기기(12/8): 새 앱에서도 인용이 섞이면 글씨를 앱 판에서 빼고 웹이 찍은 한 장으로 같이 끌어요 · 글씨만이면 앱 판에서 그대로', async () => {
+    const P = window.__lumenibPaper, pg = P.pages[0], sel0 = P.selection;
+    const had = window.webkit, nc = P.nativeCanvas, nx = P.nativeSelX, msgs = [];
+    const s1 = { tool: 'pen', pts: [10, 10, 0.5, 20, 10, 0.5], c: '#000', w: 2, t: 1 };
+    window.webkit = { messageHandlers: { lumenibCanvas: { postMessage: (m) => msgs.push(m) }, lumenibSelXform: { postMessage: (m) => msgs.push(m) } } };
+    try {
+      P.nativeCanvas = true; P.nativeSelX = true;
+      const c = P.note.citations[0];
+      if (!c) return '인용이 없어요';
+      P.selection = { page: 0, set: new Set([s1]), cites: new Set([c]), box: [10, 10, 300, 200], poly: null, hit: new Set(), full: null, ex: false };
+      const k1 = { kind: 'move', x0: 0, y0: 0, dx: 0, dy: 0 };
+      P.selOpBegin(pg, k1);
+      if (k1.xids || !P.selection.ex) return '인용이 섞였는데 글씨를 앱 판에서 따로 옮겨요 (끄는 동안 인용과 어긋나요)';
+      P.selection = { page: 0, set: new Set([s1]), cites: new Set(), box: [10, 10, 20, 10], poly: null, hit: new Set(), full: null, ex: false };
+      const k2 = { kind: 'move', x0: 0, y0: 0, dx: 0, dy: 0 };
+      P.selOpBegin(pg, k2);
+      if (!k2.xids || P.selection.ex) return '글씨만 고르면 앱 판 안에서 옮겨야 해요 (형광펜 색)';
+    } finally { window.webkit = had; P.nativeCanvas = nc; P.nativeSelX = nx; P.selection = sel0; }
+    P.clearSelection(); await settle();
+    return true;
+  });
 
   await check("올가미로 인용 위 글씨를 고른 뒤 '글씨만' → 글씨만 옮겨지고 인용은 그대로 · '인용 포함'으로 되돌리기", async () => {
     se.scrollTop = 0; await wait(100);
@@ -2329,6 +2350,15 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       const vc = $('.bt-v .vc');
       return (vc && getComputedStyle(vc).paddingBottom === '4px') || '대조 줄 아래 여백이 4가 아니에요';
     } finally { S.settings.trCmp = keep; S.saveSettings(); window.__lumenibGo?.('home'); await wait(300); }
+  });
+  await check('구독 상태·글꼴(12/8): 앱으로 돌아오면 상태를 다시 물어봄 · 성경 명조 글꼴은 다 받을 때까지 고딕으로 먼저 안 그림(display=block)', async () => {
+    const l = [...document.querySelectorAll('link[href*="fonts.googleapis.com"]')].find((e) => e.href.includes('Noto+Serif+KR'));
+    if (!l || !l.href.includes('display=block')) return '성경 명조 글꼴이 display=block 으로 따로 불러지지 않아요 (처음에 고딕 → 명조로 바뀌어 보여요)';
+    const had = window.webkit, msgs = [];
+    window.webkit = { messageHandlers: { lumenibStore: { postMessage: (m) => msgs.push(m) } } };
+    try { document.dispatchEvent(new Event('visibilitychange')); } finally { window.webkit = had; }
+    if (document.visibilityState === 'visible' && !msgs.some((m) => m.action === 'status')) return '앱으로 돌아와도 구독 상태를 다시 안 물어봐요';
+    return true;
   });
   await check('멤버십(12/8): 웹은 안내만(가입 단추 없음) · 앱 결제 통로가 있으면 [멤버십 가입] → 연간/월간 고르기 · App Store 가격 그대로 · 자동 갱신 안내 · 구매 복원 · 약관 · 개인정보 → 사면 이용 중 · 멤버십 화면(다음 결제일 · 결제 금액 · 구독 관리)', async () => {
     const wk0 = window.webkit, had = !!wk0?.messageHandlers?.lumenibStore, keep = localStorage.getItem('lumenib.membership');
