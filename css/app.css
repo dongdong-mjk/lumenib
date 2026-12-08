@@ -65,8 +65,9 @@
   color-scheme: dark;
 }
 
-/* .force-light: 다크 화면 안에서도 라이트 토큰으로 고정 (피그마 모드 Light 고정 레이어, 11/26) */
-:root[data-theme="light"], .force-light {
+/* .force-light: 다크 화면 안에서도 라이트 토큰으로 고정 (피그마 모드 Light 고정 레이어, 11/26)
+   노트 영역(오른쪽 노트 패널 · 펜 툴바 설정 창)은 모드와 상관없이 라이트 (12/8 민정님) */
+:root[data-theme="light"], .force-light, .right-panel.note, .tb-menu {
   --bg-app: #f7f7f7; /* 피그마 bg/app (12/8) */
   --bg-panel: #ffffff; /* 피그마 bg/panel (12/8) */
   --bg-panel-inset: #f5f5f5; /* 피그마 bg/panel-inset (12/8) */
@@ -441,7 +442,7 @@ button { touch-action: manipulation; }
 .page canvas.hllive { pointer-events: none; } /* 쓰는 중 형광펜: 곱하기(위 규칙)로 글씨 밑에 깔린 것처럼 */
 .page canvas.hlfade { pointer-events: none; transition: opacity .16s linear; }
 .passage-block { position: absolute; left: 18.7px; right: 18.7px; top: 32px; } /* 노트 위 여백 (12/4 민정님: 11.2 → 32, js/ink.js PAPER_TOP과 같이) */
-.passage-block h4 { margin: 0 0 8px; font-size: 17px; line-height: 26px; font-weight: 600; color: #111; }
+.passage-block h4 { margin: 0 0 8px; font-size: 16px; line-height: 24px; font-weight: 600; color: #111; }
 .passage-verses { background: #f5f5f5; border-radius: 14px; padding: 12px; font-size: 13px; line-height: 18px; color: #222; display: flex; flex-direction: column; gap: 4px; }
 .passage-verses .row { display: flex; gap: 7.5px; }
 .passage-verses .vn { flex: none; width: 20.6px; color: #6b6b6b; font-family: var(--font-ui); font-weight: 600; font-size: 12px; letter-spacing: 0; text-align: center; } /* 구절 번호: 성경 목록·본문 고르기와 같은 Wanted Sans 굵게 (12/4) */
@@ -1057,7 +1058,7 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.12); }
 .st-ok[disabled] { background: var(--bg-button-2); color: var(--icon-disabled, var(--text-disabled)); }
 .st-hbtn:active { opacity: .7; }
 .st-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; margin: 0 -20px; padding: 0 20px; }
-.st-body { padding-bottom: 32px; display: flex; flex-direction: column; gap: 24px; }
+.st-body { padding-bottom: 32px; display: flex; flex-direction: column; gap: 40px; } /* 그룹 사이 40 (12/8 피그마 v6 내용) */
 .st-acct-card { padding: 4px; }
 .st-ver { font-size: 13px; line-height: 18px; color: var(--text-tertiary); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .st-val-p { color: var(--text-primary); }
@@ -1201,7 +1202,7 @@ button.st-row:active { background: var(--bg-hover); }
 .ch-chev { flex: none; width: 8px; height: 8px; background: var(--icon-secondary); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M2.5 1 5.5 4l-3 3' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M2.5 1 5.5 4l-3 3' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat; }
 .ch-note-row:active { background: var(--bg-hover); }
 
-.force-light { color: var(--text-primary); color-scheme: light; }
+.force-light, .right-panel.note, .tb-menu { color: var(--text-primary); color-scheme: light; }
 
 /* 위 탭 바·설정 버튼을 앱이 그릴 때(.native-top): 웹 것은 자리만 지키고 안 보여요 (11/26) */
 .native-top .home-nav .home-tabs, .native-top .home-nav [data-act="settings"] { visibility: hidden; }
@@ -1355,12 +1356,12 @@ button.st-row:active { background: var(--bg-hover); }
 .pb-edit[hidden], .pb-ref[hidden] { display: none; }
 .pb-edit:active, .pb-edit[data-pop-open] { background: #e8e8e8; } /* 종이는 늘 밝아서 라이트 button-1 → 눌림 button-2 (12/8 secondary 라운드 S) */
 /* 본문 제목 누르면 성경으로 (인용 제목과 같은 방식): 글자는 아래 본문 제목이 보이고, 단추는 겹쳐서 화살표만 더해요 */
-.pb-ref { position: absolute; left: 12.7px; height: 34px; padding: 0 6px; gap: 6px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 17px; font-weight: 600; color: #111; white-space: nowrap; pointer-events: auto; }
+.pb-ref { position: absolute; left: 12.7px; height: 34px; padding: 0 6px; gap: 6px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 16px; font-weight: 600; color: #111; white-space: nowrap; pointer-events: auto; } /* 피그마 Passage Block 제목 Callout(Emphasize) 16/24 (12/8) */
 .pb-ref span { color: transparent; }
 .pb-ref:active { background: rgba(0, 0, 0, 0.05); }
 /* 편집 미리 보기 (12/4 피그마 B·C): 본문 칸과 같은 자리·모양, 고치는 본문은 점선 */
 .pb-editor { position: absolute; left: 18.7px; right: 18.7px; top: 32px; pointer-events: none; }
-.pb-editor h4 { margin: 0 0 8px; font-size: 17px; line-height: 26px; font-weight: 600; color: #111; }
+.pb-editor h4 { margin: 0 0 8px; font-size: 16px; line-height: 24px; font-weight: 600; color: #111; }
 .passage-verses.pe-dash { background: #fff; border: 1px dashed #d4d4d4; padding: 11px; }
 .pe-slot { height: 72px; border: 1px dashed #111; border-radius: 14px; background: #fff; display: grid; place-items: center; font-size: 13px; color: #6b6b6b; }
 .passage-verses.pb-flash { animation: pb-flash 2s ease-out; }

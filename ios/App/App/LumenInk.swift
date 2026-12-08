@@ -755,6 +755,7 @@ final class LumenPenSettingsViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        overrideUserInterfaceStyle = .light // 노트 영역(펜 툴바 설정 창)은 늘 라이트 (12/8 민정님)
         view.backgroundColor = .white // 앱의 라이트/다크를 따라가요
         view.tintColor = .label // 디자인 규칙: 포인트 색 없이 검정(다크는 흰색)
         stack.axis = .vertical
@@ -1324,6 +1325,7 @@ final class LumenSizeSliderViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        overrideUserInterfaceStyle = .light // 노트 영역(펜 툴바 설정 창)은 늘 라이트 (12/8 민정님)
         view.backgroundColor = .white
         view.tintColor = .label // 디자인 규칙: 포인트 색 없이 검정(다크는 흰색)
         let title = UILabel(); title.text = titleText; title.font = .systemFont(ofSize: 15, weight: .semibold); title.textColor = .lumenTextPrimary

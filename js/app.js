@@ -234,7 +234,7 @@ function openPop(anchor, cls, html, bind) {
   closePop();
   const r = anchor.getBoundingClientRect();
   const el = document.createElement('div');
-  el.className = 'pop ' + cls;
+  el.className = 'pop ' + cls + (anchor.closest('.right-panel.note, .toolbar') ? ' force-light' : ''); // 노트 영역에서 뜬 메뉴는 늘 라이트 (12/8)
   el.innerHTML = html;
   el.style.top = Math.round(r.bottom + 6) + 'px';
   el.style.right = Math.round(Math.max(12, innerWidth - r.right)) + 'px';
