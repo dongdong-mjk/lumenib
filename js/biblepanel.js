@@ -25,6 +25,18 @@ export function pickTr(id) {
   return true;
 }
 // 구절 줄: 기본 글 + (대조가 켜져 있으면) 아래 작은 세리프 줄
+// 구절 누르기 규칙 하나로 (12/8 민정님: 성경 탭은 1→2→3을 누르면 3부터 다시 시작하던 것) — 노트 왼쪽 성경 · 성경 탭이 같이 써요.
+//  고른 게 없으면 그 절만 · 범위 밖 절 = 그 절까지 넓히기 · 하나만 고른 절을 다시 누르면 해제
+//  끝 절을 다시 누르면 그 절만 빼기 · 가운데 절 = 가까운 쪽 끝을 그 절로 (위쪽이면 그 절부터, 아래쪽이면 그 절까지)
+export function nextVerseSel(s, n) {
+  if (!s) return { from: n, to: n };
+  if (n < s.from || n > s.to) return { from: Math.min(s.from, n), to: Math.max(s.to, n) };
+  if (s.from === s.to) return null;
+  if (n === s.to) return { from: s.from, to: n - 1 };
+  if (n === s.from) return { from: n + 1, to: s.to };
+  if (n - s.from < s.to - n) return { from: n, to: s.to };
+  return { from: s.from, to: n };
+}
 export const verseBodyHTML = (t, c) => `<span class="vb"><span class="vt">${esc(t)}</span>${c ? `<span class="vc">${esc(c)}</span>` : ''}</span>`;
 
 
@@ -335,14 +347,8 @@ export class BiblePanel {
       // 누르는 대로 이어서 골라요 (11/21): 9 → 10 → 11 을 누르면 9–11.
       //  고른 범위 밖 절 = 그 절까지 넓히기, 끝 절을 다시 누르면 그 절만 빼기, 하나만 고른 절을 다시 누르면 해제
       //  가운데 절 = 가까운 쪽 끝을 그 절로 옮기기: 위쪽 절이면 그 절부터, 아래쪽 절이면 그 절까지 (12/4 민정님: 위를 짧게 하기가 안 되던 것)
-      const s = this.sel, t0 = s?.tr || tr;
-      if (!s) this.sel = { from: n, to: n, tr };
-      else if (n < s.from || n > s.to) this.sel = { from: Math.min(s.from, n), to: Math.max(s.to, n), tr: t0 };
-      else if (s.from === s.to) this.sel = null;
-      else if (n === s.to) this.sel = { from: s.from, to: n - 1, tr: t0 };
-      else if (n === s.from) this.sel = { from: n + 1, to: s.to, tr: t0 };
-      else if (n - s.from < s.to - n) this.sel = { from: n, to: s.to, tr: t0 };
-      else this.sel = { from: s.from, to: n, tr: t0 };
+      const next = nextVerseSel(this.sel, n);
+      this.sel = next && { ...next, tr: this.sel?.tr || tr };
       if (!this.paintSel()) this.render({ keepScroll: true });
       this.o.onChange?.();
     });

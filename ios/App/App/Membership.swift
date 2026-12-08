@@ -122,6 +122,11 @@ final class Membership {
             prods[id] = d
         }
         var msg: [String: Any] = ["status": status, "products": prods]
+        // 어느 나라 스토어 가격인지 (12/8 민정님: 한국 가격인데 달러로 나옴 → 베타 점검 줄에 보여 줘요)
+        var store: [String: Any] = [:]
+        if let sf = await Storefront.current { store["country"] = sf.countryCode }
+        if let p = products.values.first { store["currency"] = p.priceFormatStyle.currencyCode }
+        if !store.isEmpty { msg["store"] = store }
         if let event { msg["event"] = event }
         guard let data = try? JSONSerialization.data(withJSONObject: msg), let s = String(data: data, encoding: .utf8) else { return }
         send("window.lumenibStore && window.lumenibStore(\(s))")

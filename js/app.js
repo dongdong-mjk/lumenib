@@ -4,7 +4,7 @@ import { icon, esc, toast, toastAction, copyText, firstCho, todayISO, fmtFull, f
 import * as B from './bible.js';
 import * as S from './store.js';
 import { Paper, tool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE, MODERN_WEBKIT } from './ink.js';
-import { BiblePanel, trBase, trCmp, trChipHTML, trMenuItems, pickTr, verseBodyHTML } from './biblepanel.js';
+import { BiblePanel, trBase, trCmp, trChipHTML, trMenuItems, pickTr, verseBodyHTML, nextVerseSel } from './biblepanel.js';
 // 역본 메뉴 (12/8): 웹 메뉴로 띄워요 (기본 역본 · 대조 역본 머리글과 부제가 있어서). 고르면 onDone()
 function openTrMenu(anchor, onDone) { openMenu(anchor, trMenuItems(), (id) => { if (pickTr(id)) { track('tr_' + id.replace(':', '_')); onDone(); } }); }
 import { screen as trackScreen, track, tag, isTracking, trackingPref, setTrackingPref } from './analytics.js';
@@ -137,6 +137,13 @@ window.lumenibCtl = (act, val) => { // 앱 컨트롤을 바꾸면 같은 웹 단
   if (el.classList.contains('st-toggle')) { if (el.classList.contains('on') !== !!val) el.closest('.st-row')?.click(); return; }
   el.querySelectorAll('button')[val]?.click();
 };
+// 막이 겹치면(설정 시트 위 가입 안내 등) 웹은 막 두 장이 겹쳐 더 어두운데, 헤더 줄은 앱 막 한 장이라 밝게 떠 보였어요 (12/8 민정님).
+// 앱 막 진하기를 겹친 장 수만큼: 1 − (1 − a)^n
+function stackDim(css, n) {
+  const m = /rgba?\(([^)]+)\)/.exec(css || ''); if (!m || n < 2) return css;
+  const [r, g, b, a = 1] = m[1].split(',').map((x) => parseFloat(x));
+  return `rgba(${r}, ${g}, ${b}, ${+(1 - Math.pow(1 - a, n)).toFixed(3)})`;
+}
 function sendTopBar() {
   const nav = app.querySelector('.home-nav'), tabs = nav?.querySelector('.home-tabs');
   const gear = nav?.querySelector('[data-act="settings"]');
@@ -172,7 +179,7 @@ function sendTopBar() {
     const cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim();
     m = {
       winLeft: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--win-left')) || 0,
-      dim: dimH ? v('--bg-dim') : '', dimH, dimFade: dimOut,
+      dim: dimH ? stackDim(v('--bg-dim'), overlay.querySelectorAll('.dim.ndim:not(.out):not(.clear)').length) : '', dimH, dimFade: dimOut,
       show: true, box: tabs ? R(tabs) : null, gear: gear ? R(gear) : null, dark: document.documentElement.dataset.theme === 'dark',
       // 오른쪽 아이콘 버튼 전부 (노트 쓰기 · 검색 · 설정): 앱이 같은 유리 버튼으로 그려요 (11/26)
       icons: nativeGlass ? glass.map((b) => {
@@ -1102,6 +1109,7 @@ function syncLine() {
   }[s.status] || '';
 }
 // 설정 행 하나: 제목 + 설명 + 오른쪽(값 ›, 토글, 버튼)
+const betaGroup = (rows) => (rows.length ? stGroup('베타 점검', rows) : '');
 const stRow = ({ act = '', title, sub = '', value = '', chev = false, toggle = null, btn = '', btnAct = '', primary = false, cls = '' }) => `
   <${act || toggle !== null ? 'button' : 'div'} class="st-row ${cls}"${act ? ` data-act="${act}"` : ''}${toggle !== null ? ` role="switch" aria-checked="${toggle}"` : ''}>
     <span class="st-rt"><span class="st-rtt">${title}</span>${sub ? `<span class="st-rts">${sub}</span>` : ''}</span>
@@ -1141,6 +1149,12 @@ const ST_TITLE = {
 const ST_PARENT = { membership: 'root', account: 'root', name: 'account', pencil: 'root', 'reading-books': 'root', terms: 'root', privacy: 'root', bible: 'root', licenses: 'root' };
 const ST_OLD = { 'account-info': 'account', reading: 'root', display: 'root', help: 'root' }; // 예전 페이지 이름 (점검 · 처음 안내 다시 보기)
 const ST_ICON_CHECK = '<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11.5 9.2 15.5 17 7"/></svg>';
+// 약관 · 개인정보 처리방침을 다른 창 위에서 열 때 (12/8 민정님: 닫기가 맨 아래에만 있어 당황스러움)
+// 설정 하위 화면과 같은 시트: 위 왼쪽 〈 로 닫아요 (아래 확인 단추 없음)
+function openLegalSheet(title, html) {
+  modal(`<div class="st-sheet st-legal-sheet" role="dialog" aria-label="${esc(title)}"><header class="st-head"><button class="st-hbtn st-back" data-back aria-label="닫기">${ST_ICON_BACK}</button><h2>${esc(title)}</h2><span class="st-hsp"></span></header><div class="st-scroll"><article class="st-legal">${html}</article></div></div>`,
+    (d, close) => d.querySelector('[data-back]').addEventListener('click', close));
+}
 const ST_ICON_BACK = '<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 4.5 7 11l6.5 6.5"/></svg>';
 const INQUIRY_EMAIL = 'lumenib.info@gmail.com';
 // 문의하기 (12/8): 메일 쓰기 창에 앱 버전 · 기기 · iPadOS 버전을 미리 넣어요. 메일 앱이 안 열리면 주소를 복사해요
@@ -1251,7 +1265,7 @@ function openMembershipJoin(onDone, head) {
         <div class="ms-links"><button class="btn btn-s btn-text" data-ms="restore">구매 복원</button><button class="btn btn-s btn-text" data-ms="terms">이용약관</button><button class="btn btn-s btn-text" data-ms="privacy">개인정보 처리방침</button></div>
         <div class="modal-col"><button class="btn btn-l btn-primary${busy ? ' busy' : ''}" data-ms="buy"${ok && !busy ? '' : ' disabled'}>${planWord(plan)} 멤버십 시작하기</button><button class="btn btn-l btn-text" data-ms="later">다음에 할게요</button></div>`;
       m.querySelectorAll('[data-plan]').forEach((b) => b.addEventListener('click', () => { plan = b.dataset.plan; draw(); }));
-      const legal = (t, h) => modal(`<div class="modal content st-legal-modal"><h3>${t}</h3><article class="st-legal">${h}</article><div class="modal-actions"><button class="btn btn-primary" data-a="ok">확인</button></div></div>`, (d2, c2) => d2.querySelector('[data-a="ok"]').addEventListener('click', c2));
+      const legal = openLegalSheet;
       m.querySelector('[data-ms="terms"]').addEventListener('click', () => legal('이용약관', L.TERMS()));
       m.querySelector('[data-ms="privacy"]').addEventListener('click', () => legal('개인정보 처리방침', L.PRIVACY()));
       m.querySelector('[data-ms="later"]').addEventListener('click', () => { track('membership_join_later'); close(); });
@@ -1322,7 +1336,10 @@ function SettingsScreen(arg = {}) {
           stRow({ act: 'go-bible', title: '성경 본문 저작권', value: '개역한글', chev: true }),
           stRow({ act: 'go-licenses', title: '오픈소스 라이선스', chev: true }),
         ])
-        + (IS_BETA && !FREE_LIMIT_ENABLED ? stGroup('베타 점검', [stRow({ act: 'free-test', title: `무료 노트 ${FREE_NOTES}개 제한 시험`, sub: '이 기기에서만 켜져요. 출시 전까지 다른 사람에게는 꺼져 있어요.', toggle: freeLimitTest() })]) : '')
+        + (IS_BETA ? betaGroup([
+          ...(!FREE_LIMIT_ENABLED ? [stRow({ act: 'free-test', title: `무료 노트 ${FREE_NOTES}개 제한 시험`, sub: '이 기기에서만 켜져요. 출시 전까지 다른 사람에게는 꺼져 있어요.', toggle: freeLimitTest() })] : []),
+          ...(M.canBuy() ? [stRow({ title: 'App Store 나라', sub: '결제 가격은 이 나라 스토어 기준으로 Apple이 정해요.', value: M.storeInfo() ? `${M.storeInfo().country || '?'} · ${M.storeInfo().currency || '?'}` : (M.productsLoaded() ? '앱 업데이트 필요' : '불러오는 중') })] : []),
+        ]) : '')
         + `<section class="st-group"><div class="st-card st-app"><i class="st-logo" aria-hidden="true"></i><span class="st-rt"><span class="st-pname">lumenib 루메닙</span><span class="st-rts">말씀의 빛을 필기로 남기다</span><span class="st-ver">${esc(versionLine())}</span>${IS_BETA && S.storeInfo ? `<span class="st-ver st-diag">${esc(S.storeInfo())}${C.currentUser() && C.downloadInfo ? ' · ' + esc(C.downloadInfo()) : ''}</span>` : ''}</span></div></section>`;
     },
     account() {
@@ -1552,7 +1569,7 @@ function OnboardingScreen(arg = {}) {
     app.querySelector('[data-a="next"]')?.addEventListener('click', () => { if (i >= last) finish(); else { i++; render(); } });
     app.querySelector('[data-a="skip"]')?.addEventListener('click', finish);
     app.querySelector('[data-a="later"]')?.addEventListener('click', finish);
-    app.querySelector('[data-a="privacy"]')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); modal(`<div class="modal content st-legal-modal"><h3>개인정보 처리방침</h3><article class="st-legal">${L.PRIVACY()}</article><div class="modal-actions"><button class="btn btn-primary" data-a="ok">확인</button></div></div>`, (d, close) => d.querySelector('[data-a="ok"]').addEventListener('click', close)); });
+    app.querySelector('[data-a="privacy"]')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openLegalSheet('개인정보 처리방침', L.PRIVACY()); });
     const agree = app.querySelector('[data-a="agree"]');
     agree?.addEventListener('change', () => app.querySelectorAll('[data-p]').forEach((b) => { b.disabled = !agree.checked; }));
     app.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', async () => {
@@ -1823,11 +1840,8 @@ function BibleScreen(arg = {}) {
     }
   }
   function tapVerse(n, tr = trBase()) {
-    const s = st.sel;
-    if (!s) setSel({ from: n, to: n, tr });
-    else if (s.from === s.to && s.from === n) setSel(null);
-    else if (s.from === s.to) setSel({ from: Math.min(s.from, n), to: Math.max(s.from, n), tr: s.tr || tr });
-    else setSel({ from: n, to: n, tr });
+    const next = nextVerseSel(st.sel, n); // 노트 왼쪽 성경과 같은 규칙 (12/8)
+    setSel(next && { ...next, tr: st.sel?.tr || tr });
   }
   function setSel(sel) {
     st.sel = sel;

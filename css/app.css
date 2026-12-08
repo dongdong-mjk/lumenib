@@ -292,10 +292,12 @@ svg { display: block; }
 .nl-mtx small { font-size: 13px; line-height: 18px; font-weight: 400; color: var(--text-tertiary); }
 .nl-menu:has(.nl-mh) { width: 240px; }
 /* 본문 · 인용 제목 뒤 역본 (종이는 늘 라이트) */
-.pb-tr { margin-left: 34px; font-size: 12px; line-height: 16px; font-weight: 400; color: #767676; } /* 제목 · 화살표 칸(4+20) · 4 · 역본 단추 안쪽 6 (12/8 피그마) */
+.passage-block h4 { display: flex; align-items: center; } /* 역본 이름을 제목 줄 가운데에 (12/8 민정님: 정렬 · 피그마 title row items-center) */
+.pb-tr { margin-left: 30px; font-size: 12px; line-height: 16px; font-weight: 400; color: #767676; } /* 제목 · 화살표 칸 20 · 4 · 역본 단추 안쪽 6 (12/8 피그마 534:8243: 제목과 화살표 칸 사이 간격 없음) */
 .pb-trb, .cite-ui .cite-tr { position: absolute; width: auto; height: 32px; padding: 0 6px; gap: 2px; display: inline-flex; align-items: center; border: 0; border-radius: 8px; background: none; color: #767676; white-space: nowrap; pointer-events: auto; touch-action: none; }
 .pb-trb .pb-tr, .cite-tr .pb-tr { margin: 0; color: transparent; } /* 이름은 종이에 그린 글자가 보이고, 단추는 ⌄만 더해요 */
-.pb-trb:active, .pb-trb[data-pop-open], .cite-ui .cite-tr:active, .cite-ui .cite-tr[data-pop-open] { background: rgba(17, 17, 17, .16); }
+.pb-trb:active, .cite-ui .cite-tr:active { background: rgba(17, 17, 17, .16); }
+.pb-trb[data-pop-open], .cite-ui .cite-tr[data-pop-open] { background: rgba(17, 17, 17, .08); } /* 메뉴가 열려 있는 동안은 hover 8% (12/8 민정님: 눌림 색이 남아 보임) */
 .pb-trb[hidden] { display: none; }
 .pop.pop-left { transform-origin: top left; }
 .verse.today::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--marker-today); }
@@ -1355,9 +1357,10 @@ button.st-row:active { background: var(--bg-hover); }
 /* ---------- 본문 바꾸기 (12/3 피그마 T4.노트 쓰기-본문 바꾸기) ---------- */
 .pb-edit { position: absolute; right: 26.7px; height: 36px; padding: 0 8px; border-radius: 8px; border: 0; background: none; font-size: 13px; line-height: 18px; font-weight: 600; color: #111; pointer-events: auto; } /* 본문마다 제목 줄 오른쪽 (12/4 피그마 A). top은 js가 */
 .pb-edit[hidden], .pb-ref[hidden] { display: none; }
-.pb-edit:active, .pb-edit[data-pop-open] { background: rgba(17, 17, 17, .16); } /* 피그마 Button type=text S (12/8): 바탕 없음, 눌림 16% */
+.pb-edit:active { background: rgba(17, 17, 17, .16); }
+.pb-edit[data-pop-open] { background: rgba(17, 17, 17, .08); } /* 메뉴 열린 동안 hover 8% (12/8) */ /* 피그마 Button type=text S (12/8): 바탕 없음, 눌림 16% */
 /* 본문 제목 누르면 성경으로 (인용 제목과 같은 방식): 글자는 아래 본문 제목이 보이고, 단추는 겹쳐서 화살표만 더해요 */
-.pb-ref { position: absolute; left: 20.7px; height: 32px; padding: 0 3px 0 6px; gap: 7px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 16px; font-weight: 600; color: #111; white-space: nowrap; pointer-events: auto; } /* 피그마 Passage Block 제목 Callout(Emphasize) 16/24 (12/8) */
+.pb-ref { position: absolute; left: 20.7px; height: 32px; padding: 0 4px 0 6px; gap: 4px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 16px; font-weight: 600; color: #111; white-space: nowrap; pointer-events: auto; } /* 피그마 Passage Block 제목 Callout(Emphasize) 16/24 (12/8) */
 .pb-ref span { color: transparent; }
 .pb-ref:active { background: rgba(17, 17, 17, .16); }
 /* 편집 미리 보기 (12/4 피그마 B·C): 본문 칸과 같은 자리·모양, 고치는 본문은 점선 */
@@ -1469,7 +1472,8 @@ button.cat-chip:active { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--
 .ms-perks small, .ms-plan small { font-size: 13px; line-height: 18px; color: var(--text-tertiary); letter-spacing: -.325px; }
 .ms-plans { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
 .ms-plan { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; background: var(--bg-card); border: 1px solid var(--border-card); border-radius: 12px; padding: 14px 16px; color: var(--text-primary); cursor: pointer; }
-.ms-plan.on { box-shadow: inset 0 0 0 1px var(--text-primary); border-color: var(--text-primary); }
+.ms-plan.on { border-color: var(--action-primary); } /* 고른 카드 = 1px action/primary (12/8 피그마 1093:44957 · 민정님: 테두리 얇게) */
+.st-legal-sheet .st-scroll { padding-bottom: 32px; } /* 약관·개인정보 시트 (12/8): 위 〈 로 닫기 */
 .ms-pl { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ms-pl b { font-size: 15px; line-height: 22px; font-weight: 600; letter-spacing: -.375px; }
 .ms-pr { flex: none; font-size: 17px; line-height: 26px; font-weight: 600; letter-spacing: -.425px; white-space: nowrap; }
