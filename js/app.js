@@ -2566,7 +2566,8 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     mode: 'note',
     viewStyle: bibleViewStyle,
     onAa: () => openViewSheet(() => bp.applyView()),
-    // 노트 왼쪽엔 역본 칩 없이 Aa만 (12/8 피그마). 역본은 넣은 블록에서 바꿔요
+    // 노트 왼쪽에도 역본 칩 (피그마 1040:45783 T4 · 12/8 민정님: 2차 수정 때 잘못 빼서 다시 넣음). 넣은 블록 역본은 블록 제목 옆에서 따로 바꿔요
+    onTrChip: (btn) => openTrMenu(btn, () => bp.render({ keepScroll: true })),
     start: startLoc,
     marks: () => {
       const chNotes = S.allNotes().filter((n) => n.id !== main.id && n.passages.some((p) => p.book === bp.book && p.ch === bp.ch));

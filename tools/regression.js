@@ -2269,7 +2269,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     }
   });
 
-  await check('역본(12/8 2차): 성경 탭 칩 메뉴 · KJV 대조 = 구절 아래 작은 줄(보기만, 눌러도 기본 역본으로 골라짐) · 노트 왼쪽엔 역본 칩 없음 · 넣은 본문·인용 제목 옆 [개역한글 ⌄] → 개역한글·KJV·WEB 메뉴로 그 블록만 바꿈 · 글씨 없으면 바로, 있으면 한 번 묻기 · 되돌리기 · 아래 글씨가 높이만큼 같이 움직임', async () => {
+  await check('역본(12/8 2차): 성경 탭 칩 메뉴 · KJV 대조 = 구절 아래 작은 줄(보기만, 눌러도 기본 역본으로 골라짐) · 노트 왼쪽에도 역본 칩 · 넣은 본문·인용 제목 옆 [개역한글 ⌄] → 개역한글·KJV·WEB 메뉴로 그 블록만 바꿈 · 글씨 없으면 바로, 있으면 한 번 묻기 · 되돌리기 · 아래 글씨가 높이만큼 같이 움직임', async () => {
     const W = wait, keep = { b: S.settings.trBase, c: S.settings.trCmp };
     let nid = null;
     try {
@@ -2291,10 +2291,19 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (!vc.closest('.bt-v').classList.contains('sel')) { vc.click(); await W(400); } // 앞 점검에서 고른 채였으면 한 번 더
       if (!vc.closest('.bt-v').classList.contains('sel') || vc.closest('.bt-v').classList.contains('sel-c')) return '대조 줄을 누르면 기본 역본 구절로 골라져야 해요';
       vc.click(); await W(300);
-      // 노트 왼쪽 성경: 역본 칩 없음, 대조 줄을 눌러도 기본 역본
+      // 노트 왼쪽 성경: 역본 칩도 있어요 (피그마 1040:45783 · 12/8 민정님) · 대조 줄을 눌러도 기본 역본
       nid = S.newNote({ date: '2026-12-08', title: '역본 점검', passages: [] }).id;
       window.__lumenibGo?.('note', { noteId: nid }); await W(1500);
-      if ($('.bp-head .tr-chip')) return '노트 왼쪽 성경에 역본 칩이 남아 있어요';
+      { const chip = $('.bp-head .tr-chip');
+        if (!chip) return '노트 왼쪽 성경에 역본 칩이 없어요';
+        if (!/KJV/.test(chip.textContent)) return '노트 왼쪽 역본 칩에 대조 역본(KJV)이 안 보여요: ' + chip.textContent;
+        const cr = chip.getBoundingClientRect(), ar = $('.bp-head [data-act="aa"]').getBoundingClientRect();
+        if (cr.right > ar.left || Math.abs((cr.top + cr.bottom) / 2 - (ar.top + ar.bottom) / 2) > 1) return '역본 칩이 Aa 왼쪽 같은 줄에 있지 않아요';
+        chip.click(); await W(300);
+        const mi = $$('.pop.nl-menu [data-mi]').map((e) => e.dataset.mi).join(',');
+        document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await W(300);
+        if ($('.pop.nl-menu')) return '역본 메뉴가 바깥을 눌러도 안 닫혀요';
+        if (!mi.includes('base:krv') || !mi.includes('cmp:kjv')) return '노트 왼쪽 역본 칩 메뉴가 안 열려요: ' + mi; }
       const c1 = $('.verse .vc');
       if (!c1) return '노트 왼쪽 성경에 대조 줄이 없어요';
       c1.click(); await W(400);
