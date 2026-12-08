@@ -219,11 +219,13 @@ function sendTopBar() {
     topDimKey = dk;
     const first = !topPending;
     topPending = m;
-    if (first) requestAnimationFrame(() => requestAnimationFrame(() => {
+    // 열 때는 창을 그리는 무거운 프레임 다음(rAF 두 번), 닫힐 때는 가벼워서 한 번 (시뮬레이터 녹화로 맞춘 값, 12/8)
+    const go = () => {
       const p = topPending; topPending = null;
       overlay.querySelectorAll('.dim.pre').forEach((d) => d.classList.remove('pre'));
       if (p) postTop(p);
-    }));
+    };
+    if (first) requestAnimationFrame(m.dimFade ? go : () => requestAnimationFrame(go));
     return;
   }
   postTop(m);
