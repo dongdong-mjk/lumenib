@@ -1833,7 +1833,9 @@ export class Paper {
   selOpBegin(page, k) {
     const sel = this.selection;
     if (!this.nativeCanvas || !sel) return;
-    if (this.nativeSelX) { k.xids = [...sel.set].map(nativeId); return; }
+    // 인용이 같이 골라졌으면 글씨도 웹이 찍은 한 장으로 같이 옮겨요 (12/8 민정님: 인용은 웹, 글씨는 앱이 따로 옮기니
+    // 끄는 동안 인용 상자가 제자리에 멈춰 있다가 손을 떼야 따라왔어요 · 인용 이동 단추와 같은 방식)
+    if (this.nativeSelX && !(k.kind === 'move' && sel.cites?.size)) { k.xids = [...sel.set].map(nativeId); return; }
     sel.ex = true; k.opEx = true;
     this.drawSelection(page); // 웹이 먼저 그리고
     this.nativeSync(page); // 앱 판에서는 그 뒤에 빠져요
