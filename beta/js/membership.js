@@ -8,6 +8,7 @@ const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null;
 const state = {
   status: read() || { active: false, plan: '', id: '', expires: 0, willRenew: false },
   products: {}, // { [id]: { price, perMonth, period, name } }
+  store: null, // { country: 'KOR', currency: 'KRW' } 앱이 알려 준 App Store 나라 (122~)
   loaded: false,
   loadFailed: false,
 };
@@ -21,6 +22,7 @@ export const isMember = () => !!state.status.active && (!state.status.expires ||
 export const product = (plan) => state.products[MEMBERSHIP[plan]?.id] || null;
 export const productsLoaded = () => state.loaded;
 export const productsFailed = () => state.loadFailed;
+export const storeInfo = () => state.store;
 export function onChange(f) { listeners.add(f); return () => listeners.delete(f); }
 
 function post(action, extra = {}) {
@@ -46,6 +48,7 @@ window.lumenibStore = (m) => {
   if (!m) return;
   if (m.products && Object.keys(m.products).length) { state.products = m.products; state.loaded = true; }
   if (m.event === 'loadFailed') state.loadFailed = true;
+  if (m.store) state.store = m.store;
   if (m.status) {
     state.status = m.status;
     try { localStorage.setItem(KEY, JSON.stringify(m.status)); } catch {}

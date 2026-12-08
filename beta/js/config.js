@@ -26,7 +26,7 @@ export const CONSENT = {
 export const MIN_APP_BUILD = 95;
 export const FEATURE_MIN_BUILD = {};
 // 설정 > 앱 정보 '최신 버전이에요 / 새 버전이 있어요' 기준 (12/8). TestFlight에 새 빌드를 올리면 같이 올려요
-export const LATEST_APP_BUILD = 121;
+export const LATEST_APP_BUILD = 122;
 
 // 멤버십 (12/8 민정님 결정). 결제 화면은 아직 없어요. 만들 때 이 값을 써요 (App Store Connect · ios/App/App/Lumenib.storekit과 같게)
 // 무료 노트 제한 (11/26 정책 · 12/8 민정님: 만들어 두고 출시 때 켜기). true면 모든 사람에게 켜져요.

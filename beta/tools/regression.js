@@ -1883,6 +1883,17 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     if (!/시편 23:1-3/.test($('.bt-htitle').textContent) || !$('[data-a="write"]')) return '구절 선택 머리줄이 달라요 ' + $('.bt-htitle').textContent;
     $('[data-a="x"]').click(); await W(150);
     if ($('.bt-v.sel')) return '선택 취소가 안 돼요';
+    // 하나씩 이어 누르기 (12/8 민정님): 1 → 2 → 3 = 1–3 (3을 누를 때 1·2가 풀리면 안 돼요) · 가운데 절 = 가까운 끝 옮기기 · 노트 왼쪽과 같은 규칙
+    const selNow = () => $$('.bt-v.sel').map((x) => +x.dataset.n).join(',');
+    for (const n of [1, 2, 3]) { $(`.bt-v[data-n="${n}"]`).click(); await W(80); }
+    if (selNow() !== '1,2,3' || !/시편 23:1-3/.test($('.bt-htitle').textContent)) return '1 → 2 → 3을 누르면 1–3이어야 하는데 ' + selNow();
+    $('.bt-v[data-n="5"]').click(); await W(80);
+    if (selNow() !== '1,2,3,4,5') return '5를 더 누르면 1–5여야 하는데 ' + selNow();
+    $('.bt-v[data-n="2"]').click(); await W(80);
+    if (selNow() !== '2,3,4,5') return '위쪽 가운데(2)를 누르면 2–5여야 하는데 ' + selNow();
+    $('.bt-v[data-n="5"]').click(); await W(80);
+    if (selNow() !== '2,3,4') return '끝 절(5)을 다시 누르면 2–4여야 하는데 ' + selNow();
+    $('[data-a="x"]').click(); await W(150);
     // 권 목록 · 검색 바로 가기
     $('.bt-dd').click(); await W(200);
     if ($$('.bt-book').length !== 66) return '권 목록이 66권이 아니에요';
@@ -2246,7 +2257,18 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (h4()?.querySelector('.pb-tr')?.textContent !== '개역한글') return '넣은 본문이 기본 역본(개역한글)이 아니에요';
       const tb = $('.pb-trb');
       if (!tb) return '본문 제목 옆 역본 단추가 없어요';
+      // 정렬 (12/8 민정님 · 피그마 534:8243): 역본 이름은 제목 줄 가운데 · 단추 안 글자와 같은 자리 · 제목 화살표 칸 20 + 4 + 안쪽 6
+      {
+        const R = (e) => e.getBoundingClientRect(), k = R($('.passage-block')).width / $('.passage-block').offsetWidth;
+        const lab = R(h4().querySelector('.pb-tr')), t = R(h4().querySelector('.pb-t')), bl = R(tb.querySelector('.pb-tr')), bb = R(tb);
+        const mid = (r) => r.top + r.height / 2;
+        if (Math.abs(mid(lab) - mid(t)) > 1 || Math.abs(mid(bb) - mid(t)) > 1) return `역본 이름·단추가 제목 줄 가운데가 아니에요 (제목 ${mid(t).toFixed(1)} · 이름 ${mid(lab).toFixed(1)} · 단추 ${mid(bb).toFixed(1)})`;
+        if (Math.abs(bl.left - lab.left) > 1.5 || Math.abs(bl.top - lab.top) > 1) return '역본 단추가 종이에 그린 이름과 어긋나요';
+        const gap = (lab.left - t.right) / k;
+        if (Math.abs(gap - 30) > 1.5) return `제목 끝에서 역본 이름까지 ${gap.toFixed(1)} (피그마 20 + 4 + 6 = 30)`;
+      }
       tb.click(); await W(300);
+      if (getComputedStyle(tb).backgroundColor !== 'rgba(17, 17, 17, 0.08)') return '역본 메뉴가 열린 동안 단추 바탕이 hover 8%가 아니에요: ' + getComputedStyle(tb).backgroundColor;
       const mi = $$('.pop.nl-menu [data-mi]');
       if (mi.map((b) => b.dataset.mi).join(',') !== 'krv,kjv,web' || !mi[0].classList.contains('on') || !/1611/.test(mi[1].textContent)) return '블록 역본 메뉴(개역한글 체크 · KJV · WEB, 부제)가 달라요';
       // 글씨 없음 → 바로 바꿈. 아래 글씨는 높이 차이만큼 같이 움직여요
@@ -2343,6 +2365,18 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (!/한 달 멤버십 시작하기/.test($('.ms-join [data-ms="buy"]').textContent) || !/한 달마다 자동으로/.test($('.ms-join').innerText)) return '월간을 골라도 단추·갱신 안내가 안 바뀌어요';
       $('.ms-join [data-ms="restore"]').click(); await wait(300);
       if (!$('.ms-join') || !/복원할 멤버십이 없어요/.test($('#toast')?.textContent || '')) return '복원할 게 없을 때 안내가 달라요';
+      // 약관·개인정보 (12/8 민정님): 위 왼쪽 〈 로 닫는 시트 · 아래 확인 단추 없음 · 닫으면 가입 안내 그대로
+      for (const k of ['terms', 'privacy']) {
+        $(`.ms-join [data-ms="${k}"]`).click(); await wait(250);
+        const lg = $$('.st-legal-sheet').pop();
+        if (!lg || !lg.querySelector('.st-head [data-back]') || !lg.querySelector('.st-legal')?.textContent.trim()) return k + ': 위에 닫기 단추가 있는 시트로 안 열려요';
+        if (lg.querySelector('[data-a="ok"]')) return k + ': 아래 확인 단추가 아직 있어요';
+        lg.querySelector('[data-back]').click(); await wait(250);
+        if ($('.st-legal-sheet') || !$('.ms-join')) return k + ': 닫으면 가입 안내로 안 돌아가요';
+      }
+      // 고른 카드 테두리 1px (12/8 피그마 1093:44957)
+      const on = $('.ms-join .ms-plan.on'), cs = on && getComputedStyle(on);
+      if (!cs || cs.borderTopWidth !== '1px' || (cs.boxShadow && cs.boxShadow !== 'none')) return '고른 멤버십 카드 테두리가 1px이 아니에요: ' + cs?.borderTopWidth + ' ' + cs?.boxShadow;
       $('.ms-join [data-plan="yearly"]').click(); await wait(100);
       $('.ms-join [data-ms="buy"]').click();
       for (let i = 0; i < 20 && $('.ms-join'); i++) await wait(100); // 화면이 가려져 있으면 타이머가 느려져요
