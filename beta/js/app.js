@@ -1313,6 +1313,10 @@ function openMembershipJoin(onDone, head) {
 
 let stSheetClose = null;
 function closeSettingsSheet() { const c = stSheetClose; stSheetClose = null; c?.(); }
+// 펜 입력 기록 (12/9 베타 점검): 앱이 모은 획 수를 알려 줘요
+let penLogN = 0, penLogRender = null;
+const penLogAsk = (op) => window.webkit?.messageHandlers?.lumenibNative?.postMessage({ action: 'penLog', op });
+window.lumenibPenLog = (n) => { if (n !== penLogN) { penLogN = n; penLogRender?.(); } };
 function SettingsScreen(arg = {}) {
   closeSettingsSheet();
   const p0 = ST_OLD[arg.page] || arg.page;
@@ -1358,6 +1362,13 @@ function SettingsScreen(arg = {}) {
         ])
         + (IS_BETA ? betaGroup([
           stRow({ act: 'go-pentrim', title: '펜 끝 처리', value: PEN_TRIM.find((x) => x[0] === penTrim())[1], chev: true }),
+          // 펜 입력 기록 (12/9): 실제 펜슬 점을 모아 파일로 보내면, 시뮬레이터에서 똑같이 다시 그려 원인을 재요 (앱 129~)
+          ...(C.isNativeApp() && appBuild() >= 129 ? [
+            stRow({ act: 'pen-log', title: '펜 입력 기록', sub: '켜 둔 동안 쓴 획의 펜슬 점(자리 · 힘 · 시간)을 최근 60획까지 이 기기에만 모아요.', toggle: !!S.settings.penLog }),
+            ...(S.settings.penLog || penLogN ? [
+              stRow({ title: '모인 기록', sub: penLogN ? `${penLogN}획 모였어요. 아래에서 파일로 보내 주세요.` : '아직 모인 획이 없어요. 노트에 써 보세요.', btn: '지우기', btnAct: 'pen-log-clear' }),
+              stRow({ act: 'pen-log-share', title: '파일로 보내기', chev: true })] : []),
+          ] : []),
           ...(!FREE_LIMIT_ENABLED ? [stRow({ act: 'free-test', title: `무료 노트 ${FREE_NOTES}개 제한 시험`, sub: '이 기기에서만 켜져요. 출시 전까지 다른 사람에게는 꺼져 있어요.', toggle: freeLimitTest() })] : []),
           ...(M.canBuy() ? [stRow({ title: 'App Store 나라', sub: '결제 가격은 이 나라 스토어 기준으로 Apple이 정해요.', value: M.storeInfo() ? `${M.storeInfo().country || '?'} · ${M.storeInfo().currency || '?'}` : (M.productsLoaded() ? '앱 업데이트 필요' : '불러오는 중') })] : []),
         ]) : '')
@@ -1408,6 +1419,8 @@ function SettingsScreen(arg = {}) {
     licenses: () => `<article class="st-legal">${L.LICENSES()}</article>`,
   };
 
+  penLogRender = () => { if (sh?.isConnected) render(); };
+  if (IS_BETA && C.isNativeApp()) penLogAsk('count');
   function render() {
     if (!sh) return;
     const back = ST_PARENT[st.page];
@@ -1447,6 +1460,9 @@ function SettingsScreen(arg = {}) {
     on('login', () => { closeFn(); openLogin(); });
     on('inquiry', () => openInquiryMail());
     on('join', () => openMembershipJoin(() => { if (sh?.isConnected) render(); }));
+    on('pen-log', () => { S.settings.penLog = !S.settings.penLog; S.saveSettings(); window.__lumenibInkCfg?.(); penLogAsk('count'); render(); });
+    on('pen-log-share', () => penLogAsk('share'));
+    on('pen-log-clear', () => penLogAsk('clear'));
     on('free-test', () => { if (freeLimitTest()) localStorage.removeItem(FREE_KEY); else localStorage.setItem(FREE_KEY, '1'); track('free_limit_test_' + (freeLimitTest() ? 'on' : 'off')); render(); });
     on('go-membership', () => goPage('membership'));
     on('ms-manage', () => { track('membership_manage'); M.manage(); });
@@ -3045,6 +3061,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       width: pen ? PEN_SIZES[tool.penSize] : HL_SIZES[tool.hlSize],
       style: S.settings.penStyle, opts: S.settings.penOpts[S.settings.penStyle] || {},
       hlAlpha: S.settings.hlAlpha, hlStab: S.settings.hlStab, scale: p?.scale || 1,
+      penLog: !!S.settings.penLog, // 펜 입력 기록 (12/9 베타 점검, 앱 129~)
       penTrim: penTrim(), // 펜 끝 처리 (12/8 베타 점검): 앱도 웹과 같은 단계로 삐침을 빼요
       eraserR: ERASER_SIZES[tool.eraserSize], eraserMode: tool.eraserMode,
       // 종이 위 버튼·메뉴 자리: 앱이 그리는 글씨가 그 위를 덮지 않게 비워요 (보이는 것만, 둥근 정도 포함)
