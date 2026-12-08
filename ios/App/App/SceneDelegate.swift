@@ -1349,9 +1349,15 @@ final class NativeTopBar: UIView {
             } else { dimView.isHidden = true; dimView.alpha = 0; ctls.values.forEach { $0.cap.isHidden = true; $0.cap.alpha = 0 } }
             return
         }
-        dimView.backgroundColor = c
+        // 막이 겹치거나 하나 닫혀 진하기만 바뀔 때도 웹 막처럼 0.15초에 걸쳐 바꿔요 (12/8: 한 번에 바뀌어 경계가 보였어요, 125~)
+        let shown = !dimView.isHidden && dimView.alpha > 0, was = dimColor
         dimColor = c
-        for e in ctls.values { e.cap.backgroundColor = c; if e.cap.isHidden { e.cap.alpha = dimView.isHidden ? 0 : dimView.alpha; e.cap.isHidden = false } }
+        if shown, let was, !was.isEqual(c) {
+            UIViewPropertyAnimator(duration: 0.15, controlPoint1: CGPoint(x: 0.25, y: 0.1), controlPoint2: CGPoint(x: 0.25, y: 1)) {
+                self.dimView.backgroundColor = c; self.ctls.values.forEach { if !$0.cap.isHidden { $0.cap.backgroundColor = c } }
+            }.startAnimation()
+        } else { dimView.backgroundColor = c }
+        for e in ctls.values { if e.cap.isHidden { e.cap.backgroundColor = c; e.cap.alpha = dimView.isHidden ? 0 : dimView.alpha; e.cap.isHidden = false } else if !(shown && was != nil) { e.cap.backgroundColor = c } }
         dimView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
         dimView.autoresizingMask = [.flexibleWidth]
         if dimView.isHidden || dimView.alpha < 1 { // 닫히며 흐려지는 중에 다시 열려도 다시 진해지게
