@@ -361,7 +361,7 @@ export class Paper {
         r.className = 'pb-ref';
         r.setAttribute('aria-label', `${refText(p)} 성경에서 보기`);
         r.innerHTML = `<span>${esc(refText(p))}</span>${trTag(p)}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>`;
-        r.style.top = (top - 4) + 'px';
+        r.style.top = (top - 5) + 'px'; // 높이 34를 제목 줄(24) 가운데에
         r.addEventListener('pointerdown', (e) => e.stopPropagation());
         r.addEventListener('click', () => this.onPassageOpen(p));
         if (this.passageEditing) r.hidden = true;
@@ -372,7 +372,7 @@ export class Paper {
         b.className = 'pb-edit';
         b.textContent = '본문 편집';
         b.dataset.i = i;
-        b.style.top = (top + 13 - 18) + 'px'; // 제목 줄 가운데에 (높이 36)
+        b.style.top = (top + 12 - 18) + 'px'; // 제목 줄(16/24) 가운데에 (높이 36)
         b.addEventListener('pointerdown', (e) => e.stopPropagation());
         b.addEventListener('click', () => this.onPassageEdit(i, b));
         if (this.passageEditing) b.hidden = true;
