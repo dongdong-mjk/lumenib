@@ -29,6 +29,11 @@ export const FEATURE_MIN_BUILD = {};
 export const LATEST_APP_BUILD = 121;
 
 // 멤버십 (12/8 민정님 결정). 결제 화면은 아직 없어요. 만들 때 이 값을 써요 (App Store Connect · ios/App/App/Lumenib.storekit과 같게)
+// 무료 노트 제한 (11/26 정책 · 12/8 민정님: 만들어 두고 출시 때 켜기). true면 모든 사람에게 켜져요.
+// 꺼져 있어도 베타 주소에서는 설정 맨 아래 '베타 점검'에서 이 기기만 켜 볼 수 있어요.
+export const FREE_LIMIT_ENABLED = false;
+export const FREE_NOTES = 3;
+
 export const MEMBERSHIP = {
   monthly: { id: 'io.github.dongdongmjk.lumenib.membership.monthly', price: 3300, label: '월간' },
   yearly: { id: 'io.github.dongdongmjk.lumenib.membership.yearly', price: 25900, label: '연간', sub: '월간 결제 대비 약 35% 절약 · 연 1회 결제' },

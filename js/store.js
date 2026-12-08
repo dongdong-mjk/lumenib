@@ -206,6 +206,7 @@ export const hooks = { changed: () => {} }; // cloud.js 가 채워요
 const SHOW_EXAMPLES = false;
 const seedShown = (n) => SHOW_EXAMPLES && !(settings.hiddenSeeds || []).includes(n.id) && !(settings.trashedSeeds || {})[n.id];
 const byRecent = (a, b) => (b.date + (b.updatedAt || '')).localeCompare(a.date + (a.updatedAt || ''));
+export const userNoteCount = () => userNotes.filter((n) => visible(n) && !n.trashedAt).length; // 무료 노트 제한: 예시 노트 · 휴지통은 빼고 (12/8)
 export const allNotes = () => { purgeTrash(); return [...userNotes.filter((n) => visible(n) && !n.trashedAt), ...SEED.filter(seedShown)].sort(byRecent); };
 
 // ---------- 휴지통 (12/1 피그마 T8.노트 목록 · 휴지통) ----------

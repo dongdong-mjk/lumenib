@@ -2344,7 +2344,8 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       $('.ms-join [data-ms="restore"]').click(); await wait(300);
       if (!$('.ms-join') || !/복원할 멤버십이 없어요/.test($('#toast')?.textContent || '')) return '복원할 게 없을 때 안내가 달라요';
       $('.ms-join [data-plan="yearly"]').click(); await wait(100);
-      $('.ms-join [data-ms="buy"]').click(); await wait(500);
+      $('.ms-join [data-ms="buy"]').click();
+      for (let i = 0; i < 20 && $('.ms-join'); i++) await wait(100); // 화면이 가려져 있으면 타이머가 느려져요
       if ($('.ms-join')) return '사고 나서 가입 안내가 안 닫혀요';
       if (!posted.some((x) => x.action === 'buy' && x.id.endsWith('yearly'))) return '연간 상품으로 사지 않았어요';
       const row = $('[data-act="go-membership"]');
@@ -2360,6 +2361,73 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (keep) localStorage.setItem('lumenib.membership', keep); else localStorage.removeItem('lumenib.membership');
       window.lumenibStore({ status: keep ? JSON.parse(keep) : free });
       closeSettingsSheetForTest(); window.__lumenibGo?.('home'); await wait(400);
+    }
+  });
+  await check('무료 노트 제한(12/8, 꺼 둔 채로): 스위치 꺼져 있으면 아무도 안 막음 · 켜면(베타 시험) 노트 3개 다 쓴 뒤 새 노트 → 안내(결제 없는 곳은 확인만) · 지우기도 막음 · 있는 노트는 그대로 열림 · 앱 결제 통로가 있으면 가입 안내(제목 바뀜) → 가입하면 이어서 본문 고르기 · 멤버십이면 안 막음', async () => {
+    const KEY = 'lumenib.freeLimitTest', keepF = localStorage.getItem(KEY), keepM = localStorage.getItem('lumenib.membership');
+    const free = { active: false, plan: '', id: '', expires: 0, willRenew: false };
+    const made = [];
+    const had = !!window.webkit?.messageHandlers?.lumenibStore;
+    const closeDim = async () => { $$('.dim').forEach((d) => d.click()); await wait(250); };
+    try {
+      localStorage.removeItem(KEY); window.lumenibStore({ status: free });
+      while (S.userNoteCount() < 3) made.push(S.newNote({ date: '2026-12-08', title: '제한 점검 ' + made.length, passages: [] }).id);
+      // 1) 스위치 꺼짐: 막지 않아요
+      window.__lumenibGo?.('pick'); await wait(700);
+      if ($('.ms-limit, .ms-join')) return '스위치가 꺼져 있는데 막아요';
+      if (!$('[data-act="nopassage"], .pick-foot')) return '본문 고르기 화면으로 안 가요';
+      window.__lumenibGo?.('home'); await wait(400);
+      // 2) 켜기 (결제 통로 없음 = 웹): 확인 창만
+      localStorage.setItem(KEY, '1');
+      window.__lumenibGo?.('settings'); await wait(500);
+      const row = $$('.st-group').find((g) => g.querySelector('h4')?.textContent === '멤버십');
+      if (!/노트 3개 중 3개를 썼어요/.test(row?.textContent || '')) return '설정 멤버십 줄에 쓴 노트 수가 안 나와요: ' + row?.textContent;
+      closeSettingsSheetForTest(); await wait(300);
+      window.__lumenibGo?.('pick'); await wait(500);
+      const lim = $('.ms-limit');
+      if (!lim || !/무료 노트 3개를 다 썼어요/.test(lim.textContent) || !/iPad 앱에서|업데이트하면/.test(lim.textContent) || lim.querySelector('[data-ms="buy"]')) return '웹에서 다 쓴 뒤 안내가 달라요';
+      if ($('[data-act="nopassage"]')) return '막았는데 본문 고르기로 넘어갔어요';
+      await closeDim();
+      // 있는 노트는 그대로 열려요
+      window.__lumenibGo?.('note', { noteId: made[0] || S.allNotes()[0].id }); await wait(1200);
+      if ($('.ms-limit')) return '있는 노트를 여는데 막아요';
+      window.__lumenibGo?.('notes'); await wait(600);
+      // 지우기 막기
+      $('[data-act="select"]')?.click(); await wait(300);
+      $('.nl-card')?.click(); await wait(300);
+      $('[data-act="del"]')?.click(); await wait(400);
+      const dl = $('.ms-limit');
+      if (!dl || !/노트를 지우려면 멤버십이 필요해요/.test(dl.textContent)) return '무료인데 노트가 지워지거나 안내가 없어요';
+      await closeDim();
+      $('[data-act="cancel"]')?.click(); await wait(300);
+      // 3) 결제 통로가 있으면 가입 안내 → 가입하면 이어서 본문 고르기
+      const P = { products: { 'io.github.dongdongmjk.lumenib.membership.yearly': { price: '₩25,900', perMonth: '₩2,158', period: 'year' }, 'io.github.dongdongmjk.lumenib.membership.monthly': { price: '₩3,300', period: 'month' } } };
+      if (!window.webkit) window.webkit = { messageHandlers: {} };
+      if (!window.webkit.messageHandlers) window.webkit.messageHandlers = {};
+      window.webkit.messageHandlers.lumenibStore = { postMessage: (m) => setTimeout(() => {
+        if (m.action === 'load') window.lumenibStore({ ...P, status: free });
+        if (m.action === 'buy') window.lumenibStore({ ...P, event: 'purchased', status: { active: true, plan: 'yearly', id: m.id, expires: Date.now() + 864e5 * 365, willRenew: true } });
+      }, 50) };
+      window.__lumenibGo?.('home'); await wait(300);
+      window.__lumenibGo?.('pick'); await wait(600);
+      const j = $('.ms-join');
+      if (!j || !/무료 노트 3개를 다 썼어요/.test(j.querySelector('h3')?.textContent || '')) return '앱에서 다 쓴 뒤 가입 안내(제목)가 달라요';
+      $('.ms-join [data-ms="buy"]').click(); await wait(1000);
+      if ($('.ms-join')) return '가입 뒤 안내가 안 닫혀요';
+      if (!$('[data-act="nopassage"], .pick-foot')) return '가입 뒤 본문 고르기로 이어지지 않아요';
+      // 4) 멤버십이면 안 막아요
+      window.__lumenibGo?.('home'); await wait(300);
+      window.__lumenibGo?.('pick'); await wait(600);
+      if ($('.ms-limit, .ms-join')) return '멤버십인데 막아요';
+      return true;
+    } finally {
+      if (!had && window.webkit?.messageHandlers) window.webkit.messageHandlers.lumenibStore = undefined;
+      if (keepF) localStorage.setItem(KEY, keepF); else localStorage.removeItem(KEY);
+      if (keepM) localStorage.setItem('lumenib.membership', keepM); else localStorage.removeItem('lumenib.membership');
+      window.lumenibStore({ status: keepM ? JSON.parse(keepM) : free });
+      $$('.dim').forEach((d) => d.click());
+      window.__lumenibGo?.('home'); await wait(400);
+      made.forEach((id) => S.deleteNote(id));
     }
   });
   await check('온보딩: 5장(환영 · 필기 · 인용 끌어오기 · 예전 노트 · 보관) · 건너뛰기 · 동의해야 로그인 버튼', async () => {

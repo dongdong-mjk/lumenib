@@ -10,7 +10,7 @@ function openTrMenu(anchor, onDone) { openMenu(anchor, trMenuItems(), (id) => { 
 import { screen as trackScreen, track, tag, isTracking, trackingPref, setTrackingPref } from './analytics.js';
 import * as L from './legal.js';
 import * as C from './cloud.js';
-import { MIN_APP_BUILD, FEATURE_MIN_BUILD, LATEST_APP_BUILD, MEMBERSHIP } from './config.js';
+import { MIN_APP_BUILD, FEATURE_MIN_BUILD, LATEST_APP_BUILD, MEMBERSHIP, FREE_LIMIT_ENABLED, FREE_NOTES } from './config.js';
 import * as M from './membership.js';
 
 const app = document.getElementById('app');
@@ -354,6 +354,7 @@ function go(screen, arg) {
   closePop();
   // 설정은 화면이 아니라 지금 화면 위에 뜨는 시트예요 (12/8 설정 v6)
   if (screen === 'settings') { if (!curScreen || curScreen === 'onboarding') go('home'); SettingsScreen(arg || {}); window.__lumenibGo = go; return; }
+  if (screen === 'pick' && blockNewNote(() => go(screen, arg))) { window.__lumenibGo = go; return; } // 무료 노트 다 씀 → 가입 안내 (12/8)
   closeSettingsSheet();
   // 떠 있던 토스트(예: "노트가 저장됐어요")는 다른 화면으로 가면 그 자리에서 사라져요
   const t = document.getElementById('toast');
@@ -850,6 +851,7 @@ function NotesScreen() {
     app.querySelector('[data-act="del"]')?.addEventListener('click', () => {
       const ids = [...st.sel];
       if (!ids.length) return;
+      if (blockDelete()) return; // 무료는 노트를 지울 수 없어요 (12/8)
       const snap = S.trashNotes(ids);
       track('notes_delete');
       st.selecting = false; st.sel.clear(); render();
@@ -1177,6 +1179,29 @@ const versionLine = () => {
 
 // 멤버십 (12/8 피그마 1093:41141 · 1090:43863 · 가입 안내 1093:44957). 결제는 앱(121~)의 App Store 결제로만.
 // 웹·Safari·예전 앱은 가입 단추 없이 안내만 (한국 스토어는 바깥 결제 링크 안 돼요)
+// 무료 노트 제한 (11/26 정책): 멤버십이 아니면 노트 3개까지 · 지우기 안 됨. 이미 있는 노트는 그대로 보고 고쳐요(새로 만들기만 막아요).
+// config FREE_LIMIT_ENABLED가 꺼져 있으면 아무도 안 막아요. 베타 주소에서는 이 기기만 켜 볼 수 있어요 (설정 → 베타 점검)
+const FREE_KEY = 'lumenib.freeLimitTest';
+const freeLimitTest = () => (IS_BETA || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && localStorage.getItem(FREE_KEY) === '1';
+const freeLimitOn = () => FREE_LIMIT_ENABLED || freeLimitTest();
+const freeLimited = () => freeLimitOn() && !M.isMember();
+function blockNewNote(then) {
+  if (!freeLimited() || S.userNoteCount() < FREE_NOTES) return false;
+  openFreeLimit('new', then); return true;
+}
+function blockDelete() { if (!freeLimited()) return false; openFreeLimit('delete'); return true; }
+const FREE_COPY = {
+  new: { title: `무료 노트 ${FREE_NOTES}개를 다 썼어요`, sub: '멤버십에 가입하면 노트를 개수 제한 없이 쓸 수 있어요.' },
+  delete: { title: '노트를 지우려면 멤버십이 필요해요', sub: '무료로는 노트를 지울 수 없어요. 멤버십에 가입하면 다 쓴 노트를 정리할 수 있어요.' },
+};
+function openFreeLimit(kind, then) {
+  track('free_limit_' + kind);
+  if (M.canBuy()) { openMembershipJoin(() => { if (M.isMember()) then?.(); }, FREE_COPY[kind]); return; }
+  // 결제할 수 없는 곳(웹 · Safari · 예전 앱): 안내만. 지금 노트는 그대로 보고 고칠 수 있어요
+  const how = C.isNativeApp() ? '앱을 최신 버전으로 업데이트하면 멤버십에 가입할 수 있어요.' : '멤버십은 iPad 앱에서 App Store로 가입할 수 있어요.';
+  modal(`<div class="modal ms-limit" role="alertdialog"><h3>${FREE_COPY[kind].title}</h3><p class="desc">${FREE_COPY[kind].sub} ${how} 지금 있는 노트는 그대로 보고 고칠 수 있어요.</p>
+    <div class="modal-actions"><button class="btn btn-primary" data-a="ok">확인</button></div></div>`, (d, close) => d.querySelector('[data-a="ok"]').addEventListener('click', close));
+}
 const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
 const planWord = (plan) => (plan === 'monthly' ? '한 달' : '1년');
 function membershipGroup() {
@@ -1185,9 +1210,10 @@ function membershipGroup() {
     const sub = ms.willRenew ? `${ymd(ms.expires)}까지 · ${planWord(ms.plan)}마다 자동으로 갱신돼요` : `${ymd(ms.expires)}까지 쓸 수 있어요 · 자동 갱신을 해지했어요`;
     return stGroup('멤버십', [stRow({ act: 'go-membership', title: '멤버십 이용 중', sub, chev: true })]);
   }
-  if (M.canBuy()) return stGroup('멤버십', [stRow({ title: '무료로 쓰는 중', sub: '멤버십에 가입하면 노트를 개수 제한 없이 쓰고 지울 수 있어요', btn: '멤버십 가입', btnAct: 'join', primary: true })]);
+  const freeSub = freeLimitOn() ? `노트 ${FREE_NOTES}개 중 ${Math.min(S.userNoteCount(), FREE_NOTES)}개를 썼어요` : '멤버십에 가입하면 노트를 개수 제한 없이 쓰고 지울 수 있어요';
+  if (M.canBuy()) return stGroup('멤버십', [stRow({ title: '무료로 쓰는 중', sub: freeSub, btn: '멤버십 가입', btnAct: 'join', primary: true })]);
   const sub = C.isNativeApp() ? '앱을 최신 버전으로 업데이트하면 멤버십에 가입할 수 있어요' : '멤버십은 iPad 앱에서 App Store로 가입할 수 있어요';
-  return stGroup('멤버십', [stRow({ title: '무료로 쓰는 중', sub })]);
+  return stGroup('멤버십', [stRow({ title: '무료로 쓰는 중', sub: freeLimitOn() ? `${freeSub} · ${sub}` : sub })]);
 }
 const priceOf = (plan) => M.product(plan)?.price || '';
 function membershipPage() {
@@ -1201,7 +1227,7 @@ function membershipPage() {
   ]) + stGroup('', [stRow({ act: 'ms-manage', title: '구독 관리', sub: '해지하거나 결제 수단을 바꾸려면 App Store로 이동해요', chev: true })]);
 }
 // 가입 안내 (모달): 연간 · 월간 고르기, 가격은 App Store가 알려 준 그대로(displayPrice)
-function openMembershipJoin(onDone) {
+function openMembershipJoin(onDone, head) {
   if (!M.canBuy()) return;
   track('membership_join_open');
   let plan = 'yearly', busy = false;
@@ -1216,7 +1242,7 @@ function openMembershipJoin(onDone) {
         const sub = y ? (MEMBERSHIP.yearly.sub || '') + (p?.perMonth ? `<br>한 달에 ${esc(p.perMonth)}꼴` : '') : '매달 결제';
         return `<button class="ms-plan${plan === k ? ' on' : ''}" data-plan="${k}" role="radio" aria-checked="${plan === k}"><span class="ms-pl"><b>${y ? '1년 멤버십' : '1개월 멤버십'}</b><small>${sub}</small></span><span class="ms-pr">${price}</span></button>`;
       };
-      m.innerHTML = `<h3>루메닙 멤버십</h3><p class="sub">노트를 마음껏 쓰고 정리하세요.</p>
+      m.innerHTML = `<h3>${head ? esc(head.title) : '루메닙 멤버십'}</h3><p class="sub">${head ? esc(head.sub) : '노트를 마음껏 쓰고 정리하세요.'}</p>
         <div class="ms-perks"><div><i>✓</i><span><b>노트를 개수 제한 없이 써요</b><small>무료로는 노트 3개까지 쓸 수 있어요</small></span></div>
           <div><i>✓</i><span><b>다 쓴 노트를 지울 수 있어요</b><small>필요 없는 노트를 정리해요</small></span></div></div>
         <div class="ms-plans" role="radiogroup">${card('yearly')}${card('monthly')}</div>
@@ -1296,6 +1322,7 @@ function SettingsScreen(arg = {}) {
           stRow({ act: 'go-bible', title: '성경 본문 저작권', value: '개역한글', chev: true }),
           stRow({ act: 'go-licenses', title: '오픈소스 라이선스', chev: true }),
         ])
+        + (IS_BETA && !FREE_LIMIT_ENABLED ? stGroup('베타 점검', [stRow({ act: 'free-test', title: `무료 노트 ${FREE_NOTES}개 제한 시험`, sub: '이 기기에서만 켜져요. 출시 전까지 다른 사람에게는 꺼져 있어요.', toggle: freeLimitTest() })]) : '')
         + `<section class="st-group"><div class="st-card st-app"><i class="st-logo" aria-hidden="true"></i><span class="st-rt"><span class="st-pname">lumenib 루메닙</span><span class="st-rts">말씀의 빛을 필기로 남기다</span><span class="st-ver">${esc(versionLine())}</span>${IS_BETA && S.storeInfo ? `<span class="st-ver st-diag">${esc(S.storeInfo())}${C.currentUser() && C.downloadInfo ? ' · ' + esc(C.downloadInfo()) : ''}</span>` : ''}</span></div></section>`;
     },
     account() {
@@ -1375,6 +1402,7 @@ function SettingsScreen(arg = {}) {
     on('login', () => { closeFn(); openLogin(); });
     on('inquiry', () => openInquiryMail());
     on('join', () => openMembershipJoin(() => { if (sh?.isConnected) render(); }));
+    on('free-test', () => { if (freeLimitTest()) localStorage.removeItem(FREE_KEY); else localStorage.setItem(FREE_KEY, '1'); track('free_limit_test_' + (freeLimitTest() ? 'on' : 'off')); render(); });
     on('go-membership', () => goPage('membership'));
     on('ms-manage', () => { track('membership_manage'); M.manage(); });
     on('sync', async (e) => { const b = e.currentTarget; b.classList.add('busy'); await C.sync({ force: true }); render(); });
@@ -2156,6 +2184,7 @@ function Pick(arg = {}) {
 
   async function start(passages) {
     track(passages.length ? 'task1_start_with_passage' : 'task5_start_without_passage');
+    if (blockNewNote(() => start(passages))) return;
     const withTexts = await Promise.all(passages.map(withText));
     const note = S.newNote({ ...st.info, passages: withTexts, paper: st.paper });
     const loc = passages[0] ? { book: passages[0].book, ch: passages[0].ch, verse: passages[0].from } : lastLocation || { book: bp.book, ch: bp.ch };
