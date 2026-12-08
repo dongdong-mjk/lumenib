@@ -36,8 +36,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&family=Outfit:wght@400;700&display=swap">
-<!-- 성경 본문 명조: block = 글꼴이 오기 전엔 고딕으로 그리지 않고 잠깐 비워 둬요 (12/8 민정님: 앱 열 때 고딕 → 명조로 바뀜). 글꼴은 sw.js가 기기에 보관해서 보통 바로 와요 -->
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600&display=block">
+<!-- 성경 본문 명조 (12/8): 구글 서버 124조각 대신 우리 사이트의 한 파일(성경 글자만, 약 0.5MB)을 맨 먼저 받아요. sw.js가 기기에 보관해서 다음부턴 바로 -->
+<link rel="preload" href="fonts/noto-serif-kr/NotoSerifKR-Lumenib.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="fonts/noto-serif-kr/NotoSerifKR.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <!-- data-clarity-mask: 사용 기록(Clarity)에 화면 글자(노트 제목·설교자·성경 본문 등)가 담기지 않게 모두 가려요 (11/26, 개인정보 처리방침과 맞춤) -->

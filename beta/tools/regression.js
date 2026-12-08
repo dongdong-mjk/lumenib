@@ -2351,9 +2351,15 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       return (vc && getComputedStyle(vc).paddingBottom === '4px') || '대조 줄 아래 여백이 4가 아니에요';
     } finally { S.settings.trCmp = keep; S.saveSettings(); window.__lumenibGo?.('home'); await wait(300); }
   });
-  await check('구독 상태·글꼴(12/8): 앱으로 돌아오면 상태를 다시 물어봄 · 성경 명조 글꼴은 다 받을 때까지 고딕으로 먼저 안 그림(display=block)', async () => {
-    const l = [...document.querySelectorAll('link[href*="fonts.googleapis.com"]')].find((e) => e.href.includes('Noto+Serif+KR'));
-    if (!l || !l.href.includes('display=block')) return '성경 명조 글꼴이 display=block 으로 따로 불러지지 않아요 (처음에 고딕 → 명조로 바뀌어 보여요)';
+  await check('구독 상태·글꼴(12/8): 앱으로 돌아오면 상태를 다시 물어봄 · 성경 명조는 우리 사이트의 한 파일(성경 글자만)을 미리 받음 · 보통 굵기 하나 · 고딕으로 먼저 안 그림', async () => {
+    // 명조는 우리 사이트의 한 파일(성경 글자만)을 맨 먼저 받아요 (12/8 2차: 구글 124조각을 그때그때 받느라 비어 보이거나 고딕이 먼저 보였어요)
+    if ([...document.querySelectorAll('link[href*="fonts.googleapis.com"]')].some((e) => e.href.includes('Noto+Serif'))) return '명조를 아직 구글 글꼴 서버에서 받아요';
+    const pre = document.querySelector('link[rel="preload"][as="font"][href*="NotoSerifKR-Lumenib.woff2"]');
+    if (!pre || pre.getAttribute('crossorigin') == null) return '명조 파일을 미리 받지(preload) 않아요';
+    const ff = [...document.fonts].filter((f) => f.family.replace(/"/g, '') === 'Noto Serif KR');
+    if (ff.length !== 1 || ff[0].weight !== '400' || ff[0].display !== 'block') return '명조 글꼴 등록이 보통 굵기 하나(block)가 아니에요: ' + ff.map((f) => f.weight + '/' + f.display).join(',');
+    await document.fonts.load('16px "Noto Serif KR"', '여호와는 나의 목자시니');
+    if (ff[0].status !== 'loaded') return '명조 파일을 못 불러와요: ' + ff[0].status;
     const had = window.webkit, msgs = [];
     window.webkit = { messageHandlers: { lumenibStore: { postMessage: (m) => msgs.push(m) } } };
     try { document.dispatchEvent(new Event('visibilitychange')); } finally { window.webkit = had; }
