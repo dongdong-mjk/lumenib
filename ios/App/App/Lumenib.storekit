@@ -1,11 +1,7 @@
 {
   "identifier" : "4C1E7A52",
-  "nonRenewingSubscriptions" : [
-
-  ],
-  "products" : [
-
-  ],
+  "nonRenewingSubscriptions" : [],
+  "products" : [],
   "settings" : {
     "_compatibilityTimeRate" : {
       "3" : 6
@@ -13,9 +9,7 @@
     "_developerTeamID" : "5749NXS43C",
     "_locale" : "ko",
     "_storefront" : "KOR",
-    "_storeKitErrors" : [
-
-    ],
+    "_storeKitErrors" : [],
     "_timeRate" : 0
   },
   "subscriptionGroups" : [
@@ -31,13 +25,31 @@
       "name" : "루메닙 멤버십",
       "subscriptions" : [
         {
-          "adHocOffers" : [
-
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "2900",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6739100002",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "노트 보관 용량과 멤버십 기능, 1개월마다 자동 갱신",
+              "displayName" : "1개월 멤버십",
+              "locale" : "ko"
+            }
           ],
-          "codeOffers" : [
-
-          ],
-          "displayPrice" : "26000",
+          "productID" : "io.github.dongdongmjk.lumenib.membership.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "1개월 멤버십",
+          "subscriptionGroupID" : "21610001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : []
+        },
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "25900",
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "6739100001",
@@ -54,9 +66,7 @@
           "referenceName" : "1년 멤버십",
           "subscriptionGroupID" : "21610001",
           "type" : "RecurringSubscription",
-          "winbackOffers" : [
-
-          ]
+          "winbackOffers" : []
         }
       ]
     }

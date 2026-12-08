@@ -27,3 +27,9 @@ export const MIN_APP_BUILD = 95;
 export const FEATURE_MIN_BUILD = {};
 // 설정 > 앱 정보 '최신 버전이에요 / 새 버전이 있어요' 기준 (12/8). TestFlight에 새 빌드를 올리면 같이 올려요
 export const LATEST_APP_BUILD = 120;
+
+// 멤버십 (12/8 민정님 결정). 결제 화면은 아직 없어요. 만들 때 이 값을 써요 (App Store Connect · ios/App/App/Lumenib.storekit과 같게)
+export const MEMBERSHIP = {
+  monthly: { id: 'io.github.dongdongmjk.lumenib.membership.monthly', price: 2900, label: '월간' },
+  yearly: { id: 'io.github.dongdongmjk.lumenib.membership.yearly', price: 25900, label: '연간', sub: '월간 결제 대비 약 26% 절약 · 연 1회 결제' },
+};
