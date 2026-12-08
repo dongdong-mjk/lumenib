@@ -2099,7 +2099,7 @@ extension PencilBridgeViewController {
             btn?.removeFromSuperview()
             if let n = next, self?.ctxNextShown() == false { n() }
             next = nil
-            if let id = picked { self?.js("window.lumenibMenuPick && window.lumenibMenuPick('\(id)')") }
+            if let id = picked { self?.menuPicked(id) } // 사진 보관함 · 사진 찍기는 앱이 바로 띄우고, 나머지는 웹으로(예전과 같은 lumenibMenuPick) (설정 '사진 바꾸기', 120~)
             self?.js("window.lumenibCtxMenuDone && window.lumenibCtxMenuDone(true)")
         }
         web.addSubview(btn)

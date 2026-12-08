@@ -276,7 +276,7 @@ svg { display: block; }
 /* 대조 역본 줄 (12/8 피그마 Version): 본문 글씨의 0.84배 · 세리프 · text/tertiary · 줄 간격 150% · 본문과 4 띄움. Aa 크기를 따라가요 */
 .verse .vb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0; }
 .verse .vb > .vt { flex: none; }
-.verse .vc { font-family: var(--bv-font, var(--font-serif)); font-size: 13px; line-height: 18px; letter-spacing: 0; color: var(--text-tertiary); } /* 피그마 Verse 대조: 13/18 · text/tertiary (12/8) */
+.verse .vc { font-family: var(--bv-font, var(--font-serif)); font-size: 13px; line-height: 18px; letter-spacing: 0; color: var(--text-tertiary); padding-bottom: 4px; } /* 피그마 Verse 대조: 13/18 · text/tertiary · 아래 여백 4 (12/8, 3차: 대조 wrap pb 4) */
 /* 역본 칩 (피그마 Translation Chip 1050:46099): 32 알약 · bg/button-1 · 기본 13/18 굵게 | 1×12 border/strong | 대조 12/16 text/secondary · ⌄ 10 */
 .tr-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--bg-button-1); color: var(--text-primary); font-family: var(--font-ui); letter-spacing: 0; }
 .tr-chip b { font-size: 13px; line-height: 18px; font-weight: 600; }
@@ -401,7 +401,7 @@ button { touch-action: manipulation; }
 .cite-ui.covered, .cite-rs.covered { visibility: hidden; } /* 위에 겹친 인용이 덮는 자리의 아이콘은 숨김 */
 .cite-block.moving { z-index: 1; box-shadow: 0 6px 20px rgba(0,0,0,.18); border-color: #111; }
 .cite-block.moving, .cite-ui.moving { will-change: transform; } /* 끄는 동안 transform으로만 옮겨요 (다시 그리지 않아 빨라요) */
-.cite-block h5, .cite-ghost h5 { padding-right: 70px; }
+.cite-block h5, .cite-ghost h5 { padding-right: 56px; white-space: nowrap; } /* 오른쪽 아이콘 자리(4+64-12). 줄바꿈 없이 한 줄 (12/8 3차: 「개역한/글」 줄바꿈) */
 .mode2 { display: flex; background: var(--bg-segmented-track); border-radius: 10px; padding: 3px; }
 .mode2 button { height: 34px; padding: 0 12px; border-radius: 8px; font-size: 13px; color: var(--text-secondary); }
 .mode2 button.on { background: var(--bg-segmented-selected); color: var(--text-primary); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border-segmented-selected); } /* segmented-selected (12/8) */
@@ -447,7 +447,8 @@ button { touch-action: manipulation; }
 .passage-placeholder.drop-on { border-color: #111; background: #f0f0f0; }
 .cite-ghost { pointer-events: none; } .cite-moving .cite-ghost { visibility: hidden; } /* 끄는 동안엔 이어 그린 부분을 숨겨요 (놓으면 다시) */
 .cite-block, .cite-ghost { position: absolute; left: 20px; right: 20px; background: #fff; border: 1px solid #e8e8e8; border-radius: 14px; padding: 12px; } /* 피그마 Passage Block type=인용구 (12/8) */
-.cite-block h5, .cite-ghost h5 { margin: 0 0 8px; padding-top: 7px; padding-bottom: 7px; font-size: 13px; line-height: 18px; font-weight: 600; color: #111; } /* 제목 줄 높이 32 (화살표 칸) */
+.cite-block h5, .cite-ghost h5 { margin: 0 0 8px; padding-top: 0; padding-bottom: 0; height: 18px; font-size: 13px; line-height: 18px; font-weight: 600; color: #111; } /* 피그마 인용구 title row 높이 18: 가운데가 오른쪽 아이콘(위 5 + 32/2)과 맞아요 (12/8 3차) */
+.cite-block h5 .pb-tr, .cite-ghost h5 .pb-tr { margin-left: 30px; } /* 제목 · 화살표 칸 20 · 4 · 역본 단추 안쪽 6 (피그마 인용구) */
 .cite-block .row:not(:last-child), .cite-ghost .row:not(:last-child) { margin-bottom: 4px; }
 .cite-block .row, .cite-ghost .row { display: flex; gap: 8px; font-size: 13px; line-height: 18px; color: #222; }
 .hand { position: absolute; left: 44px; right: 30px; font-family: var(--font-hand); color: #1b1b1b; letter-spacing: 0; white-space: pre; }
@@ -1376,7 +1377,7 @@ button.st-row:active { background: var(--bg-hover); }
 .bp-has-bar .bp-body { padding-bottom: 112px; } /* 막대에 마지막 절이 가리지 않게 */
 
 /* ---------- 인용 제목 누르면 성경으로 (12/3 피그마 T5.인용구 누르면 이동) ---------- */
-.cite-ui .cite-ref { position: absolute; top: 13px; width: auto; height: 32px; padding: 0 2px 0 8px; gap: 8px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 13px; font-weight: 600; color: #111; white-space: nowrap; }
+.cite-ui .cite-ref { position: absolute; top: 6px; width: auto; height: 32px; padding: 0 4px 0 8px; gap: 4px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 13px; font-weight: 600; color: #111; white-space: nowrap; }
 .cite-ui .cite-ref span { color: transparent; } /* 글자는 아래 인용 제목이 그대로 보이고, 단추는 그 위에 겹쳐 화살표만 더해요 */
 .verse.flash { animation: bp-flash 1.8s ease-out forwards; }
 @keyframes bp-flash { 0%, 45% { background: var(--bg-panel-inset); } 100% { background: transparent; } }
@@ -1450,3 +1451,7 @@ button.cat-chip:active { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--
 .cm-input::placeholder { color: var(--text-tertiary); }
 .cm-del { color: var(--text-danger); }
 .cm-help { margin: 0; padding: 0 20px; font-size: 13px; line-height: 18px; color: var(--text-tertiary); }
+
+/* 성경 탭 '‹ 북마크' (북마크에서 왔을 때, 12/8 3차): 노트 쓰기 화면 위 '‹ 성경'과 같은 자리 · 같은 모양 */
+.home-nav .nav-back { position: absolute; left: 16px; top: 7px; }
+.native-top .home-nav .nav-back { left: calc(10px + var(--win-left, 0px)); top: 0; height: 44px; padding: 0 16px; font-size: 17px; line-height: 26px; }

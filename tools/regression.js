@@ -559,6 +559,30 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     $$('.bp-bar button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await wait(800);
     return $$('.cite-block').length === 1 || '인용 개수 ' + $$('.cite-block').length;
   });
+  await check('인용 제목 줄(12/8 3차 피그마 인용구): 제목 줄 18 한 줄 · 가운데가 손잡이·✕ 아이콘과 맞음 · 화살표 칸 20 · 4 · 역본 단추 · 가장 좁게 줄여도 역본 이름이 안 꺾임', async () => {
+    const cb = $('.cite-block'), h5 = cb.querySelector('h5'), k = $$('.page')[0].getBoundingClientRect().width / 726;
+    const mid = (r) => (r.top + r.bottom) / 2;
+    if (Math.abs(h5.getBoundingClientRect().height - 18 * k) > 1) return '제목 줄 높이가 18이 아니에요: ' + h5.getBoundingClientRect().height / k;
+    const g = $('.cite-grip').getBoundingClientRect(), x = $('.cite-x').getBoundingClientRect(), rf = $('.cite-ui .cite-ref').getBoundingClientRect();
+    const hm = mid(h5.getBoundingClientRect());
+    if (Math.abs(hm - mid(g)) > 1.5 * k || Math.abs(hm - mid(x)) > 1.5 * k) return `제목 줄 가운데(${hm.toFixed(1)})가 아이콘 가운데(${mid(g).toFixed(1)})와 안 맞아요`;
+    if (Math.abs(mid(rf) - hm) > 0.6 * k) return '화살표 단추가 제목 줄 가운데에 있지 않아요';
+    const chev = $('.cite-ui .cite-ref svg').getBoundingClientRect(), tEnd = $('.cite-ui .cite-ref span').getBoundingClientRect().right;
+    if (Math.abs((chev.left - tEnd) / k - 4) > 1 || Math.abs(chev.width / k - 12) > 0.5) return `화살표가 제목 뒤 4에 12로 있지 않아요: ${((chev.left - tEnd) / k).toFixed(1)} / ${(chev.width / k).toFixed(1)}`;
+    const lab = h5.querySelector('.pb-tr')?.getBoundingClientRect();
+    if (lab && Math.abs((lab.left - tEnd) / k - 30) > 1.5) return '역본 이름이 제목 뒤 30(화살표 칸 20 · 4 · 안쪽 6)에 있지 않아요: ' + ((lab.left - tEnd) / k).toFixed(1);
+    // 가장 좁게: 손잡이를 왼쪽 끝까지 끌어도 제목 줄이 한 줄
+    const rs = cb.parentElement.parentElement.querySelector('.cite-rs') || $('.cite-rs'), r = rs.getBoundingClientRect();
+    pe(rs, 'pointerdown', r.left + 10, r.top + 10, 931); pe(rs, 'pointermove', r.left - 2000, r.top + 10, 931); await wait(80); pe(rs, 'pointerup', r.left - 2000, r.top + 10, 931); await wait(300);
+    const c = window.__lumenibPaper.note.citations[0], w = c.w;
+    const one = Math.abs(cb.querySelector('h5').getBoundingClientRect().height - 18 * k) <= 1;
+    const tr = cb.querySelector('h5 .pb-tr')?.getBoundingClientRect(), gl = $('.cite-grip').getBoundingClientRect().left;
+    undo(); await settle();
+    if (!w || w < 280) return '가장 좁은 폭이 280보다 좁아요: ' + w;
+    if (!one) return '가장 좁게 하면 제목 줄이 꺾여요';
+    if (tr && tr.right + 12 * k > gl) return '가장 좁게 하면 역본 단추가 손잡이에 겹쳐요';
+    return true;
+  });
   await check('인용 위에 쓴 글씨만 손잡이로 같이 움직임', async () => {
     const cb = $('.cite-block'), pr = $$('.page')[0].getBoundingClientRect(), k = pr.width / 726;
     const top = (cb.getBoundingClientRect().top - pr.top) / 1; // 화면 px
@@ -884,6 +908,31 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     if (P.note.passages.length !== had) return '점검 뒤 되돌리기 안 됨';
     if (!delOk) return '본문 삭제가 안 되거나 되돌리기 토스트가 없어요';
     return back || '토스트 되돌리기로 본문이 안 돌아와요';
+  });
+  await check('본문 편집 중 미리 보기가 바뀌어도 앱 글씨 판을 다시 붙여요 (12/8 3차: 아이패드에서 편집 중 필기가 안 보이던 것 — 지워진 게 아니라 판이 옛 스크롤 층에 남았던 것) · 획 수 그대로', async () => {
+    const P = window.__lumenibPaper, had = P.note.passages.length;
+    P.setPassages([{ book: 43, ch: 3, from: 1, to: 1, text: [{ n: 1, t: '점검 본문 1' }] }]); await settle();
+    const yB = P.pages[0].linesTop + 200;
+    P.note.pages[0].strokes.push({ tool: 'pen', pts: [100, yB, 0.5, 200, yB + 5, 0.5] });
+    const n0 = P.note.pages[0].strokes.length;
+    const nc = P.nativeCanvas, nl = P.nativeLayout; let calls = 0;
+    P.nativeCanvas = true; P.nativeLayout = () => { calls++; };
+    try {
+      $$('.pb-edit')[0].click(); await wait(200); $('.pop [data-mi="add"]').click(); await settle();
+      $$('.verse')[3]?.click(); await wait(120);
+      calls = 0; await wait(300); // 다시 그린 그 순간이 아니라 웹킷이 층을 새로 만든 뒤에도 한 번 더
+      if (!$('.pb-editor .pe-dash, .pb-editor .passage-verses')) return '미리 보기가 안 바뀌어요';
+      if (calls < 1) return '미리 보기를 다시 그린 뒤 조금 있다 글씨 판 다시 붙이기(nativeLayout)가 없어요';
+      if (P.note.pages[0].strokes.length !== n0) return '편집 중 획 수가 달라졌어요';
+      $('.bp-bar-cancel')?.click(); await settle();
+      return P.note.pages[0].strokes.length === n0 || '취소 뒤 획 수가 달라졌어요';
+    } finally {
+      P.nativeCanvas = nc; P.nativeLayout = nl;
+      if ($('.bp-bar')) { $('.bp-bar-cancel')?.click(); await settle(); }
+      P.note.pages[0].strokes = P.note.pages[0].strokes.filter((q) => q.pts[0] !== 100 || q.pts[1] !== yB);
+      undo(); await settle();
+      if (P.note.passages.length !== had) P.setPassages([]);
+    }
   });
   await check('본문 제목(›)을 누르면 왼쪽 성경이 그 본문으로 (12/4)', async () => {
     const P = window.__lumenibPaper;
@@ -2241,6 +2290,23 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     }
   });
 
+  await check('북마크에서 구절을 눌러 성경 탭으로 오면 위 왼쪽 ‹ 북마크 (12/8 3차) · 누르면 북마크로 · 그냥 성경 탭엔 없음 · 대조 줄 아래 여백 4', async () => {
+    window.__lumenibGo?.('bible', { book: 45, ch: 8, verse: 1, from: 'bookmarks' }); await wait(900);
+    const b = $('.home-nav .nav-back');
+    if (!b || b.textContent.trim() !== '북마크' || b.dataset.glass !== 'bible-back') return '‹ 북마크 단추가 없거나 달라요';
+    const tb = $('.home-nav .home-tabs').getBoundingClientRect(), br = b.getBoundingClientRect();
+    if (br.right > tb.left) return '‹ 북마크가 탭과 겹쳐요';
+    b.click(); await wait(600);
+    if (!$('.bookmarks')) return '누르면 북마크 화면으로 안 가요';
+    window.__lumenibGo?.('bible'); await wait(700);
+    if ($('.home-nav .nav-back')) return '그냥 성경 탭에도 ‹ 북마크가 보여요';
+    const keep = S.settings.trCmp; S.settings.trCmp = 'kjv'; S.saveSettings();
+    try {
+      window.__lumenibGo?.('bible', { book: 45, ch: 8 }); await wait(1200);
+      const vc = $('.bt-v .vc');
+      return (vc && getComputedStyle(vc).paddingBottom === '4px') || '대조 줄 아래 여백이 4가 아니에요';
+    } finally { S.settings.trCmp = keep; S.saveSettings(); window.__lumenibGo?.('home'); await wait(300); }
+  });
   await check('온보딩: 5장(환영 · 필기 · 인용 끌어오기 · 예전 노트 · 보관) · 건너뛰기 · 동의해야 로그인 버튼', async () => {
     const W = wait;
     const ob0 = S.settings.onboarded;

@@ -31,8 +31,28 @@ export const chapterCount = (b) => index.books[b - 1].verses.length;
 export async function loadBook(id, tr = TRANSLATION) {
   if (!TR[tr]) tr = TRANSLATION;
   const key = tr + ':' + id;
-  if (!cache.has(key)) cache.set(key, fetch(`data/bible/${tr}/` + String(id).padStart(2, '0') + '.json').then((r) => { if (!r.ok) throw new Error('bible ' + r.status); return r.json(); }).catch((e) => { cache.delete(key); throw e; }));
+  if (!cache.has(key)) cache.set(key, fetchBook(`data/bible/${tr}/` + String(id).padStart(2, '0') + '.json').catch((e) => { cache.delete(key); throw e; }));
   return cache.get(key);
+}
+// 성경 파일은 기기에 한 번 받아 두고 다음부터는 바로 꺼내요 (12/8 3차 민정님: 노트를 열면 왼쪽 성경이 늦게 나올 때가 있음).
+// 앱(아이패드)에선 서비스 워커가 안 돌아서, 브라우저 캐시가 지나면(10분) 매번 서버에 다시 물어봐 늦었어요. 본문은 바뀌지 않으니 받아 둔 걸 써요
+const BIBLE_CACHE = 'lumenib-bible-v1';
+async function fetchBook(url) {
+  const get = async () => { const r = await fetch(url); if (!r.ok) throw new Error('bible ' + r.status); return r; };
+  let c = null;
+  try { c = typeof caches !== 'undefined' ? await caches.open(BIBLE_CACHE) : null; } catch { c = null; }
+  if (c) {
+    try { const hit = await c.match(url); if (hit) return await hit.json(); } catch { /* 깨진 항목이면 다시 받아요 */ }
+    const r = await get();
+    c.put(url, r.clone()).catch(() => {});
+    return r.json();
+  }
+  return (await get()).json();
+}
+// 곧 볼 것 같은 권(최근 노트의 본문)을 미리 받아 둬요. 받는 중 실패는 조용히
+export function prefetchBooks(ids, tr = TRANSLATION) {
+  const run = () => [...new Set(ids)].slice(0, 8).forEach((id) => loadBook(id, tr).catch(() => {}));
+  (window.requestIdleCallback || ((f) => setTimeout(f, 300)))(run);
 }
 export async function getVerses(b, c, from = 1, to, tr = TRANSLATION) {
   const data = await loadBook(b, tr);
