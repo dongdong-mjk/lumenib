@@ -374,6 +374,7 @@ function Home({ highlight } = {}) {
   // 설교 날짜순으로만 고르면 날짜가 최근인 예시 노트에 밀려 방금 쓴 노트가 안 보였어요
   const mine = notes.filter((n) => !n.seed).sort((a, b) => (Number(b.updatedAt) || b.createdAt || 0) - (Number(a.updatedAt) || a.createdAt || 0));
   const recent = [...mine, ...notes.filter((n) => n.seed)].slice(0, 4);
+  B.prefetchBooks([...mine.slice(0, 6).flatMap((n) => n.passages.map((p) => p.book)), loc?.book].filter(Boolean)); // 곧 열 노트의 왼쪽 성경을 미리 (12/8 3차)
   const thisYear = String(new Date().getFullYear());
   const mixedYears = recent.some((n) => !n.date.startsWith(thisYear));
   const total = reading.length, read = reading.reduce((a, b) => a + b, 0);
@@ -949,7 +950,7 @@ function BookmarksScreen() {
       },
       bindResults: (box, keep) => box.querySelectorAll('.bm-card').forEach((c) => c.addEventListener('click', () => {
         const b = all().find((x) => keyOf(x) === c.dataset.k);
-        if (b) { keep(); track('bm_search_open'); go('bible', { book: b.book, ch: b.ch, verse: b.from, flash: { from: b.from, to: b.to } }); }
+        if (b) { keep(); track('bm_search_open'); go('bible', { book: b.book, ch: b.ch, verse: b.from, flash: { from: b.from, to: b.to }, from: 'bookmarks' }); }
       })),
       onCancel: () => { st.searching = false; st.q = ''; render(); },
     });
@@ -1033,7 +1034,7 @@ function BookmarksScreen() {
       const k = c.dataset.k;
       if (st.selecting) { if (st.sel.has(k)) st.sel.delete(k); else st.sel.add(k); render(); return; }
       const b = all().find((x) => keyOf(x) === k);
-      if (b) { track('bm_open'); go('bible', { book: b.book, ch: b.ch, verse: b.from, flash: { from: b.from, to: b.to } }); } // 그 장을 열고 북마크한 절까지 (선택은 안 해요), 잠깐 표시
+      if (b) { track('bm_open'); go('bible', { book: b.book, ch: b.ch, verse: b.from, flash: { from: b.from, to: b.to }, from: 'bookmarks' }); } // 그 장을 열고 북마크한 절까지 (선택은 안 해요), 잠깐 표시
     }));
   }
 
@@ -1211,11 +1212,10 @@ function SettingsScreen(arg = {}) {
       const u = C.currentUser();
       if (!u) { st.page = 'root'; return pages.root(); }
       const cam = C.isNativeApp() ? !!window.webkit?.messageHandlers?.lumenibCamera : matchMedia('(pointer: coarse)').matches;
-      const nativeMenu = nativeGlass && !!window.webkit?.messageHandlers?.lumenibMenu;
       const items = [{ id: 'photo-lib', title: '사진 보관함에서 고르기', sf: 'photo.on.rectangle' }, ...(cam ? [{ id: 'photo-cam', title: '사진 찍기', sf: 'camera' }] : []), ...(C.hasCustomAvatar() ? [{ id: 'photo-reset', title: '기본 이미지로 되돌리기', sf: 'arrow.uturn.backward' }] : [])];
       const keepSub = C.syncStatus().lastSync ? `마지막 보관 · ${relTime(C.syncStatus().lastSync)}` : '';
       return `<section class="st-group"><div class="st-card st-profile">${avatarHTML('lg')}<span class="st-rt"><span class="st-pname">${esc(C.displayName())}</span><span class="st-rts">${esc(C.providerName() || '')} 계정으로 로그인했어요</span></span>
-          <div class="st-photo"><button class="btn btn-s btn-primary st-photo-btn" data-act="photo"${nativeMenu ? ` data-menu-id="photo" data-native-menu="${esc(JSON.stringify(items))}"` : ''}>사진 바꾸기</button>
+          <div class="st-photo"><button class="btn btn-s btn-primary st-photo-btn" data-act="photo">사진 바꾸기</button>
           ${st.photoMenu ? `<div class="nl-menu st-photo-menu">${items.map((it) => `<button class="nl-mi" data-act="${it.id}">${it.title}</button>`).join('')}</div>` : ''}</div></div>
           <p class="st-note">사진을 바꾸지 않으면 로그인한 계정의 사진이 보여요.</p>
         <input type="file" accept="image/*" data-f="lib" hidden><input type="file" accept="image/*" capture="user" data-f="cam" hidden></section>
@@ -1321,7 +1321,19 @@ function SettingsScreen(arg = {}) {
     q('[data-tap]').forEach((b) => b.addEventListener('click', () => { S.settings.pencilTap = b.dataset.tap; S.saveSettings(); track('pencil_tap_' + b.dataset.tap); render(); }));
     on('onboarding', () => { closeFn(); go('onboarding', { again: true }); });
     // 사진 바꾸기 (피그마 계정 · 사진 바꾸기)
-    on('photo', () => { st.photoMenu = !st.photoMenu; render(); });
+    // 설정은 웹 시트라 앱이 위에 그리는 메뉴 단추(data-native-menu)가 안 그려져 단추가 안 보였어요 (12/8 3차 민정님).
+    // 웹 단추를 그대로 보이고, 120~ 앱은 누르면 그 자리에 iPad 기본 메뉴(고르면 앱의 사진 창), 그 전 앱·웹은 웹 메뉴 + 사진 고르기 창
+    on('photo', () => {
+      const b = sh.querySelector('[data-act="photo"]'), h = window.webkit?.messageHandlers?.lumenibNative;
+      if (h && C.isNativeApp() && appBuild() >= 120 && !st.photoMenu) {
+        const r = b.getBoundingClientRect(), cam = !!window.webkit?.messageHandlers?.lumenibCamera;
+        const items = [{ id: 'photo-lib', title: '사진 보관함에서 고르기', sf: 'photo.on.rectangle' }, ...(cam ? [{ id: 'photo-cam', title: '사진 찍기', sf: 'camera' }] : []), ...(C.hasCustomAvatar() ? [{ id: 'photo-reset', title: '기본 이미지로 되돌리기', sf: 'arrow.uturn.backward' }] : [])];
+        window.lumenibCtxMenuDone = (ok) => { window.lumenibCtxMenuDone = null; if (!ok && sh?.isConnected) { st.photoMenu = true; render(); } }; // 메뉴가 안 떴으면 웹 메뉴로
+        h.postMessage({ action: 'ctxMenu', rect: [r.left, r.top, r.width, r.height], items });
+        return;
+      }
+      st.photoMenu = !st.photoMenu; render();
+    });
     const pick = async (inp2) => {
       const f = inp2.files?.[0]; inp2.value = ''; st.photoMenu = false;
       if (!f) { render(); return; }
@@ -1519,6 +1531,11 @@ function BibleScreen(arg = {}) {
       <section class="bt-read"><div class="bt-head"></div><div class="bt-scroll"><div class="bt-col"></div></div></section>
     </div></div>`;
   slideTabPill();
+  // 북마크에서 구절을 눌러 왔으면 위 왼쪽에 '‹ 북마크' (노트 쓰기 화면의 '‹ 성경'처럼, 12/8 3차 민정님)
+  if (arg.from === 'bookmarks') {
+    app.querySelector('.home-nav').insertAdjacentHTML('afterbegin', `<button class="pill-back nav-back" data-act="back-bm" data-glass="bible-back" data-glass-icon="cl" data-glass-iw="9" data-glass-ih="18">${bIco('cl')}북마크</button>`);
+    app.querySelector('[data-act="back-bm"]').addEventListener('click', () => go('bookmarks'));
+  }
   const leftEl = app.querySelector('.bt-left'), headEl = app.querySelector('.bt-head');
   const scrollEl = app.querySelector('.bt-scroll'), colEl = app.querySelector('.bt-col');
   app.querySelector('.home-nav [data-act="home"]').addEventListener('click', () => go('home'));

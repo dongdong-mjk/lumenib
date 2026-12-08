@@ -5,7 +5,11 @@ import { refText, trName, trOf } from './bible.js';
 // 본문 · 인용 제목 뒤 역본 (12/8 피그마 Passage Block: 12/16 Regular text/tertiary, 6 띄움, 늘 보여요)
 const trTag = (p) => `<span class="pb-tr">${esc(trName(trOf(p)))}</span>`;
 // 본문·인용 제목 옆 역본 단추 (12/8 피그마 '역본 버튼'): 글자는 종이에 그린 이름이 보이고, 단추는 그 위에 겹쳐 ⌄만 더해요
-const TR_CHEV = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3"/></svg>';
+// 화살표는 피그마 아이콘(chevronBottomThick · chevronRightThick 12) 그대로 (12/8 3차)
+const TR_CHEV = '<svg width="12" height="12" viewBox="0 0 12 12" fill="#6B6B6B" aria-hidden="true"><path d="M5.54 8.71c.25.25.67.25.92 0l4-4a.65.65 0 0 0-.92-.92L6 7.33 2.46 3.79a.65.65 0 0 0-.92.92l4 4Z"/></svg>';
+const CHEV_R12 = '<svg width="12" height="12" viewBox="0 0 12 12" fill="#6B6B6B" aria-hidden="true"><path d="M3.79 1.54a.65.65 0 0 1 .92 0l4 4c.25.25.25.67 0 .92l-4 4a.65.65 0 0 1-.92-.92L7.33 6 3.79 2.46a.65.65 0 0 1 0-.92Z"/></svg>';
+// 인용 상자 가장 좁은 폭 (12/8 3차): 제목 · 화살표 · 역본 단추 · 오른쪽 아이콘이 한 줄에 다 들어가는 만큼, 적어도 280
+const citeMinW = (el) => { const lab = el?.querySelector('h5 .pb-tr'); return Math.max(280, lab ? Math.ceil(lab.offsetLeft + lab.offsetWidth + 2 + 12 + 6 + 56 + 12 + 2) : 280); };
 const trBtnHTML = (p) => `<span class="pb-tr">${esc(trName(trOf(p)))}</span>${TR_CHEV}`;
 import { settings } from './store.js';
 import { getStroke, getStrokePoints } from './vendor/perfect-freehand.js';
@@ -472,6 +476,13 @@ export class Paper {
     const el = this.scrollEl, sl = el.scrollLeft, st = el.scrollTop;
     this.render();
     el.scrollLeft = sl; el.scrollTop = st;
+    // 종이를 통째로 다시 깔면 웹킷이 종이 스크롤 층을 조금 뒤에 새로 만들어요. 그때 앱 글씨 판이 옛 층에 남아 글씨가 안 보였어요
+    // (12/8 민정님: 본문 편집 중 노트가 사라져 보임. 지워진 게 아니라 안 보였던 것). 새 층이 생긴 뒤에 한 번 더 붙여요
+    if (this.nativeCanvas) {
+      const again = () => { if (this.scrollEl.isConnected) this.nativeLayout(); };
+      requestAnimationFrame(() => requestAnimationFrame(again));
+      clearTimeout(this._reattachT); this._reattachT = setTimeout(again, 250);
+    }
   }
 
   // 연속 페이지 (12/4 민정님): 본문 높이가 d만큼 바뀌면, 본문 아래의 모든 내용(글씨·인용, 뒤 장까지)을 한 덩어리로 d만큼 옮겨요.
@@ -628,7 +639,7 @@ export class Paper {
     citeUis.set(c, u);
     u.style.top = c.y + 'px';
     u.style.right = (PAGE_W - citeX(c) - citeW(c) + 5) + 'px';
-    u.innerHTML = `<button class="cite-ref" aria-label="${esc(refText(c))} 성경에서 보기"><span>${esc(refText(c))}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button><button class="cite-grip" aria-label="옮기기"><svg width="18" height="18" viewBox="0 0 24 24" fill="#555"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button><button class="cite-x" aria-label="빼기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
+    u.innerHTML = `<button class="cite-ref" aria-label="${esc(refText(c))} 성경에서 보기"><span>${esc(refText(c))}</span>${CHEV_R12}</button><button class="cite-grip" aria-label="옮기기"><svg width="18" height="18" viewBox="0 0 24 24" fill="#555"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button><button class="cite-x" aria-label="빼기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
     page.ui.appendChild(u);
     // 제목 단추는 상자 왼쪽 위(제목 글자 자리)에: 손잡이 묶음 기준으로 왼쪽으로 (12/3)
     const refBtn = u.querySelector('.cite-ref');
@@ -645,7 +656,7 @@ export class Paper {
     }
     // 상자 왼쪽 = 손잡이 묶음 왼쪽 + (69 - 너비). 제목 줄(높이 32)은 테두리 1 + 안쪽 여백 12 아래
     const placeRef = () => {
-      const x0 = 69 - citeW(c), h5 = el.querySelector('h5'), top = 1 + (h5?.offsetTop ?? 12);
+      const x0 = 69 - citeW(c), h5 = el.querySelector('h5'), top = 1 + (h5?.offsetTop ?? 12) + 9 - 16; // 높이 32 단추를 제목 줄(18) 가운데에
       refBtn.style.left = (x0 + 5) + 'px'; refBtn.style.top = top + 'px'; // 글자는 상자 안 13에서 시작 (단추 왼쪽 여백 8)
       const lab = h5?.querySelector('.pb-tr');
       if (trBtn && lab) { trBtn.style.left = (x0 + 1 + lab.offsetLeft - 6) + 'px'; trBtn.style.top = top + 'px'; }
@@ -671,7 +682,7 @@ export class Paper {
     });
     const rsApply = () => {
       rz.raf = 0;
-      const w = Math.round(Math.max(220, Math.min(PAGE_W - 20 - citeX(c), rz.w0 + (rz.cx - rz.x0) / this.scale)));
+      const w = Math.round(Math.max(citeMinW(el), Math.min(PAGE_W - 20 - citeX(c), rz.w0 + (rz.cx - rz.x0) / this.scale)));
       c.w = w >= PAGE_W - 41 && citeX(c) <= 20 ? undefined : w; // 끝까지 늘리면 원래대로(가로 전체)
       el.style.right = c.w ? 'auto' : ''; el.style.width = c.w ? c.w + 'px' : '';
       u.style.right = (PAGE_W - citeX(c) - citeW(c) + 5) + 'px';

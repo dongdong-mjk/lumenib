@@ -212,6 +212,7 @@ export class BiblePanel {
   async renderVerses(scrollTo, keepScroll) {
     const token = (this._tok = (this._tok || 0) + 1);
     const base = trBase(), cmp = trCmp();
+    if (!this.el.firstElementChild) this.el.innerHTML = `${this.head()}<div class="bp-body"></div>`; // 처음 열 때 성경 파일을 받는 동안에도 위 줄(권·장)은 바로 보여요 (12/8 3차)
     const [verses, cv] = await Promise.all([B.getVerses(this.book, this.ch, 1, undefined, base).catch(() => B.getVerses(this.book, this.ch)), cmp ? B.getVerses(this.book, this.ch, 1, undefined, cmp).catch(() => []) : []]);
     if (token !== this._tok) return;
     const cmpOf = new Map(cv.map((v) => [v.n, v.t]));
