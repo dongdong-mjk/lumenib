@@ -59,9 +59,10 @@ function withWebMenus(fn) {
     try { return await fn(); } finally { if (mm) { h.lumenibMenu = mm; window.__lumenibGo?.('notes'); } }
   };
 }
-export async function run() {
+export async function run(only) { // only: 이름에 이 글자가 든 점검만 (고친 곳만 빨리 다시 볼 때)
   const out = [];
   const check = async (name, fn) => {
+    if (only && !name.includes(only) && !name.startsWith('본문 고르기 화면')) return; // 첫 점검은 노트 화면을 여는 길이라 늘
     try { sessionStorage.setItem('regression.now', out.length + 1 + ' ' + name); } catch {}
     try { const r = await fn(); out.push({ 점검: name, 결과: r === true ? '통과' : '실패', 내용: r === true ? '' : String(r) }); }
     catch (e) { out.push({ 점검: name, 결과: '오류', 내용: e.message }); }
@@ -2157,7 +2158,7 @@ export async function run() {
     }
   });
 
-  await check('역본(12/8): 성경 탭 칩 [한글 ⌄] → 메뉴(기본 역본 부제 · 대조 역본, 기본은 대조에서 빠짐) · KJV 대조 = 구절 아래 작은 세리프 줄 · 작은 줄 누르면 KJV로 골라짐 · 노트 왼쪽 [KJV로 넣기] · 안내 줄 [개역한글로 바꾸기] · 넣은 본문 제목 뒤 KJV', async () => {
+  await check('역본(12/8 2차): 성경 탭 칩 메뉴 · KJV 대조 = 구절 아래 작은 줄(보기만, 눌러도 기본 역본으로 골라짐) · 노트 왼쪽엔 역본 칩 없음 · 넣은 본문·인용 제목 옆 [개역한글 ⌄] → 개역한글·KJV·WEB 메뉴로 그 블록만 바꿈 · 글씨 없으면 바로, 있으면 한 번 묻기 · 되돌리기 · 아래 글씨가 높이만큼 같이 움직임', async () => {
     const W = wait, keep = { b: S.settings.trBase, c: S.settings.trCmp };
     let nid = null;
     try {
@@ -2168,42 +2169,70 @@ export async function run() {
       const cs = getComputedStyle(chip);
       if (cs.height !== '32px' || parseFloat(cs.borderTopLeftRadius) < 16) return '역본 칩 모양(32 알약)이 달라요';
       chip.click(); await W(300);
-      const pop = $('.pop.nl-menu');
-      if (!pop) return '역본 메뉴가 안 떠요';
-      const heads = $$('.pop .nl-mh').map((x) => x.textContent);
-      if (heads.join('|') !== '기본 역본|대조 역본 · 구절 아래 작게') return '메뉴 머리글이 달라요: ' + heads;
+      if (!$('.pop.nl-menu')) return '역본 메뉴가 안 떠요';
       const ids = $$('.pop [data-mi]').map((b) => b.dataset.mi).join(',');
       if (ids !== 'base:krv,base:kjv,base:web,cmp:,cmp:kjv,cmp:web') return '메뉴 항목이 달라요(기본 역본이 대조에서 빠져야): ' + ids;
-      if (!$('.pop [data-mi="base:kjv"] small')?.textContent.includes('1611')) return '기본 역본 부제가 없어요';
       $('.pop [data-mi="cmp:kjv"]').click(); await W(1200);
       if (S.settings.trCmp !== 'kjv') return 'KJV 대조가 저장되지 않아요';
       const vc = $('.bt-v .vc');
       if (!vc || !/no condemnation/.test(vc.textContent)) return '대조 줄(KJV)이 구절 아래 안 나와요';
-      const vs = getComputedStyle(vc), ts = getComputedStyle($('.bt-v .vt'));
-      if (!/serif/i.test(vs.fontFamily) || parseFloat(vs.fontSize) >= parseFloat(ts.fontSize)) return '대조 줄이 작은 세리프가 아니에요';
-      if (!/KJV/.test($('.bt-hacts .tr-chip').innerText)) return '칩에 대조 역본이 안 보여요';
       vc.click(); await W(400);
-      if (!vc.closest('.bt-v').classList.contains('sel-c')) return '작은 줄을 눌러도 KJV로 골라지지 않아요';
-      // 노트 왼쪽 성경
+      if (!vc.closest('.bt-v').classList.contains('sel')) { vc.click(); await W(400); } // 앞 점검에서 고른 채였으면 한 번 더
+      if (!vc.closest('.bt-v').classList.contains('sel') || vc.closest('.bt-v').classList.contains('sel-c')) return '대조 줄을 누르면 기본 역본 구절로 골라져야 해요';
+      vc.click(); await W(300);
+      // 노트 왼쪽 성경: 역본 칩 없음, 대조 줄을 눌러도 기본 역본
       nid = S.newNote({ date: '2026-12-08', title: '역본 점검', passages: [] }).id;
       window.__lumenibGo?.('note', { noteId: nid }); await W(1500);
-      if (!$('.bp-head .tr-chip')) return '노트 왼쪽 성경에 역본 칩이 없어요';
+      if ($('.bp-head .tr-chip')) return '노트 왼쪽 성경에 역본 칩이 남아 있어요';
       const c1 = $('.verse .vc');
       if (!c1) return '노트 왼쪽 성경에 대조 줄이 없어요';
       c1.click(); await W(400);
-      if (!$$('button').some((b) => /KJV로 넣기/.test(b.textContent))) return '[창 1:1 KJV로 넣기] 버튼이 없어요';
-      const sw = $('[data-trswap]');
-      if (!sw || sw.textContent.trim() !== '개역한글로 바꾸기' || !sw.parentElement.textContent.includes('KJV로 가져와요')) return '안내 줄 [개역한글로 바꾸기] 링크가 없어요';
-      sw.click(); await W(400);
-      if (c1.closest('.verse').classList.contains('sel-c') || !$$('button').some((b) => /본문으로 넣기/.test(b.textContent))) return '[개역한글로 바꾸기]가 안 돼요';
-      c1.click(); await W(300); // 해제
-      if (c1.closest('.verse').classList.contains('sel')) { c1.click(); await W(300); }
-      if (!c1.closest('.verse').classList.contains('sel')) { c1.click(); await W(400); }
-      $$('button').find((b) => /KJV로 넣기/.test(b.textContent))?.click(); await W(1800);
-      const h4 = $('h4');
-      if (!h4 || h4.querySelector('.pb-tr')?.textContent !== 'KJV') return '넣은 본문 제목 뒤에 KJV가 안 보여요: ' + h4?.innerHTML;
-      const pv = h4.parentElement.querySelector('.passage-verses')?.textContent || h4.parentElement.textContent.replace(h4.textContent, '');
-      if (/[가-힣]/.test(pv) || !/[a-z]{3,} [a-z]{3,}/i.test(pv)) return '본문이 KJV(영어)로 안 들어가요: ' + pv.slice(0, 60);
+      if ($('[data-trswap]') || $$('button').some((b) => /KJV로 넣기/.test(b.textContent))) return '[KJV로 넣기]·[개역한글로 바꾸기]가 남아 있어요';
+      const ins = $$('.bp-bar-ok').find((b) => /본문으로 넣기/.test(b.textContent));
+      if (!ins) return '[본문으로 넣기]가 없어요';
+      if (getComputedStyle(ins).height !== '48px') return '아래 막대 버튼이 L(48)이 아니에요';
+      ins.click(); await W(1800);
+      const P = () => window.__lumenibPaper, h4 = () => $('.passage-block h4');
+      if (h4()?.querySelector('.pb-tr')?.textContent !== '개역한글') return '넣은 본문이 기본 역본(개역한글)이 아니에요';
+      const tb = $('.pb-trb');
+      if (!tb) return '본문 제목 옆 역본 단추가 없어요';
+      tb.click(); await W(300);
+      const mi = $$('.pop.nl-menu [data-mi]');
+      if (mi.map((b) => b.dataset.mi).join(',') !== 'krv,kjv,web' || !mi[0].classList.contains('on') || !/1611/.test(mi[1].textContent)) return '블록 역본 메뉴(개역한글 체크 · KJV · WEB, 부제)가 달라요';
+      // 글씨 없음 → 바로 바꿈. 아래 글씨는 높이 차이만큼 같이 움직여요
+      const lt0 = P().pages[0].linesTop, yBelow = lt0 + 300;
+      P().note.pages[0].strokes.push({ tool: 'pen', pts: [100, yBelow, 0.5, 200, yBelow + 10, 0.5] });
+      const below = () => P().note.pages[0].strokes.find((q) => q.pts[0] === 100).pts[1];
+      $('.pop [data-mi="kjv"]').click(); await W(1500);
+      if (h4()?.querySelector('.pb-tr')?.textContent !== 'KJV' || /[가-힣]/.test($('.passage-verses').textContent)) return '본문이 KJV로 안 바뀌어요';
+      if ($('.act-sheet')) return '글씨가 없는데 확인 창이 떠요';
+      const d = P().pages[0].linesTop - lt0;
+      if (Math.abs(below() - (yBelow + d)) > 0.6) return `아래 글씨가 본문 높이 차이(${d})만큼 안 움직여요: ${below() - yBelow}`;
+      const ub = $('#toast button');
+      if (!ub || ub.textContent !== '되돌리기') return '되돌리기 토스트가 없어요';
+      ub.click(); await W(800);
+      if (h4()?.querySelector('.pb-tr')?.textContent !== '개역한글' || !/[가-힣]/.test($('.passage-verses').textContent) || Math.abs(below() - yBelow) > 0.6) return '되돌리기로 역본·아래 글씨가 돌아오지 않아요';
+      // 본문 위 글씨 있음 → 한 번 묻기
+      const vy = 32 + $('.passage-verses').offsetTop + 10;
+      P().note.pages[0].strokes.push({ tool: 'pen', pts: [120, vy, 0.5, 220, vy + 4, 0.5] });
+      $('.pb-trb').click(); await W(300);
+      $('.pop [data-mi="web"]').click(); await W(400);
+      const sh = $('.act-sheet');
+      if (!sh || !/필기 위치가 맞지 않을 수 있어요/.test(sh.textContent)) return '블록 위 글씨가 있을 때 확인 창이 안 떠요';
+      $('.act-sheet [data-ab="yes"]').click(); await W(1500);
+      if (h4()?.querySelector('.pb-tr')?.textContent !== 'WEB') return '확인 뒤 WEB으로 안 바뀌어요';
+      P().undo(); await W(600);
+      // 인용: 두 번째 구절을 노트에 넣고 역본 바꾸기
+      $$('.verse')[1].click(); await W(400);
+      $$('.bp-bar-ok').find((b) => /노트에 넣기/.test(b.textContent))?.click(); await W(1500);
+      const ct = $('.cite-ui .cite-tr');
+      if (!ct) return '인용 제목 옆 역본 단추가 없어요';
+      const lab = $('.cite-block h5 .pb-tr').getBoundingClientRect(), cr = ct.getBoundingClientRect();
+      if (Math.abs(lab.left - cr.left - 6 * P().scale) > 2) return '인용 역본 단추가 역본 이름 자리에 안 겹쳐요';
+      ct.click(); await W(300);
+      $('.pop [data-mi="kjv"]').click(); await W(1500);
+      if ($('.act-sheet')) { $('.act-sheet [data-ab="yes"]').click(); await W(1500); }
+      if ($('.cite-block h5 .pb-tr')?.textContent !== 'KJV' || /[가-힣]/.test($('.cite-block .row').textContent)) return '인용이 KJV로 안 바뀌어요';
       return true;
     } finally {
       S.settings.trBase = keep.b; S.settings.trCmp = keep.c; S.saveSettings();

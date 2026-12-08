@@ -2325,7 +2325,6 @@ final class LassoMenuView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
-        overrideUserInterfaceStyle = .light // 노트 영역은 모드와 상관없이 라이트 (12/8 민정님)
         // 피그마 Selection Bar (12/7): 둥근 알약, bg/card · border/card · 그림자 y8 blur32 12%
         bar.layer.shadowColor = UIColor.black.cgColor; bar.layer.shadowOpacity = 0.12; bar.layer.shadowRadius = 16; bar.layer.shadowOffset = CGSize(width: 0, height: 8)
         pal.backgroundColor = .white
