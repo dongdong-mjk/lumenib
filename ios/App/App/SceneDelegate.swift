@@ -677,7 +677,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     // 시뮬레이터 점검용 (12/7): `simctl spawn booted notifyutil -p lumen.hl1|hl2|hl3|diag` 로 펜슬 없이 형광펜 획을 그려요
     private func hlTestObserve() {
         let c = CFNotificationCenterGetDarwinNotifyCenter()
-        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso", "lumen.pen", "lumen.pen2", "lumen.pen3", "lumen.pen4", "lumen.pen5"] {
+        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso", "lumen.pen", "lumen.pen2", "lumen.pen3", "lumen.pen4", "lumen.pen5", "lumen.replay", "lumen.dot"] {
             CFNotificationCenterAddObserver(c, Unmanaged.passUnretained(self).toOpaque(), { _, obs, name, _, _ in
                 guard let obs, let name else { return }
                 let me = Unmanaged<PencilBridgeViewController>.fromOpaque(obs).takeUnretainedValue()
@@ -755,6 +755,35 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
                 let b = (0...60).map { i -> SIMD3<Double> in let t = Double(i) / 60 * 2.1 * .pi; return SIMD3(ox + r * cos(t), oy + r * sin(t), 0.4) }
                 stroke(b)
             }
+        case "lumen.dot": // 펜이 막 닿은 순간 (점 하나, 12/9): 화면을 찍고 lumen.hl3 으로 떼요
+            inkOverlay.onHold = nil
+            inkBegin(SIMD3(Double(cx) - 150, Double(cy) + 20, 0.3))
+        case "lumen.replay":
+            // 펜 입력 기록 다시 그리기 (12/9): scratchpad/pen-replay.json 의 획을 기록된 시간 그대로 (이벤트 단위로 합친 점을 넘겨요)
+            guard let d = try? Data(contentsOf: URL(fileURLWithPath: dir + "pen-replay.json")), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                  let list = o["strokes"] as? [[String: Any]] else { return }
+            let pick = (try? String(contentsOfFile: dir + "pen-replay-pick.txt", encoding: .utf8))?.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            let dx = Double((try? String(contentsOfFile: dir + "pen-replay-dx.txt", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "0") ?? 0
+            let dy = Double((try? String(contentsOfFile: dir + "pen-replay-dy.txt", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "0") ?? 0
+            var start = 0.0
+            for (si, st) in list.enumerated() where pick == nil || pick!.contains(si) {
+                guard let rows = st["pts"] as? [[Double]], let first = rows.first else { continue }
+                let P = { (r: [Double]) in SIMD3(r[1] + dx, r[2] + dy, min(1, max(0.05, r[3] < 0 ? 0.5 : r[3]))) }
+                let at = { (ms: Double, f: @escaping () -> Void) in DispatchQueue.main.asyncAfter(deadline: .now() + (start + ms) / 1000, execute: f) }
+                inkOverlay.onHold = nil
+                at(0) { [weak self] in self?.inkBegin(P(first)) }
+                var groups: [Int: [[Double]]] = [:]
+                for r in rows.dropFirst() where r[6] == 1 || r[6] == 2 || r[6] == 3 { groups[Int(r[5]), default: []].append(r) }
+                var lastMs = 0.0
+                for e in groups.keys.sorted() {
+                    let g = groups[e]!, mv = g.filter { $0[6] == 1 }, pr = g.filter { $0[6] == 2 }, up = g.first { $0[6] == 3 }
+                    let ms = (mv.last ?? g.last!)[0]; lastMs = max(lastMs, ms)
+                    if let up { at(up[0]) { [weak self] in self?.inkMove([P(up)], []); self?.inkEnd() } }
+                    else { at(ms) { [weak self] in self?.inkMove(mv.map(P), pr.map(P)) } }
+                }
+                start += lastMs + 400
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + start / 1000 + 0.5) { [weak self] in self?.inkOverlay.onHold = { [weak self] pts in self?.handleHold(pts) } }
         case "lumen.pen4", "lumen.pen5":
             // 지나간 자리가 다시 움직이는지 (12/9): 작은 ㅇ·ㄱ을 반쯤 쓰고 멈춤(pen4) → 나머지를 쓰고 뗌(pen5). 두 화면의 앞부분 픽셀을 비교해요
             let ox = Double(cx) - 150, oy = Double(cy) + 20, r = inkConfig.width * Double(inkConfig.scale) * 1.6
@@ -996,7 +1025,27 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             let c = WebInkConfig(body)
             inkConfig = c
             inkOverlay.config = c
+            LumenPenLog.shared.on = c.penLog
             applyUIHoles()
+            return
+        }
+        // 펜 입력 기록 (12/9 베타 점검): 개수 알려 주기 · 파일로 보내기 · 지우기
+        if action == "penLog" {
+            let op = body["op"] as? String ?? "count"
+            if op == "clear" { LumenPenLog.shared.clear() }
+            if op == "share" {
+                let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+                if let d = LumenPenLog.shared.json(build: build, screen: view.bounds.size) {
+                    let f = DateFormatter(); f.dateFormat = "MMdd-HHmm"
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("lumenib-pen-\(f.string(from: Date())).json")
+                    try? d.write(to: url)
+                    let ac = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                    ac.popoverPresentationController?.sourceView = view
+                    ac.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+                    (presentedViewController ?? self).present(ac, animated: true)
+                }
+            }
+            webView?.evaluateJavaScript("window.lumenibPenLog && window.lumenibPenLog(\(LumenPenLog.shared.strokes.count))")
             return
         }
         if action == "theme", let t = body["value"] as? String {

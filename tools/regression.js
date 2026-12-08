@@ -936,7 +936,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     return true;
   });
 
-  await check('지나간 자리 고정(12/9 굵은 볼펜): 새 획(sv 3)은 펜 끝 뒤로 지나간 선이 다시 안 움직임 · 펜 끝은 펜 자리를 바로 따라옴 · 시작에서 펜 굵기만큼 곧은 막대로 돌지 않음 · 예전 획(sv 2)은 그때 모양 그대로 · 웹 펜은 sv 3 · 앱 획은 fix 표시가 있을 때만 sv 3', async () => {
+  await check('지나간 자리 고정(12/9 굵은 볼펜): 새 획(sv 3)은 펜 끝 뒤로 지나간 선이 다시 안 움직임 · 펜 끝은 펜 자리를 바로 따라옴 · 막 닿은 점은 제자리 · 시작에서 펜 굵기만큼 곧은 막대로 돌지 않음 · 예전 획(sv 2)은 그때 모양 그대로 · 웹 펜은 sv 3 · 앱 획은 fix 표시가 있을 때만 sv 3', async () => {
     const { penCenterForTest } = await import('../js/ink.js');
     const seg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy; let t = l ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
     const distTo = (p, L) => { let d = L.length === 1 ? Math.hypot(p[0] - L[0][0], p[1] - L[0][1]) : Infinity; for (let i = 1; i < L.length; i++) d = Math.min(d, seg(p, L[i - 1], L[i])); return d; };
@@ -958,6 +958,9 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     }
     // 시작: 펜 굵기 안쪽을 쓰는 동안에도 쓴 점이 선에 들어가요 (곧은 막대 아님)
     { const P = ring.slice(0, 8), n = (sv) => penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv, pts: P.flat() }).length; if (n(3) < 3 || n(3) <= n(2)) return `시작 부분 점을 건너뛰어요 (새 ${n(3)} · 예전 ${n(2)})`; }
+    // 막 닿은 순간(점 하나): 제자리 점. 예전엔 오른쪽 아래로 가짜 점을 붙여 첫 프레임에 대각선 덩어리가 생겼어요 (12/9 첫 점 튐)
+    { const one = (sv) => penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv, pts: [100, 100, 0.3] }).reduce((d, q) => Math.max(d, Math.hypot(q[0] - 100, q[1] - 100)), 0);
+      if (one(3) > 0.05) return '막 닿은 점이 ' + one(3).toFixed(2) + ' 비껴 그려져요'; if (one(2) < 1) return '예전 획 첫 점 계산이 바뀐 것 같아요'; }
     // 펜 끝: 굵은 펜에서도 지금 펜 자리 가까이 따라와요 (늦게 따라오다 한 번에 튀며 끝 모양이 프레임마다 바뀌던 것, 12/9)
     { const P = []; for (let y = 0; y <= 16; y += 0.5) P.push([100, 100 + y, 0.45]); for (let x = 0.5; x <= 14; x += 0.5) P.push([100 + x, 116, 0.45]);
       let lag = 0; for (let n = 6; n <= P.length; n++) { const C = penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv: 3, pts: P.slice(0, n).flat() }), t = C[C.length - 1]; lag = Math.max(lag, Math.hypot(P[n - 1][0] - t[0], P[n - 1][1] - t[1])); }

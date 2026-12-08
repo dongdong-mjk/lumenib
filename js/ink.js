@@ -2972,6 +2972,9 @@ function penPrep(s) {
   const size = s.w * 1.25 * o.scale, k = REF_SIZE / size;
   let pts = [];
   for (let i = 0; i < p.length; i += 3) pts.push([p[i] * k, p[i + 1] * k, p[i + 2]]);
+  // 펜이 막 닿아 점이 하나뿐일 때 (12/9 민정님: 첫 점이 튐): 다듬기 계산은 점 하나면 오른쪽 아래로 (펜 굵기 쯤) 가짜 점을 붙여서
+  // 첫 프레임에 늘 대각선 덩어리가 생겼다가 다음 점이 오면 사라졌어요. 새 획은 제자리 점으로 (앱 lumenPenPath 와 같음)
+  if (s.sv >= 3 && pts.length === 1) pts.push([pts[0][0] + 0.001, pts[0][1], pts[0][2]]);
   if (s.sv) pts = cleanPenEnd(pts, s.sv >= 3); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
   if (st === 'ball') pts = pts.map((q) => [q[0], q[1], 0.5]); // 볼펜은 힘과 상관없이 같은 굵기 (끝 정리에는 실제 힘을 써요)
   if (s.po && !o.legacy && st !== 'ball' && !s.sh) startPressure(pts);

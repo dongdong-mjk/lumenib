@@ -327,6 +327,9 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
         pts.append(SIMD3(s.pts[i] * k, s.pts[i + 1] * k, s.pts[i + 2]))
         i += 3
     }
+    // 펜이 막 닿아 점이 하나뿐일 때 (12/9 민정님: 첫 점이 튐): 다듬기 계산은 점 하나면 오른쪽 아래로 (펜 굵기 쯤) 가짜 점을 붙여서
+    // 첫 프레임에 늘 대각선 덩어리가 생겼다가 다음 점이 오면 사라졌어요. 새 획은 제자리 점으로 (웹 penPrep 과 같음)
+    if s.opts["_c"] != nil, pts.count == 1 { pts.append(SIMD3(pts[0].x + 0.001, pts[0].y, pts[0].z)) }
     pts = lumenCleanPenEnd(pts, fixed: s.opts["_c"] != nil) // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (웹 cleanPenEnd 와 같음, 11/23)
     if s.style == .ball { for j in pts.indices { pts[j].z = 0.5 } } // 볼펜은 같은 굵기 (끝 정리에는 실제 힘을 써요)
     if s.style != .ball, !pts.isEmpty, s.opts["_raw"] == nil {
@@ -924,6 +927,7 @@ struct WebInkConfig {
     var opts: [String: Double] = [:]
     var hlAlpha: CGFloat = 0.42
     var hlStab: Double = 60    // 형광펜 손떨림 보정 (웹 settings.hlStab)
+    var penLog = false         // 펜 입력 기록 (12/9 베타 점검)
     var penTrim = "both"       // 펜 끝 처리 (12/8 베타 점검): off · weak · tail · both. 이 값을 안 보내는 옛 웹(실제 사이트)은 그 웹처럼 both
     var scale: CGFloat = 1     // 웹 종이 배율 (종이 단위 → 화면)
     var area: CGRect = .zero   // 필기할 수 있는 곳 (웹 화면 좌표)
@@ -942,6 +946,7 @@ struct WebInkConfig {
         relay = t == "eraser" || t == "lasso" // 형광펜은 다시 앱이 바로 그려요 (펜처럼 매끄럽게, 11/23). 곱하기로 글씨 밑에 깔리는 모습은 같게
         hlStab = b["hlStab"] as? Double ?? 60
         penTrim = b["penTrim"] as? String ?? "both"
+        penLog = b["penLog"] as? Bool ?? false
         color = b["color"] as? String ?? color
         width = b["width"] as? Double ?? width
         style = LumenPenStyle.allCases.first { ["ball", "fountain", "brush"][$0.rawValue] == (b["style"] as? String) } ?? .ball
@@ -970,6 +975,49 @@ struct WebInkConfig {
         return !CGRect(x: s.minX - 30, y: s.minY - 70, width: s.width + 60, height: s.height + 100).contains(p)
     }
     func allows(_ p: CGPoint) -> Bool { enabled && area.contains(p) && !exclude.contains { $0.contains(p) } }
+}
+
+/// 펜 입력 기록 (12/9 베타 점검): 실제 펜슬 점을 그대로 모아 두었다가 파일로 보내요. 시뮬레이터에서 똑같이 다시 그려 원인을 재요.
+/// 한 점 = [ms, x, y, 힘(0~1), 고도각, 이벤트 번호, 종류, 추정 갱신 번호, 갱신 기다리는 속성]
+/// 종류: 0 닿음 · 1 이동(합친 점) · 2 예측 점 · 3 뗌 · 4 추정값 갱신 · 5 취소
+final class LumenPenLog {
+    static let shared = LumenPenLog()
+    var on = false
+    private(set) var strokes: [[String: Any]] = []
+    private var cur: [[Double]] = []
+    private var t0: TimeInterval = 0
+    private var ev = 0
+    private var meta: [String: Any] = [:]
+    private func row(_ t: UITouch, _ v: UIView?, _ kind: Int) -> [Double] {
+        let p = t.preciseLocation(in: v), f = t.maximumPossibleForce > 0 ? Double(t.force / t.maximumPossibleForce) : -1
+        return [((t.timestamp - t0) * 1000 * 10).rounded() / 10, Double(p.x), Double(p.y), (f * 1000).rounded() / 1000, (Double(t.altitudeAngle) * 1000).rounded() / 1000,
+                Double(ev), Double(kind), t.estimationUpdateIndex?.doubleValue ?? -1, Double(t.estimatedPropertiesExpectingUpdates.rawValue)]
+    }
+    func begin(_ t: UITouch, _ v: UIView?, _ c: WebInkConfig) {
+        guard on else { return }
+        t0 = t.timestamp; ev = 0; cur = [row(t, v, 0)]
+        meta = ["tool": c.tool == .highlighter ? "hl" : "pen", "style": ["ball", "fountain", "brush"][c.style.rawValue], "width": c.width, "scale": Double(c.scale), "opts": c.opts, "trim": c.penTrim]
+    }
+    func move(_ ts: [UITouch], _ pred: [UITouch], _ v: UIView?) {
+        guard on, !cur.isEmpty else { return }
+        ev += 1
+        for t in ts { cur.append(row(t, v, 1)) }
+        for t in pred { cur.append(row(t, v, 2)) }
+    }
+    func update(_ ts: Set<UITouch>, _ v: UIView?) { guard on, !cur.isEmpty else { return }; for t in ts { cur.append(row(t, v, 4)) } }
+    func end(_ t: UITouch, _ v: UIView?, cancelled: Bool = false) {
+        guard on, !cur.isEmpty else { return }
+        ev += 1; cur.append(row(t, v, cancelled ? 5 : 3))
+        var m = meta; m["at"] = Date().timeIntervalSince1970; m["pts"] = cur
+        strokes.append(m); if strokes.count > 60 { strokes.removeFirst(strokes.count - 60) }
+        cur = []
+    }
+    func clear() { strokes = []; cur = [] }
+    func json(build: String, screen: CGSize) -> Data? {
+        let d: [String: Any] = ["kind": "lumenib-pen-log", "v": 1, "build": build, "device": UIDevice.current.model, "os": UIDevice.current.systemVersion,
+                                "screen": [screen.width, screen.height], "cols": ["ms", "x", "y", "force", "altitude", "event", "kind", "estIndex", "estExpect"], "strokes": strokes]
+        return try? JSONSerialization.data(withJSONObject: d)
+    }
 }
 
 /// 애플펜슬 터치만 받는 제스처. 펜·형광펜일 때 종이 위에서 시작한 획을 가져가고(웹에는 안 보냄), 아니면 바로 포기해서 웹이 받게 해요.
@@ -1004,19 +1052,23 @@ final class PencilInkGestureRecognizer: UIGestureRecognizer {
         }
         touch = t
         state = .began
+        LumenPenLog.shared.begin(t, view, config)
         onBegin?(point(t))
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touch, touches.contains(t) else { return }
         moves += 1
-        let pts = (event.coalescedTouches(for: t) ?? [t]).map(point)
-        let pred = (event.predictedTouches(for: t) ?? []).map(point)
+        let ct = event.coalescedTouches(for: t) ?? [t], pt = event.predictedTouches(for: t) ?? []
+        LumenPenLog.shared.move(ct, pt, view)
+        let pts = ct.map(point)
+        let pred = pt.map(point)
         onMove?(pts, pred)
         state = .changed
     }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touch, touches.contains(t) else { return }
         print("[ink] ended moves=\(moves) state=\(state.rawValue)")
+        LumenPenLog.shared.end(t, view)
         onMove?([point(t)], [])
         onEnd?()
         state = .ended
@@ -1024,9 +1076,11 @@ final class PencilInkGestureRecognizer: UIGestureRecognizer {
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touch, touches.contains(t) else { return }
         print("[ink] cancelled moves=\(moves)")
+        LumenPenLog.shared.end(t, view, cancelled: true)
         onCancel?()
         state = .cancelled
     }
+    override func touchesEstimatedPropertiesUpdated(_ touches: Set<UITouch>) { LumenPenLog.shared.update(touches, view) }
     override func reset() { if touch != nil { print("[ink] reset moves=\(moves) state=\(state.rawValue)") }; super.reset(); touch = nil }
     // 웹뷰의 스크롤·제스처와 함께 인식 (손가락 스크롤은 그대로)
     override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
