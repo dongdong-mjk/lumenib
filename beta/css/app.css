@@ -1288,6 +1288,8 @@ button.st-row:active { background: var(--bg-hover); }
 @media (hover: hover) { .record-card:hover .rc-btn { box-shadow: inset 0 0 0 999px color-mix(in srgb, #fff 8%, transparent); } }
 .record-card:active .rc-btn { box-shadow: inset 0 0 0 999px color-mix(in srgb, #fff 16%, transparent); }
 .dim.ndim { background: linear-gradient(to bottom, transparent var(--ndim-h), var(--bg-dim) var(--ndim-h)); } /* 헤더 줄은 앱이 같은 막으로 덮어요 (66~) */
+.dim.ndim { animation: none; transition: opacity .15s ease; } /* 12/8: 앱 헤더 막과 같은 순간에 흐려지기 시작 (app.js postTop) */
+.dim.ndim.pre { opacity: 0; transition: none; }
 .dim.out { opacity: 0; transition: opacity .15s ease; pointer-events: none; } /* 닫힐 때 흐려지며 (앱 헤더 막과 같이) */
 /* 토글 = 피그마 Toggle (애플 크기 64×28, 손잡이 38×24, 11/28) */
 .st-toggle { width: 64px; height: 28px; border-radius: 14px; flex: none; }

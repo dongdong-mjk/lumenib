@@ -113,6 +113,11 @@ const nativeCtl = nativeGlass && !!window.__lumenibCtl;
 document.documentElement.classList.toggle('native-ctl', nativeCtl);
 if (nativeCtl) document.addEventListener('scroll', () => syncTopBar(), true); // 설정 목록이 스크롤되면 자리 다시 보내요
 let topRaf = 0, topLast = '';
+// 헤더 막(앱)과 콘텐츠 막(웹)을 같은 순간에 (12/8 민정님: 시트·모달 열고 닫을 때 헤더가 먼저 어두워지고 경계가 보였어요).
+// 웹은 창을 그리느라 막이 한참(약 0.1초) 늦게 화면에 나와요. 막이 바뀌면 웹이 그 화면을 실제로 내보낸 다음 프레임에 앱에 알리고,
+// 웹 막도 그때 흐려지기 시작해요 (둘 다 0.15초 같은 곡선)
+let topDimKey = '', topPending = null;
+function postTop(m) { window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'topBar', ...m }); }
 function syncTopBar() { if (!nativeTop || topRaf) return; topRaf = setTimeout(() => { topRaf = 0; sendTopBar(); }, 16); } // 여러 번 불려도 한 번만
 // 앱이 그릴 토글·세그먼트: 자리 + 상태 + 색. 스크롤 칸 밖으로 나간 부분은 앱도 잘라요(clip)
 function nativeCtlList(R) {
@@ -172,7 +177,8 @@ function sendTopBar() {
         glass = glass.filter((b) => { const low = b.getBoundingClientRect().bottom > dimH; if (low) b.classList.add('under-dim'); return !low; });
         if (tb && tb.getBoundingClientRect().bottom > dimH) dimH = Math.ceil(tb.getBoundingClientRect().bottom + 12); // 탭 줄보다 위로 올라온 창은 없지만 혹시
       }
-      dimEl.classList.add('ndim'); dimEl.style.setProperty('--ndim-h', dimH + 'px');
+      if (!dimEl.classList.contains('ndim')) dimEl.classList.add('ndim', 'pre'); // pre: 앱에 알릴 때까지 안 보이게 (같이 흐려지려고)
+      dimEl.style.setProperty('--ndim-h', dimH + 'px');
     }
   }
   if (!splashOn && (dimOn || !overlay.querySelector(':scope > :not(.out):not(.clear)')) && ((nav && tabs && R(tabs)[2] > 0) || glass.length)) {
@@ -208,7 +214,19 @@ function sendTopBar() {
   const k = JSON.stringify(m);
   if (k === topLast) return;
   topLast = k;
-  window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'topBar', ...m });
+  const dk = (m.dim || '') + '|' + (m.dimFade ? 1 : 0);
+  if (topPending || dk !== topDimKey) {
+    topDimKey = dk;
+    const first = !topPending;
+    topPending = m;
+    if (first) requestAnimationFrame(() => requestAnimationFrame(() => {
+      const p = topPending; topPending = null;
+      overlay.querySelectorAll('.dim.pre').forEach((d) => d.classList.remove('pre'));
+      if (p) postTop(p);
+    }));
+    return;
+  }
+  postTop(m);
 }
 // iPad 기본 메뉴(50~)에서 고른 항목: 'sort:new'처럼 앞 이름으로 화면이 등록한 처리로 보내요
 const menuPick = {};
