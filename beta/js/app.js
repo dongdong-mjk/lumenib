@@ -3,7 +3,7 @@
 import { icon, esc, toast, toastAction, copyText, firstCho, todayISO, fmtFull, fmtShort, fmtMD, fmtHomeTitle } from './util.js';
 import * as B from './bible.js';
 import * as S from './store.js';
-import { Paper, tool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE, MODERN_WEBKIT } from './ink.js';
+import { Paper, tool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE, MODERN_WEBKIT, PEN_TRIM, penTrim } from './ink.js';
 import { BiblePanel, trBase, trCmp, trChipHTML, trMenuItems, pickTr, verseBodyHTML, nextVerseSel } from './biblepanel.js';
 // 역본 메뉴 (12/8): 웹 메뉴로 띄워요 (기본 역본 · 대조 역본 머리글과 부제가 있어서). 고르면 onDone()
 function openTrMenu(anchor, onDone) { openMenu(anchor, trMenuItems(), (id) => { if (pickTr(id)) { track('tr_' + id.replace(':', '_')); onDone(); } }); }
@@ -1163,10 +1163,10 @@ function openSettings(page) { go('settings', { page: typeof page === 'string' ? 
 // 첫 화면 순서: 계정 카드 · 입력 · 화면 모드 · 예배 중 · 도움말(문의하기 = 메일) · 기록 지우기 · 개인정보 · 약관 · 정보 · 앱 정보
 // 아직 없는 것(시안에는 있음): 모든 노트 PDF로 내보내기 · 사용한 용량 · 무료 노트 3개 제한(멤버십은 12/8~)
 const ST_TITLE = {
-  root: '설정', account: '계정', name: '이름', pencil: 'Apple Pencil', 'reading-books': '권별로 지우기',
+  root: '설정', account: '계정', name: '이름', pencil: 'Apple Pencil', pentrim: '펜 끝 처리', 'reading-books': '권별로 지우기',
   terms: '이용약관', privacy: '개인정보 처리방침', bible: '성경 본문 저작권', licenses: '오픈소스 라이선스', membership: '멤버십',
 };
-const ST_PARENT = { membership: 'root', account: 'root', name: 'account', pencil: 'root', 'reading-books': 'root', terms: 'root', privacy: 'root', bible: 'root', licenses: 'root' };
+const ST_PARENT = { membership: 'root', account: 'root', name: 'account', pencil: 'root', pentrim: 'root', 'reading-books': 'root', terms: 'root', privacy: 'root', bible: 'root', licenses: 'root' };
 const ST_OLD = { 'account-info': 'account', reading: 'root', display: 'root', help: 'root' }; // 예전 페이지 이름 (점검 · 처음 안내 다시 보기)
 const ST_ICON_CHECK = '<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11.5 9.2 15.5 17 7"/></svg>';
 // 약관 · 개인정보 처리방침을 다른 창 위에서 열 때 (12/8 민정님: 닫기가 맨 아래에만 있어 당황스러움)
@@ -1357,6 +1357,7 @@ function SettingsScreen(arg = {}) {
           stRow({ act: 'go-licenses', title: '오픈소스 라이선스', chev: true }),
         ])
         + (IS_BETA ? betaGroup([
+          stRow({ act: 'go-pentrim', title: '펜 끝 처리', value: PEN_TRIM.find((x) => x[0] === penTrim())[1], chev: true }),
           ...(!FREE_LIMIT_ENABLED ? [stRow({ act: 'free-test', title: `무료 노트 ${FREE_NOTES}개 제한 시험`, sub: '이 기기에서만 켜져요. 출시 전까지 다른 사람에게는 꺼져 있어요.', toggle: freeLimitTest() })] : []),
           ...(M.canBuy() ? [stRow({ title: 'App Store 나라', sub: '결제 가격은 이 나라 스토어 기준으로 Apple이 정해요.', value: M.storeInfo() ? `${M.storeInfo().country || '?'} · ${M.storeInfo().currency || '?'}` : (M.productsLoaded() ? '앱 업데이트 필요' : '불러오는 중') })] : []),
         ]) : '')
@@ -1388,6 +1389,12 @@ function SettingsScreen(arg = {}) {
       return `<section class="st-group"><div class="st-card">${rows.map(({ b, n: all, r }) => `<button class="st-row st-book" data-book="${b.id}"><span class="st-rtt">${esc(b.name)}</span>
           <span class="st-tr"><i class="st-bar sm"><i style="width:${(r / all) * 100}%"></i></i><span class="st-cnt">${r} / ${all}${unitOf(b.id)}</span>${NOTE_ICON(st.pick.has(b.id) ? 'cb-on' : 'cb-off')}</span></button>`).join('<i class="st-div"></i>')}</div></section>
         <button class="btn btn-l btn-secondary st-wide" data-act="reset-books" ${n ? '' : 'disabled'}>${n ? `${n}권 읽기 기록 지우기` : '지울 권을 골라 주세요'}</button>`;
+    },
+    // 펜 끝 처리 (12/8 베타 점검): 삐침 정리를 단계별로 비교해요. 새로 쓰는 획부터 바뀌고, 이미 저장한 글씨는 그대로예요
+    pentrim() {
+      const cur = penTrim(), sub = { off: '삐침 수정 전과 같아요. 쓴 그대로 남겨요.', weak: '아주 짧게 크게 꺾인 끝만 빼요. 시작점으로 돌아오는 획(원)은 그대로예요.', tail: '힘이 빠지며 30° 넘게 비껴간 끝을 빼요.', both: '끝과 함께 닿으며 미끄러진 시작도 빼요.' };
+      return `<section class="st-group"><div class="st-card">${PEN_TRIM.map(([k, l]) => `<button class="st-row" data-trim="${k}"><span class="st-rt"><span class="st-rtt">${l}</span><span class="st-rts">${sub[k]}</span></span><span class="st-tr"><i class="st-radio${cur === k ? ' on' : ''}"></i></span></button>`).join('<i class="st-div"></i>')}</div>
+        <p class="st-note">베타 점검용이에요. 새로 쓰는 획부터 바뀌고, 이미 쓴 글씨는 그대로예요.</p></section>`;
     },
     pencil() {
       const cur = S.settings.pencilTap || 'system';
@@ -1435,6 +1442,7 @@ function SettingsScreen(arg = {}) {
     on('go-name', () => goPage('name'));
     on('go-books', () => { st.pick.clear(); goPage('reading-books'); });
     on('go-pencil', () => goPage('pencil'));
+    on('go-pentrim', () => goPage('pentrim'));
     ['terms', 'privacy', 'bible', 'licenses'].forEach((k) => on('go-' + k, () => goPage(k)));
     on('login', () => { closeFn(); openLogin(); });
     on('inquiry', () => openInquiryMail());
@@ -1477,6 +1485,7 @@ function SettingsScreen(arg = {}) {
     on('awake', () => { S.settings.keepAwake = S.settings.keepAwake === false; S.saveSettings(); render(); });
     on('finger', () => { S.settings.fingerDraw = !S.settings.fingerDraw; S.saveSettings(); render(); });
     on('shape', () => { S.settings.autoShape = S.settings.autoShape === false; S.saveSettings(); render(); });
+    q('[data-trim]').forEach((b) => b.addEventListener('click', () => { S.settings.penTrim = b.dataset.trim; S.saveSettings(); window.__lumenibInkCfg?.(); render(); }));
     q('[data-tap]').forEach((b) => b.addEventListener('click', () => { S.settings.pencilTap = b.dataset.tap; S.saveSettings(); track('pencil_tap_' + b.dataset.tap); render(); }));
     on('onboarding', () => { closeFn(); go('onboarding', { again: true }); });
     // 사진 바꾸기 (피그마 계정 · 사진 바꾸기)
@@ -3036,6 +3045,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       width: pen ? PEN_SIZES[tool.penSize] : HL_SIZES[tool.hlSize],
       style: S.settings.penStyle, opts: S.settings.penOpts[S.settings.penStyle] || {},
       hlAlpha: S.settings.hlAlpha, hlStab: S.settings.hlStab, scale: p?.scale || 1,
+      penTrim: penTrim(), // 펜 끝 처리 (12/8 베타 점검): 앱도 웹과 같은 단계로 삐침을 빼요
       eraserR: ERASER_SIZES[tool.eraserSize], eraserMode: tool.eraserMode,
       // 종이 위 버튼·메뉴 자리: 앱이 그리는 글씨가 그 위를 덮지 않게 비워요 (보이는 것만, 둥근 정도 포함)
       // 인용 아이콘(옮기기 · 빼기 · 너비 손잡이)은 버튼 전체가 아니라 아이콘 모양 자리만 비워요: 버튼 바탕이 없어서 그 둘레 글씨는 보여요 (11/26)
@@ -3151,6 +3161,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     S.saveSettings(); track('pen_style_' + style);
     renderToolbar(); sendInkConfig();
   };
+  window.__lumenibInkCfg = sendInkConfig; // 설정 → 베타 점검 → 펜 끝 처리를 바꾸면 앱에도 바로 알려요
   window.lumenibSetSize = (t, idx, v, done) => {
     sizeArr(t)[idx] = v;
     if (done) { S.saveSettings(); track('size_custom_' + t); renderToolbar(); } else showSizePreview(t);
