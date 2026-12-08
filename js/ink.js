@@ -2972,7 +2972,7 @@ function penPrep(s) {
   const size = s.w * 1.25 * o.scale, k = REF_SIZE / size;
   let pts = [];
   for (let i = 0; i < p.length; i += 3) pts.push([p[i] * k, p[i + 1] * k, p[i + 2]]);
-  if (s.sv) pts = cleanPenEnd(pts); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
+  if (s.sv) pts = cleanPenEnd(pts, s.sv >= 3); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
   if (st === 'ball') pts = pts.map((q) => [q[0], q[1], 0.5]); // 볼펜은 힘과 상관없이 같은 굵기 (끝 정리에는 실제 힘을 써요)
   if (s.po && !o.legacy && st !== 'ball' && !s.sh) startPressure(pts);
   if (o.sigma && !s.sh) { gaussSmooth(pts, o.sigma, s.sv >= 3); smoothPressure(pts); }
@@ -3083,13 +3083,14 @@ export const slipCuts = (s, mode = penTrim()) => {
   return s.pts.length / 3 - h - t >= 2 ? [h, t] : [0, 0];
 };
 const slipPts = (s) => { const [h, t] = slipCuts(s); return h || t ? s.pts.slice(h * 3, s.pts.length - t * 3) : s.pts; };
-function cleanPenEnd(pts) {
+function cleanPenEnd(pts, fixed = false) {
   if (pts.length < 4) return pts;
   const gap = REF_SIZE * 0.12, out = [pts[0]];
   for (let i = 1; i < pts.length; i++) {
     const l = out[out.length - 1], q = pts[i];
     if (Math.hypot(q[0] - l[0], q[1] - l[1]) >= gap) out.push(q);
-    else if (i === pts.length - 1 && out.length > 1) { /* 마지막 점이 바로 앞과 거의 같으면 앞 점으로 충분해요 */ }
+    // 새 획(sv 3, 12/9): 펜 끝은 늘 지금 펜 자리까지. 빼면 굵은 펜에서 끝이 펜보다 늦게 따라오다 한 번에 튀었어요 (프레임마다 끝 모양이 바뀜)
+    else if (i === pts.length - 1 && fixed && Math.hypot(q[0] - l[0], q[1] - l[1]) > 0.01) out.push(q);
   }
   if (out.length < 4) return out.length >= 2 ? out : pts;
   // 끝 쪽 진행 방향: 끝에서 REF_SIZE*2 만큼 앞의 점 → 끝에서 REF_SIZE*0.8 앞의 점

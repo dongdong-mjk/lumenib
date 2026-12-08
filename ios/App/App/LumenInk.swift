@@ -276,13 +276,14 @@ func lumenSlipKept(_ p: [SIMD3<Double>], w: Double, mode: String = "both") -> [S
     return h > 0 ? Array(body.dropFirst(h)) : body
 }
 
-func lumenCleanPenEnd(_ pts: [SIMD3<Double>]) -> [SIMD3<Double>] {
+func lumenCleanPenEnd(_ pts: [SIMD3<Double>], fixed: Bool = false) -> [SIMD3<Double>] {
     if pts.count < 4 { return pts }
     let gap = REF_SIZE * 0.12
     var out = [pts[0]]
     for i in 1..<pts.count {
-        let l = out[out.count - 1], q = pts[i]
-        if hypot(q.x - l.x, q.y - l.y) >= gap { out.append(q) }
+        let l = out[out.count - 1], q = pts[i], d = hypot(q.x - l.x, q.y - l.y)
+        if d >= gap { out.append(q) }
+        else if i == pts.count - 1 && fixed && d > 0.01 { out.append(q) } // 새 획: 펜 끝은 늘 지금 펜 자리까지 (웹 cleanPenEnd fixed 와 같음, 12/9)
     }
     if out.count < 4 { return out.count >= 2 ? out : pts }
     let n = out.count
@@ -326,7 +327,7 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
         pts.append(SIMD3(s.pts[i] * k, s.pts[i + 1] * k, s.pts[i + 2]))
         i += 3
     }
-    pts = lumenCleanPenEnd(pts) // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (웹 cleanPenEnd 와 같음, 11/23)
+    pts = lumenCleanPenEnd(pts, fixed: s.opts["_c"] != nil) // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (웹 cleanPenEnd 와 같음, 11/23)
     if s.style == .ball { for j in pts.indices { pts[j].z = 0.5 } } // 볼펜은 같은 굵기 (끝 정리에는 실제 힘을 써요)
     if s.style != .ball, !pts.isEmpty, s.opts["_raw"] == nil {
         // 시작 힘 보정 (웹 startPressure 와 같음): 누르는 순간부터 제 굵기로
