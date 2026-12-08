@@ -5,6 +5,7 @@
 // 점검용 노트를 새로 만들고, 끝나면 지워요.
 
 const wait = (t) => new Promise((r) => setTimeout(r, t));
+const closeSettingsSheetForTest = () => { const ok = document.querySelector('.st-sheet [data-ok]'); if (ok) ok.click(); };
 // 툴바는 손을 뗀 뒤 다음 화면 갱신 때 다시 그려져요. 창이 숨겨져 있으면 갱신이 느려서 넉넉히 기다려요
 const settle = () => wait(700);
 const $ = (s, el = document) => el.querySelector(s);
@@ -2306,6 +2307,60 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       const vc = $('.bt-v .vc');
       return (vc && getComputedStyle(vc).paddingBottom === '4px') || '대조 줄 아래 여백이 4가 아니에요';
     } finally { S.settings.trCmp = keep; S.saveSettings(); window.__lumenibGo?.('home'); await wait(300); }
+  });
+  await check('멤버십(12/8): 웹은 안내만(가입 단추 없음) · 앱 결제 통로가 있으면 [멤버십 가입] → 연간/월간 고르기 · App Store 가격 그대로 · 자동 갱신 안내 · 구매 복원 · 약관 · 개인정보 → 사면 이용 중 · 멤버십 화면(다음 결제일 · 결제 금액 · 구독 관리)', async () => {
+    const wk0 = window.webkit, had = !!wk0?.messageHandlers?.lumenibStore, keep = localStorage.getItem('lumenib.membership');
+    const posted = [];
+    const P = { products: { 'io.github.dongdongmjk.lumenib.membership.yearly': { price: '₩25,900', perMonth: '₩2,158', period: 'year' }, 'io.github.dongdongmjk.lumenib.membership.monthly': { price: '₩3,300', period: 'month' } } };
+    const free = { active: false, plan: '', id: '', expires: 0, willRenew: false };
+    try {
+      localStorage.removeItem('lumenib.membership'); window.lumenibStore({ status: free });
+      if (!had) {
+        window.__lumenibGo?.('settings'); await wait(600);
+        const g = $$('.st-group').find((x) => x.querySelector('h4')?.textContent === '멤버십');
+        if (!g) return '설정에 멤버십 묶음이 없어요';
+        if (g.querySelector('[data-act="join"]')) return '웹(결제 통로 없음)에 가입 단추가 있어요';
+        if (!/iPad 앱에서|업데이트하면/.test(g.textContent)) return '웹 안내 문구가 없어요';
+        closeSettingsSheetForTest(); await wait(300);
+      }
+      const fake = { postMessage: (m) => { posted.push(m); setTimeout(() => {
+        if (m.action === 'load') window.lumenibStore({ ...P, status: free });
+        if (m.action === 'restore') window.lumenibStore({ ...P, event: 'restored', status: free });
+        if (m.action === 'buy') window.lumenibStore({ ...P, event: 'purchased', status: { active: true, plan: m.id.endsWith('monthly') ? 'monthly' : 'yearly', id: m.id, expires: Date.UTC(2027, 11, 8, 3), willRenew: true } });
+      }, 50); } };
+      if (!window.webkit) window.webkit = { messageHandlers: {} };
+      if (!window.webkit.messageHandlers) window.webkit.messageHandlers = {};
+      window.webkit.messageHandlers.lumenibStore = fake;
+      window.__lumenibGo?.('settings'); await wait(600);
+      const join = $('[data-act="join"]');
+      if (!join) return '결제 통로가 있는데 [멤버십 가입]이 없어요';
+      join.click(); await wait(500);
+      const m = $('.ms-join');
+      if (!m) return '가입 안내가 안 떠요';
+      const t = m.innerText;
+      for (const w of ['연 ₩25,900', '월 ₩3,300', '자동으로 갱신돼요', '해지할 수 있어요', '구매 복원', '이용약관', '개인정보 처리방침', '1년 멤버십 시작하기']) if (!t.includes(w)) return '가입 안내에 "' + w + '"이 없어요';
+      $('.ms-join [data-plan="monthly"]').click(); await wait(100);
+      if (!/한 달 멤버십 시작하기/.test($('.ms-join [data-ms="buy"]').textContent) || !/한 달마다 자동으로/.test($('.ms-join').innerText)) return '월간을 골라도 단추·갱신 안내가 안 바뀌어요';
+      $('.ms-join [data-ms="restore"]').click(); await wait(300);
+      if (!$('.ms-join') || !/복원할 멤버십이 없어요/.test($('#toast')?.textContent || '')) return '복원할 게 없을 때 안내가 달라요';
+      $('.ms-join [data-plan="yearly"]').click(); await wait(100);
+      $('.ms-join [data-ms="buy"]').click(); await wait(500);
+      if ($('.ms-join')) return '사고 나서 가입 안내가 안 닫혀요';
+      if (!posted.some((x) => x.action === 'buy' && x.id.endsWith('yearly'))) return '연간 상품으로 사지 않았어요';
+      const row = $('[data-act="go-membership"]');
+      if (!row || !/멤버십 이용 중/.test(row.textContent) || !/2027\.12\.08까지 · 1년마다 자동으로 갱신돼요/.test(row.textContent)) return '이용 중 줄이 달라요: ' + row?.textContent;
+      row.click(); await wait(400);
+      const pg = $('.st-sheet').innerText;
+      if (!/다음 결제일\s*2027\.12\.08/.test(pg) || !/연 ₩25,900/.test(pg) || !/구독 관리/.test(pg)) return '멤버십 화면이 달라요';
+      $('[data-act="ms-manage"]').click(); await wait(100);
+      if (!posted.some((x) => x.action === 'manage')) return '구독 관리가 App Store 구독 화면을 열지 않아요';
+      return true;
+    } finally {
+      if (!had && window.webkit?.messageHandlers) window.webkit.messageHandlers.lumenibStore = undefined;
+      if (keep) localStorage.setItem('lumenib.membership', keep); else localStorage.removeItem('lumenib.membership');
+      window.lumenibStore({ status: keep ? JSON.parse(keep) : free });
+      closeSettingsSheetForTest(); window.__lumenibGo?.('home'); await wait(400);
+    }
   });
   await check('온보딩: 5장(환영 · 필기 · 인용 끌어오기 · 예전 노트 · 보관) · 건너뛰기 · 동의해야 로그인 버튼', async () => {
     const W = wait;

@@ -10,7 +10,8 @@ function openTrMenu(anchor, onDone) { openMenu(anchor, trMenuItems(), (id) => { 
 import { screen as trackScreen, track, tag, isTracking, trackingPref, setTrackingPref } from './analytics.js';
 import * as L from './legal.js';
 import * as C from './cloud.js';
-import { MIN_APP_BUILD, FEATURE_MIN_BUILD, LATEST_APP_BUILD } from './config.js';
+import { MIN_APP_BUILD, FEATURE_MIN_BUILD, LATEST_APP_BUILD, MEMBERSHIP } from './config.js';
+import * as M from './membership.js';
 
 const app = document.getElementById('app');
 const overlay = document.getElementById('overlay-root');
@@ -1118,12 +1119,12 @@ function openSettings(page) { go('settings', { page: typeof page === 'string' ? 
 
 // 설정 v6 (12/8 피그마 1090:39266): 화면 위에 뜨는 한 칸 시트 (600 · r38 · bg/content). 첫 화면 ✓ = 닫기, 안쪽 화면은 〈 뒤로
 // 첫 화면 순서: 계정 카드 · 입력 · 화면 모드 · 예배 중 · 도움말(문의하기 = 메일) · 기록 지우기 · 개인정보 · 약관 · 정보 · 앱 정보
-// 아직 없는 것(시안에는 있음): 멤버십 · 모든 노트 PDF로 내보내기 · 사용한 용량
+// 아직 없는 것(시안에는 있음): 모든 노트 PDF로 내보내기 · 사용한 용량 · 무료 노트 3개 제한(멤버십은 12/8~)
 const ST_TITLE = {
   root: '설정', account: '계정', name: '이름', pencil: 'Apple Pencil', 'reading-books': '권별로 지우기',
-  terms: '이용약관', privacy: '개인정보 처리방침', bible: '성경 본문 저작권', licenses: '오픈소스 라이선스',
+  terms: '이용약관', privacy: '개인정보 처리방침', bible: '성경 본문 저작권', licenses: '오픈소스 라이선스', membership: '멤버십',
 };
-const ST_PARENT = { account: 'root', name: 'account', pencil: 'root', 'reading-books': 'root', terms: 'root', privacy: 'root', bible: 'root', licenses: 'root' };
+const ST_PARENT = { membership: 'root', account: 'root', name: 'account', pencil: 'root', 'reading-books': 'root', terms: 'root', privacy: 'root', bible: 'root', licenses: 'root' };
 const ST_OLD = { 'account-info': 'account', reading: 'root', display: 'root', help: 'root' }; // 예전 페이지 이름 (점검 · 처음 안내 다시 보기)
 const ST_ICON_CHECK = '<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11.5 9.2 15.5 17 7"/></svg>';
 const ST_ICON_BACK = '<svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 4.5 7 11l6.5 6.5"/></svg>';
@@ -1162,6 +1163,82 @@ const versionLine = () => {
   return `버전 ${APP_VERSION} · ${b >= LATEST_APP_BUILD ? '최신 버전이에요' : '새 버전이 있어요'}`;
 };
 
+// 멤버십 (12/8 피그마 1093:41141 · 1090:43863 · 가입 안내 1093:44957). 결제는 앱(121~)의 App Store 결제로만.
+// 웹·Safari·예전 앱은 가입 단추 없이 안내만 (한국 스토어는 바깥 결제 링크 안 돼요)
+const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
+const planWord = (plan) => (plan === 'monthly' ? '한 달' : '1년');
+function membershipGroup() {
+  const ms = M.status();
+  if (M.isMember()) {
+    const sub = ms.willRenew ? `${ymd(ms.expires)}까지 · ${planWord(ms.plan)}마다 자동으로 갱신돼요` : `${ymd(ms.expires)}까지 쓸 수 있어요 · 자동 갱신을 해지했어요`;
+    return stGroup('멤버십', [stRow({ act: 'go-membership', title: '멤버십 이용 중', sub, chev: true })]);
+  }
+  if (M.canBuy()) return stGroup('멤버십', [stRow({ title: '무료로 쓰는 중', sub: '멤버십에 가입하면 노트를 개수 제한 없이 쓰고 지울 수 있어요', btn: '멤버십 가입', btnAct: 'join', primary: true })]);
+  const sub = C.isNativeApp() ? '앱을 최신 버전으로 업데이트하면 멤버십에 가입할 수 있어요' : '멤버십은 iPad 앱에서 App Store로 가입할 수 있어요';
+  return stGroup('멤버십', [stRow({ title: '무료로 쓰는 중', sub })]);
+}
+const priceOf = (plan) => M.product(plan)?.price || '';
+function membershipPage() {
+  const ms = M.status();
+  if (!M.isMember()) return `<section class="st-group">${stGroup('멤버십', [stRow({ title: '이용 상태', value: '이용 안 함' })]).replace(/^<section class="st-group">|<\/section>$/g, '')}</section>`;
+  const price = priceOf(ms.plan);
+  return stGroup('멤버십', [
+    stRow({ act: 'ms-manage', title: '이용 상태', value: ms.willRenew ? '이용 중' : '해지 예정', chev: true }),
+    stRow({ title: ms.willRenew ? '다음 결제일' : '이용 종료일', value: ymd(ms.expires) }),
+    ...(price ? [stRow({ title: '결제 금액', value: `${ms.plan === 'monthly' ? '월' : '연'} ${esc(price)}` })] : []),
+  ]) + stGroup('', [stRow({ act: 'ms-manage', title: '구독 관리', sub: '해지하거나 결제 수단을 바꾸려면 App Store로 이동해요', chev: true })]);
+}
+// 가입 안내 (모달): 연간 · 월간 고르기, 가격은 App Store가 알려 준 그대로(displayPrice)
+function openMembershipJoin(onDone) {
+  if (!M.canBuy()) return;
+  track('membership_join_open');
+  let plan = 'yearly', busy = false;
+  if (!M.productsLoaded()) M.load();
+  modal(`<div class="modal content ms-join" role="dialog" aria-label="루메닙 멤버십"></div>`, (d, close) => {
+    const m = d.querySelector('.ms-join');
+    const draw = () => {
+      const ok = M.productsLoaded();
+      const card = (k) => {
+        const p = M.product(k), y = k === 'yearly';
+        const price = p ? `${y ? '연' : '월'} ${esc(p.price)}` : '…';
+        const sub = y ? (MEMBERSHIP.yearly.sub || '') + (p?.perMonth ? `<br>한 달에 ${esc(p.perMonth)}꼴` : '') : '매달 결제';
+        return `<button class="ms-plan${plan === k ? ' on' : ''}" data-plan="${k}" role="radio" aria-checked="${plan === k}"><span class="ms-pl"><b>${y ? '1년 멤버십' : '1개월 멤버십'}</b><small>${sub}</small></span><span class="ms-pr">${price}</span></button>`;
+      };
+      m.innerHTML = `<h3>루메닙 멤버십</h3><p class="sub">노트를 마음껏 쓰고 정리하세요.</p>
+        <div class="ms-perks"><div><i>✓</i><span><b>노트를 개수 제한 없이 써요</b><small>무료로는 노트 3개까지 쓸 수 있어요</small></span></div>
+          <div><i>✓</i><span><b>다 쓴 노트를 지울 수 있어요</b><small>필요 없는 노트를 정리해요</small></span></div></div>
+        <div class="ms-plans" role="radiogroup">${card('yearly')}${card('monthly')}</div>
+        ${M.productsFailed() && !ok ? '<p class="ms-err">가격을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.</p>' : ''}
+        <p class="ms-fine">결제하면 ${planWord(plan)}마다 자동으로 갱신돼요. 갱신 24시간 전까지 App Store에서 해지할 수 있어요. 결제는 Apple 계정으로 청구돼요.</p>
+        <div class="ms-links"><button class="btn btn-s btn-text" data-ms="restore">구매 복원</button><button class="btn btn-s btn-text" data-ms="terms">이용약관</button><button class="btn btn-s btn-text" data-ms="privacy">개인정보 처리방침</button></div>
+        <div class="modal-col"><button class="btn btn-l btn-primary${busy ? ' busy' : ''}" data-ms="buy"${ok && !busy ? '' : ' disabled'}>${planWord(plan)} 멤버십 시작하기</button><button class="btn btn-l btn-text" data-ms="later">다음에 할게요</button></div>`;
+      m.querySelectorAll('[data-plan]').forEach((b) => b.addEventListener('click', () => { plan = b.dataset.plan; draw(); }));
+      const legal = (t, h) => modal(`<div class="modal content st-legal-modal"><h3>${t}</h3><article class="st-legal">${h}</article><div class="modal-actions"><button class="btn btn-primary" data-a="ok">확인</button></div></div>`, (d2, c2) => d2.querySelector('[data-a="ok"]').addEventListener('click', c2));
+      m.querySelector('[data-ms="terms"]').addEventListener('click', () => legal('이용약관', L.TERMS()));
+      m.querySelector('[data-ms="privacy"]').addEventListener('click', () => legal('개인정보 처리방침', L.PRIVACY()));
+      m.querySelector('[data-ms="later"]').addEventListener('click', () => { track('membership_join_later'); close(); });
+      m.querySelector('[data-ms="restore"]').addEventListener('click', async () => {
+        if (busy) return; busy = true; draw();
+        const r = await M.restore(); busy = false;
+        if (!d.isConnected) return;
+        if (r === 'restored' && M.isMember()) { track('membership_restored'); close(); toast('멤버십을 복원했어요'); onDone?.(); return; }
+        draw(); toast(r === 'restored' ? '복원할 멤버십이 없어요' : '복원하지 못했어요. 잠시 뒤 다시 해 주세요', 2600);
+      });
+      m.querySelector('[data-ms="buy"]').addEventListener('click', async () => {
+        if (busy || !M.productsLoaded()) return; busy = true; draw(); track('membership_buy_' + plan);
+        const r = await M.buy(plan); busy = false;
+        if (r === 'purchased') { track('membership_purchased_' + plan); close(); toast('멤버십에 가입했어요. 고마워요'); onDone?.(); return; }
+        if (!d.isConnected) return;
+        draw();
+        if (r === 'pending') toast('결제 승인을 기다리고 있어요. 승인되면 바로 쓸 수 있어요', 3000);
+        else if (r === 'failed') toast('결제하지 못했어요. 잠시 뒤 다시 해 주세요', 2600);
+      });
+    };
+    const offM = M.onChange(() => { if (d.isConnected && !busy) draw(); else if (!d.isConnected) offM(); });
+    draw();
+  });
+}
+
 let stSheetClose = null;
 function closeSettingsSheet() { const c = stSheetClose; stSheetClose = null; c?.(); }
 function SettingsScreen(arg = {}) {
@@ -1184,6 +1261,7 @@ function SettingsScreen(arg = {}) {
       const acct = u ? `<section class="st-group"><div class="st-card st-acct-card">${nameRow()}</div></section>`
         : login ? stGroup('계정', [stRow({ title: '로그인하고 노트 보관하기', sub: localNotesSub(), btn: '로그인', btnAct: 'login', primary: true })]) : '';
       return acct
+        + membershipGroup()
         + stGroup('입력', [
           stRow({ act: 'finger', title: '손가락으로 쓰기', sub: '한 손가락으로 쓰고, 두 손가락으로 화면을 움직여요.', toggle: !!S.settings.fingerDraw }),
           stRow({ act: 'go-pencil', title: 'Apple Pencil', value: `두 번 탭 · ${tap[1]}`, chev: true }),
@@ -1240,6 +1318,7 @@ function SettingsScreen(arg = {}) {
       return `<section class="st-group"><h4>두 번 탭</h4><div class="st-card">${PENCIL_TAP.map(([k, l]) => `<button class="st-row" data-tap="${k}"><span class="st-rtt">${l}</span><span class="st-tr"><i class="st-radio${cur === k ? ' on' : ''}"></i></span></button>`).join('<i class="st-div"></i>')}</div>
         <p class="st-note">Apple Pencil 2세대와 Apple Pencil Pro에서 쓸 수 있어요. "iPad 설정 따르기"는 iPad 설정 → Apple Pencil에서 고른 동작을 따라요.</p></section>`;
     },
+    membership: () => membershipPage(),
     terms: () => `<article class="st-legal">${L.TERMS()}</article>`,
     privacy: () => `<article class="st-legal">${L.PRIVACY()}</article>`,
     bible: () => `<div class="st-legal st-bible">${L.BIBLE()}</div>`,
@@ -1283,6 +1362,9 @@ function SettingsScreen(arg = {}) {
     ['terms', 'privacy', 'bible', 'licenses'].forEach((k) => on('go-' + k, () => goPage(k)));
     on('login', () => { closeFn(); openLogin(); });
     on('inquiry', () => openInquiryMail());
+    on('join', () => openMembershipJoin(() => { if (sh?.isConnected) render(); }));
+    on('go-membership', () => goPage('membership'));
+    on('ms-manage', () => { track('membership_manage'); M.manage(); });
     on('sync', async (e) => { const b = e.currentTarget; b.classList.add('busy'); await C.sync({ force: true }); render(); });
     on('track', () => { setTrackingPref(!trackingPref()); render(); });
     on('logout', () => stConfirm('로그아웃할까요?', '이 기기에서만 노트가 빠지고, 보관한 노트는 그대로 남아요. 다시 로그인하면 돌아와요.', '로그아웃', async () => {
@@ -1363,7 +1445,9 @@ function SettingsScreen(arg = {}) {
       catch (e) { console.warn(e); toast('사진을 바꾸지 못했어요. 인터넷 연결을 확인해 주세요', 3000); }
       render();
     };
-    off = C.on((w) => { if ((w === 'user' || w === 'status' || w === 'bible') && sh?.isConnected) render(); });
+    const offC = C.on((w) => { if ((w === 'user' || w === 'status' || w === 'bible') && sh?.isConnected) render(); });
+    const offM = M.onChange((m) => { if (sh?.isConnected && m.status) render(); }); // 구독 상태가 바뀌면 (구매 · 해지 · 만료)
+    off = () => { offC(); offM(); };
     document.addEventListener('pointerdown', outside, true);
     const realClose = close;
     closeFn = () => { if (stSheetClose) { const c = stSheetClose; stSheetClose = null; c(); } };
