@@ -1236,7 +1236,7 @@ export class Paper {
       if (cur && e.pointerType === 'touch') return;
       if (t === 'pen' || t === 'hl') {
         const s = t === 'pen'
-          ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: 2, pts: [x, y, pr] }
+          ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: 3, pts: [x, y, pr] }
           : { tool: 'hl', color: HL_COLORS[tool.hlColor], w: HL_SIZES[tool.hlSize], a: settings.hlAlpha, st: settings.hlStab, pts: [x, y, 0.5] };
         cur = { kind: 'draw', s };
         this.drawLive(page, s);
@@ -2355,7 +2355,7 @@ export class Paper {
     const [x0, y0, p0] = loc(pts[0]);
     const shaped = !!opts?.shape;
     const s = tool.type === 'pen'
-      ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: 2, pts: [x0, y0, p0] }
+      ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: opts?.fix ? 3 : 2, pts: [x0, y0, p0] }
       : { tool: 'hl', color: HL_COLORS[tool.hlColor], w: HL_SIZES[tool.hlSize], a: settings.hlAlpha, st: settings.hlStab, pts: [x0, y0, 0.5] };
     for (let i = 1; i < pts.length; i++) {
       const [x, y, pr] = loc(pts[i]);
@@ -2553,18 +2553,10 @@ function drawStroke(ctx, s, live = false) {
       return;
     }
   }
-  const st = penStyleOf(s), o = styleOpts(st, s.po, !s.sv);
-  const size = s.w * 1.25 * o.scale, k = REF_SIZE / size;
-  let pts = [];
-  for (let i = 0; i < p.length; i += 3) pts.push([p[i] * k, p[i + 1] * k, p[i + 2]]);
-  if (s.sv) pts = cleanPenEnd(pts); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
-  if (st === 'ball') pts = pts.map((q) => [q[0], q[1], 0.5]); // 볼펜은 힘과 상관없이 같은 굵기 (끝 정리에는 실제 힘을 써요)
-  if (s.po && !o.legacy && st !== 'ball' && !s.sh) startPressure(pts);
-  if (o.sigma && !s.sh) { gaussSmooth(pts, o.sigma); smoothPressure(pts); }
-  if (o.flat) applyFlatNib(pts, o.flat);
+  const { st, o, k, pts } = penPrep(s);
   if (s.sv && st === 'ball') {
     // 볼펜(굵기 일정): 가운데 선을 둥근 끝으로 한 번에 그어요. 굵은 선으로 작은 원을 그려도 테두리가 떨리지 않아요 (11/23)
-    const sp = getStrokePoints(pts, strokeOpts(o, live, true));
+    const sp = getStrokePoints(pts, strokeOpts(o, live, true, s.sv >= 3));
     const path = new Path2D();
     const P0 = sp[0].point;
     path.moveTo(P0[0] / k, P0[1] / k);
@@ -2579,7 +2571,7 @@ function drawStroke(ctx, s, live = false) {
   if (s.sv) {
     // 만년필·붓펜(새 획): 굵기가 바뀌는 짧은 마디(두 원을 잇는 모양)를 겹쳐 하나로 칠해요.
     // 테두리를 한 줄로 따라가는 방식은 좁게 돌 때 꼬여서 떨렸어요. 쓰는 중과 뗀 뒤가 같은 계산이에요 (11/23, 앱 lumenCapsulePath 와 같음)
-    const path = capsulePath(getStrokePoints(pts, strokeOpts(o, live, true)), o, k);
+    const path = capsulePath(getStrokePoints(pts, strokeOpts(o, live, true, s.sv >= 3)), o, k, s.sv >= 3);
     if (key) _penPath.set(s, { key, path });
     ctx.fillStyle = s.color; ctx.fill(path);
     return;
@@ -2974,6 +2966,24 @@ export function snapForNative(flat, scale) {
 // 예전 획: np(필압 끔) → 볼펜, 표시 없음 → 만년필(그때 기본이 필압 켜짐)
 const penStyleOf = (s) => s.ps || (s.np ? 'ball' : 'fountain');
 // 펜 종류 + 세부 설정 → 그리는 방식. po가 없는 예전 획은 그때 모양 그대로.
+// 펜 점 준비 (그리기와 점검이 같은 계산을 써요): 종이 단위 → 기준 굵기 단위로 키우고, 끝 정리 · 다듬기
+function penPrep(s) {
+  const p = s.pts, st = penStyleOf(s), o = styleOpts(st, s.po, !s.sv);
+  const size = s.w * 1.25 * o.scale, k = REF_SIZE / size;
+  let pts = [];
+  for (let i = 0; i < p.length; i += 3) pts.push([p[i] * k, p[i + 1] * k, p[i + 2]]);
+  if (s.sv) pts = cleanPenEnd(pts); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
+  if (st === 'ball') pts = pts.map((q) => [q[0], q[1], 0.5]); // 볼펜은 힘과 상관없이 같은 굵기 (끝 정리에는 실제 힘을 써요)
+  if (s.po && !o.legacy && st !== 'ball' && !s.sh) startPressure(pts);
+  if (o.sigma && !s.sh) { gaussSmooth(pts, o.sigma, s.sv >= 3); smoothPressure(pts); }
+  if (o.flat) applyFlatNib(pts, o.flat);
+  return { st, o, k, pts };
+}
+// 점검용: 새 획(sv 2·3) 가운데 선 (종이 단위). 쓰는 중 한 점씩 늘려 가며 지나간 자리가 움직이는지 재요 (12/9)
+export function penCenterForTest(s) {
+  const { o, k, pts } = penPrep(s);
+  return getStrokePoints(pts, strokeOpts(o, true, true, s.sv >= 3)).map((q) => [q.point[0] / k, q.point[1] / k]);
+}
 function styleOpts(st, po, legacy = false) {
   if (!po) return { ball: { scale: 1, thinning: 0, taper: 0, stream: 0.5 }, fountain: { scale: 1, thinning: 0.6, taper: 0, stream: 0.5 }, brush: { scale: 1.4, thinning: 0.75, taper: 14, stream: 0.5 } }[st];
   // 손떨림 보정 (11/22, 굿노트처럼): 선 끝은 펜촉에 바로 붙어 따라오고(stream 작게), 지나온 부분을 앞뒤 점과 고르게 다듬어요(sigma).
@@ -3102,28 +3112,33 @@ function cleanPenEnd(pts) {
   }
   return back > 0 && back < REF_SIZE * 0.8 && cut > 2 ? out.slice(0, cut) : out;
 }
-function gaussSmooth(pts, sigma) {
+// 펜이 지나간 자리는 다시 안 움직이게 (12/9 민정님: 굵은 볼펜으로 쓰면 지나간 획이 뒤늦게 움직임, 굿노트는 그대로).
+// 예전(sv 2)은 앞뒤 R(보정 50%면 6)점을 섞어서, 새 점이 올 때마다 펜 끝에서 6점 뒤까지 자리가 계속 바뀌었어요.
+// 새 획(sv 3)은 뒤쪽은 그대로 섞고 앞쪽은 2점까지만 봐요: 펜 끝 2점 뒤부터는 자리가 정해져 다시 안 움직여요 (앱 lumenGauss 와 같음)
+const FIX_AHEAD = 2;
+function gaussSmooth(pts, sigma, fixed = false) {
   if (sigma < 0.5 || pts.length < 3) return;
   const n = pts.length, R = Math.ceil(sigma * 2), src = pts.map((q) => [q[0], q[1]]);
   for (let i = 1; i < n - 1; i++) {
-    const r = Math.min(R, i, n - 1 - i);
+    const r = Math.min(R, i, n - 1 - i), a = fixed ? Math.min(R, i) : r, b = fixed ? Math.min(FIX_AHEAD, n - 1 - i) : r;
     let sx = 0, sy = 0, sw = 0;
-    for (let j = -r; j <= r; j++) { const w = Math.exp(-(j * j) / (2 * sigma * sigma)); sx += src[i + j][0] * w; sy += src[i + j][1] * w; sw += w; }
+    for (let j = -a; j <= b; j++) { const w = Math.exp(-(j * j) / (2 * sigma * sigma)); sx += src[i + j][0] * w; sy += src[i + j][1] * w; sw += w; }
     pts[i][0] = sx / sw; pts[i][1] = sy / sw;
   }
 }
 // 굵기가 갑자기 부풀지 않게 (앱 lumenSmoothRadii 와 같음, 11/23): 작은 원을 그릴 때 방향이 바뀌는 곳마다 누르는 힘이 튀어 혹이 생겼어요
 //  1) 앞뒤와 섞기 3번  2) 지나온 거리 1당 반지름이 0.25 넘게 바뀌지 않게 (앞·뒤 두 번)
-function smoothRadii(r, P) {
+function smoothRadii(r, P, fixed = false) {
   const n = r.length;
   if (n < 3) return;
   for (let pass = 0; pass < 3; pass++) { const o = r.slice(); for (let i = 1; i < n - 1; i++) r[i] = (o[i - 1] + 2 * o[i] + o[i + 1]) / 4; }
   const d = (i) => Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
   for (let i = 1; i < n; i++) r[i] = Math.min(r[i], r[i - 1] + 0.25 * d(i));
-  for (let i = n - 2; i >= 0; i--) r[i] = Math.min(r[i], r[i + 1] + 0.25 * d(i + 1));
+  // 새 획(sv 3): 뒤로 줄이기는 펜 끝 몇 점 안에서만 (끝에서 힘이 빠지면 한참 지나간 굵기까지 가늘어지며 움직였어요)
+  for (let i = n - 2, m = fixed ? Math.max(0, n - 1 - 4) : 0; i >= m; i--) r[i] = Math.min(r[i], r[i + 1] + 0.25 * d(i + 1));
 }
 // 펜 점(다듬은 가운데 선 + 누르는 힘) → 굵기가 바뀌는 마디들의 합. 좌표는 REF 단위, k로 나눠 종이 단위로
-export function capsulePath(sp, o, k) {
+export function capsulePath(sp, o, k, fixed = false) {
   const path = new Path2D();
   if (!sp.length) return path;
   const ease = (t) => Math.sin((t * Math.PI) / 2), g = o.taper || 0;
@@ -3133,7 +3148,7 @@ export function capsulePath(sp, o, k) {
     return Math.max(0.01, m) / k;
   });
   const P = sp.map((q) => [q.point[0] / k, q.point[1] / k]);
-  smoothRadii(rad, P);
+  smoothRadii(rad, P, fixed);
   const circle = (c, r) => { path.moveTo(c[0] + r, c[1]); path.arc(c[0], c[1], r, 0, -Math.PI * 2, true); };
   if (P.length === 1) { circle(P[0], rad[0]); return path; }
   for (let i = 1; i < P.length; i++) {
@@ -3151,10 +3166,12 @@ export function capsulePath(sp, o, k) {
   }
   return path;
 }
-function strokeOpts(o, live, sv = false) {
+function strokeOpts(o, live, sv = false, fixed = false) {
   // 새 획(sv): 쓰는 중과 뗀 뒤가 같게 끝은 늘 같은 방식 (끝 가늘어짐은 펜을 들며 약해지는 힘으로). 예전 획은 그때 방식 그대로 (11/23)
+  // 지나간 자리 고정 획(sv 3, 12/9): 시작에서 펜 굵기만큼 점을 건너뛰지 않아요. 건너뛰면 그 길이를 쓰는 동안 시작점→펜 끝 곧은 막대가
+  // 펜을 따라 돌다가 지나간 뒤에야 제 모양이 됐어요 (굵은 펜일수록 길어서, 작은 ㅇ은 거의 다 막대로 돌았어요)
   return {
-    size: REF_SIZE, thinning: o.thinning, smoothing: o.smooth ?? 0.6, streamline: o.stream, // 쓰는 중과 완성본이 같은 보정
+    size: fixed ? 1e-6 : REF_SIZE, thinning: o.thinning, smoothing: o.smooth ?? 0.6, streamline: o.stream, // 쓰는 중과 완성본이 같은 보정
     simulatePressure: false, last: sv ? false : !live, // 새 획: 끝점도 쓰는 중처럼 다듬은 자리로 (true면 쓰는 중 끝이 매번 튀어 덜덜 떨렸어요)
     easing: (t) => Math.sin((t * Math.PI) / 2),
     start: { taper: o.taper, cap: true }, end: { taper: sv ? 0 : live ? 0 : o.taper, cap: true },

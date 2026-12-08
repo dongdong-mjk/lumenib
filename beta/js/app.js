@@ -3175,7 +3175,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     const hl = tool.type === 'hl';
     // 형광펜: 웹 획이 서서히 나타나기 시작할 때 네이티브도 서서히 지워요 (겹쳐 진해지거나 비어 깜빡이지 않게)
     let ok = false;
-    try { ok = !!ns.paper?.addExternalStroke(pts, { ...(hl ? { fadeIn: post } : {}), shape: !!extra?.shape, ...(tk != null ? { tok: tk } : {}) }); }
+    try { ok = !!ns.paper?.addExternalStroke(pts, { ...(hl ? { fadeIn: post } : {}), shape: !!extra?.shape, fix: !!extra?.fix, ...(tk != null ? { tok: tk } : {}) }); } // fix: 지나간 자리를 고정해 그린 새 앱(127~)
     catch (e) { track('ink_err'); tag('ink_err', (e?.message || e) + ' ' + (e?.stack || '').split('\n')[1]); } // 일부 iPadOS에서 글씨가 사라지던 것 추적 (12/1)
     if (ok) track('native_ink_stroke');
     else { // 웹이 획을 못 받은 까닭을 남겨요 (앱은 받지 못한 획을 지워요)

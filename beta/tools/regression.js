@@ -936,6 +936,42 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     return true;
   });
 
+  await check('지나간 자리 고정(12/9 굵은 볼펜): 새 획(sv 3)은 펜 끝 뒤로 지나간 선이 다시 안 움직임 · 시작에서 펜 굵기만큼 곧은 막대로 돌지 않음 · 예전 획(sv 2)은 그때 모양 그대로 · 웹 펜은 sv 3 · 앱 획은 fix 표시가 있을 때만 sv 3', async () => {
+    const { penCenterForTest } = await import('../js/ink.js');
+    const seg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy; let t = l ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+    const distTo = (p, L) => { let d = L.length === 1 ? Math.hypot(p[0] - L[0][0], p[1] - L[0][1]) : Infinity; for (let i = 1; i < L.length; i++) d = Math.min(d, seg(p, L[i - 1], L[i])); return d; };
+    const dense = (L) => { const o = []; for (let i = 1; i < L.length; i++) { const a = L[i - 1], b = L[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.2)); for (let j = 0; j < n; j++) o.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); } o.push(L[L.length - 1]); return o; };
+    // 쓰는 중 매 점마다 그린 선 중 펜 끝에서 펜 굵기 0.6배 넘게 뒤인 곳이, 다 쓴 선에서 얼마나 떨어져 있나
+    const moved = (P, w, sv) => {
+      const mk = (n) => ({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv, pts: P.slice(0, n).flat() }), F = penCenterForTest(mk(P.length));
+      let worst = 0;
+      for (let n = 2; n < P.length; n++) { const C = penCenterForTest(mk(n)), tip = C[C.length - 1]; for (const q of dense(C)) if (Math.hypot(q[0] - tip[0], q[1] - tip[1]) >= w * 0.6) worst = Math.max(worst, distTo(q, F)); }
+      return worst;
+    };
+    const w = 8, ring = [], hook = [];
+    for (let i = 0; i <= 64; i++) { const a = -Math.PI / 2 + i / 64 * Math.PI * 2.1; ring.push([100 + w * Math.cos(a), 100 + w * Math.sin(a), 0.45]); }
+    for (let x = 0; x <= 20; x += 0.8) hook.push([100 + x, 100, 0.45]); for (let y = 0.8; y <= 20; y += 0.8) hook.push([120, 100 + y, 0.45]);
+    for (const [nm, P] of [['ㅇ', ring], ['ㄱ', hook]]) {
+      const a = moved(P, w, 3), b = moved(P, w, 2);
+      if (a > 0.05) return `새 획 ${nm}: 지나간 자리가 ${a.toFixed(2)} 움직여요`;
+      if (b < 0.2) return `예전 획 ${nm} 계산이 바뀐 것 같아요 (${b.toFixed(2)})`;
+    }
+    // 시작: 펜 굵기 안쪽을 쓰는 동안에도 쓴 점이 선에 들어가요 (곧은 막대 아님)
+    { const P = ring.slice(0, 8), n = (sv) => penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv, pts: P.flat() }).length; if (n(3) < 3 || n(3) <= n(2)) return `시작 부분 점을 건너뛰어요 (새 ${n(3)} · 예전 ${n(2)})`; }
+    // 웹 펜 · 앱에서 온 획의 표시
+    const Pp = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect(), k = Pp.scale;
+    tool('lasso'); await settle(); tool('pen'); await settle();
+    const ev = (type, x, y) => c.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * k, clientY: r.top + y * k, pointerType: 'pen', pointerId: 77, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: 0.4 }));
+    ev('pointerdown', 300, 640); for (let y = 641; y <= 660; y++) ev('pointermove', 300, y); ev('pointerup', 300, 660); await settle();
+    const ws = Pp.note.pages[0].strokes.at(-1).sv; undo(); await settle();
+    if (ws !== 3) return '웹 펜 획이 sv ' + ws;
+    const pt = (x, y) => [r.left + x * k, r.top + y * k, 0.4], line = [pt(300, 640), pt(300, 650), pt(300, 660)];
+    const svOf = (opts) => { if (!Pp.addExternalStroke(line, opts)) return 'x'; const v = Pp.note.pages[0].strokes.at(-1).sv; undo(); return v; };
+    const a1 = svOf({ fix: true }); await settle(); const a2 = svOf({}); await settle();
+    if (a1 !== 3 || a2 !== 2) return `앱 획 표시: fix ${a1} · 없음 ${a2}`;
+    return true;
+  });
+
   await check('앱이 글씨를 그릴 때: 노트를 열면(배치) 글씨 목록이 앱에 넘어감 (12/4 한 장 종이에서 빠졌던 것)', async () => {
     const P = window.__lumenibPaper, n = P.note.pages[0].strokes.length;
     const had = window.webkit, nat = P.nativeCanvas, msgs = [];
