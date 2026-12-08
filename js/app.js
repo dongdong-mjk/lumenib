@@ -148,13 +148,25 @@ function sendTopBar() {
   const dimOn = !!dimEl && !!window.__lumenibDim;
   const splash = document.getElementById('splash');
   const splashOn = splash && !splash.classList.contains('hide');
-  const glass = nativeGlass ? [...app.querySelectorAll('[data-glass], [data-native-menu]')].filter((b) => b.getClientRects().length) : [];
+  let glass = nativeGlass ? [...app.querySelectorAll('[data-glass], [data-native-menu]')].filter((b) => b.getClientRects().length) : [];
   // 헤더 줄(위 버튼들 아래 12까지)은 앱이 어둡게 하고, 웹 막은 그 아래만 (두 번 겹쳐 더 어두워지지 않게)
+  // 12/8: 앱 막은 웹 위에 그려져서, 창(설정 시트 등) 윗부분까지 내려오면 창이 회색으로 덮였어요 (북마크 탭 ⋯ · 선택 단추).
+  // 앱 막은 창 위쪽 끝까지만, 그 아래 단추는 앱이 그리지 않고 웹 단추를 보여 웹 막이 같이 덮어요
   let dimH = 0;
+  app.querySelectorAll('.under-dim').forEach((b) => b.classList.remove('under-dim'));
   if (dimOn) {
     const tb = nav?.querySelector('.home-tabs');
     const els = [...(tb ? [tb] : []), ...glass];
-    if (els.length && !splashOn) { dimH = Math.ceil(Math.max(...els.map((e) => e.getBoundingClientRect().bottom)) + 12); dimEl.classList.add('ndim'); dimEl.style.setProperty('--ndim-h', dimH + 'px'); }
+    if (els.length && !splashOn) {
+      dimH = Math.ceil(Math.max(...els.map((e) => e.getBoundingClientRect().bottom)) + 12);
+      const panel = dimEl.firstElementChild?.getBoundingClientRect();
+      if (panel && panel.height && panel.top < dimH) {
+        dimH = Math.max(0, Math.floor(panel.top));
+        glass = glass.filter((b) => { const low = b.getBoundingClientRect().bottom > dimH; if (low) b.classList.add('under-dim'); return !low; });
+        if (tb && tb.getBoundingClientRect().bottom > dimH) dimH = Math.ceil(tb.getBoundingClientRect().bottom + 12); // 탭 줄보다 위로 올라온 창은 없지만 혹시
+      }
+      dimEl.classList.add('ndim'); dimEl.style.setProperty('--ndim-h', dimH + 'px');
+    }
   }
   if (!splashOn && (dimOn || !overlay.querySelector(':scope > :not(.out):not(.clear)')) && ((nav && tabs && R(tabs)[2] > 0) || glass.length)) {
     const cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim();

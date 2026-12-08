@@ -1250,6 +1250,7 @@ button.st-row:active { background: var(--bg-hover); }
 
 /* 55~: 메뉴 단추(정렬 · 사진 바꾸기)는 앱이 같은 모양으로 그려요. 웹 단추는 자리만 지켜요 */
 .native-menubtn [data-native-menu] { visibility: hidden; }
+.native-glass [data-glass].under-dim, .native-menubtn [data-native-menu].under-dim { visibility: visible; } /* 창 아래로 가린 단추는 웹이 그려 웹 막이 덮어요 (12/8) */
 
 /* 창 모드(iPadOS 26): 왼쪽 위 창 단추 자리(--win-left, 앱이 알려줘요)만큼 위 줄 왼쪽 것들을 밀어요 (59~) */
 .native-top .topbar { padding-left: calc(10px + var(--win-left, 0px)); }
