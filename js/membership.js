@@ -44,6 +44,13 @@ export const buy = (plan) => ask('buy', { id: MEMBERSHIP[plan].id }, ['purchased
 export const restore = () => ask('restore', {}, ['restored', 'restoreFailed']);
 export const manage = () => post('manage');
 
+// 만료 시각이 지나면 앱에 다시 물어봐요 (12/8: 기간이 끝나도 화면이 한참 그대로이던 것 · 샌드박스는 한 달 = 5분)
+let expiryTimer = 0;
+function watchExpiry() {
+  clearTimeout(expiryTimer);
+  const ms = state.status.active && state.status.expires ? state.status.expires - Date.now() : 0;
+  if (ms > 0 && ms < 864e5 * 20) expiryTimer = setTimeout(() => { if (!post('status')) listeners.forEach((f) => { try { f({ status: state.status }); } catch {} }); }, ms + 1500);
+}
 window.lumenibStore = (m) => {
   if (!m) return;
   if (m.products && Object.keys(m.products).length) { state.products = m.products; state.loaded = true; }
@@ -52,6 +59,7 @@ window.lumenibStore = (m) => {
   if (m.status) {
     state.status = m.status;
     try { localStorage.setItem(KEY, JSON.stringify(m.status)); } catch {}
+    watchExpiry();
   }
   if (m.event) {
     const i = waiters.findIndex((w) => w.events.includes(m.event));
@@ -62,3 +70,6 @@ window.lumenibStore = (m) => {
 
 // 앱이면 켤 때 상품·상태를 받아 둬요 (다른 기기에서 산 것 · 해지 · 만료도 여기서 맞춰져요)
 if (handler()) load();
+// 앱으로 돌아올 때마다 상태를 다시 받아요 (121 앱은 앱 쪽에서 안 알려 줘서 · 12/8)
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') post('status'); });
+watchExpiry();

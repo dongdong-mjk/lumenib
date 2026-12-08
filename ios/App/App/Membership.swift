@@ -27,8 +27,18 @@ final class Membership {
                 await self?.pushStatus(event: nil)
             }
         }
+        // 해지 · 자동 갱신 끔 · 플랜 바꾸기는 거래(Transaction)가 새로 안 생겨서 위로는 안 와요 → 구독 상태 소식도 들어요 (12/8 민정님: 한참 뒤에야 바뀜)
+        statusUpdates = Task { [weak self] in
+            for await _ in Product.SubscriptionInfo.Status.updates { await self?.pushStatus(event: nil) }
+        }
+        // 앱으로 돌아올 때마다 (설정 앱 · App Store에서 바꾸고 돌아온 경우) 다시 읽어요
+        foreground = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.pushStatus(event: nil) }
+        }
     }
-    deinit { updates?.cancel() }
+    private var statusUpdates: Task<Void, Never>?
+    private var foreground: NSObjectProtocol?
+    deinit { updates?.cancel(); statusUpdates?.cancel(); if let foreground { NotificationCenter.default.removeObserver(foreground) } }
 
     func handle(_ body: [String: Any]) {
         let action = body["action"] as? String ?? ""
@@ -86,6 +96,8 @@ final class Membership {
         guard let scene else { return }
         do { try await AppStore.showManageSubscriptions(in: scene) } catch {}
         await pushStatus(event: nil)
+        // 구독 관리 창에서 바꾼 내용이 Apple 쪽에 반영되기까지 몇 초 걸려서, 조금 뒤에 두 번 더 읽어요
+        for s in [3, 10] { try? await Task.sleep(for: .seconds(s)); await pushStatus(event: nil) }
     }
 
     // 지금 쓸 수 있는 구독 (currentEntitlements = 만료·환불 안 된 것만)
