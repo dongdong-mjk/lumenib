@@ -677,7 +677,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     // 시뮬레이터 점검용 (12/7): `simctl spawn booted notifyutil -p lumen.hl1|hl2|hl3|diag` 로 펜슬 없이 형광펜 획을 그려요
     private func hlTestObserve() {
         let c = CFNotificationCenterGetDarwinNotifyCenter()
-        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso", "lumen.pen", "lumen.pen2", "lumen.pen3"] {
+        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso", "lumen.pen", "lumen.pen2", "lumen.pen3", "lumen.pen4", "lumen.pen5"] {
             CFNotificationCenterAddObserver(c, Unmanaged.passUnretained(self).toOpaque(), { _, obs, name, _, _ in
                 guard let obs, let name else { return }
                 let me = Unmanaged<PencilBridgeViewController>.fromOpaque(obs).takeUnretainedValue()
@@ -755,6 +755,16 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
                 let b = (0...60).map { i -> SIMD3<Double> in let t = Double(i) / 60 * 2.1 * .pi; return SIMD3(ox + r * cos(t), oy + r * sin(t), 0.4) }
                 stroke(b)
             }
+        case "lumen.pen4", "lumen.pen5":
+            // 지나간 자리가 다시 움직이는지 (12/9): 작은 ㅇ·ㄱ을 반쯤 쓰고 멈춤(pen4) → 나머지를 쓰고 뗌(pen5). 두 화면의 앞부분 픽셀을 비교해요
+            let ox = Double(cx) - 150, oy = Double(cy) + 20, r = inkConfig.width * Double(inkConfig.scale) * 1.6
+            var b = (0...80).map { i -> SIMD3<Double> in let t = -Double.pi / 2 + Double(i) / 80 * 2.05 * .pi; return SIMD3(ox + r * cos(t), oy + r * sin(t), 0.45) }
+            b += (1...30).map { i in SIMD3(ox + r * 0.9 + Double(i) * 1.5, oy - r - 10, 0.45) }
+            b += (1...30).map { i in SIMD3(ox + r * 0.9 + 45, oy - r - 10 + Double(i) * 1.5, 0.45) }
+            let half = 60
+            inkOverlay.onHold = nil
+            if k == "lumen.pen4" { inkBegin(b[0]); for q in b[1..<half] { inkMove([q], []) } }
+            else { for q in b[half...] { inkMove([q], []) }; inkEnd(); inkOverlay.onHold = { [weak self] pts in self?.handleHold(pts) } }
         case "lumen.lasso":
             let pts = (0...60).map { i -> SIMD3<Double> in let t = Double(i) / 60 * 2 * .pi * 1.05; return SIMD3(Double(cx) + 300 * cos(t), Double(cy) + 200 * sin(t), 0.5) }
             inkBegin(pts[0])
@@ -800,7 +810,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             inkTokSeq += 1
             let tok = inkTokSeq
             inkTok[tok] = kept
-            webView?.evaluateJavaScript("window.lumenibInk && window.lumenibInk(\(json), {shape: \(shaped), tok: \(tok)})") { [weak self] r, _ in
+            webView?.evaluateJavaScript("window.lumenibInk && window.lumenibInk(\(json), {shape: \(shaped), tok: \(tok), fix: true})") { [weak self] r, _ in
                 guard let self else { return }
                 if (r as? Bool) == false { self.inkTok[tok] = nil; self.inkOverlay.drop(kept); return } // 웹이 못 받았어요(예: 종이 밖)
                 if (r as? String) == "tok" {

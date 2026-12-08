@@ -337,11 +337,12 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
     }
     if o.sigma >= 0.5, pts.count >= 3 {
         // 지나온 점을 앞뒤로 고르게 다듬기 (웹 gaussSmooth 와 같음)
-        let n = pts.count, R = Int(ceil(o.sigma * 2)), src = pts
+        // 새 획(_c, 12/9): 앞쪽은 2점까지만 섞어서 펜 끝 2점 뒤부터는 자리가 다시 안 움직여요 (웹 gaussSmooth fixed 와 같음)
+        let n = pts.count, R = Int(ceil(o.sigma * 2)), src = pts, fixed = s.opts["_c"] != nil
         for i in 1..<(n - 1) {
-            let r = min(R, i, n - 1 - i)
+            let r = min(R, i, n - 1 - i), a = fixed ? min(R, i) : r, b = fixed ? min(2, n - 1 - i) : r
             var sx = 0.0, sy = 0.0, sw = 0.0
-            for j in -r...r { let w = exp(-Double(j * j) / (2 * o.sigma * o.sigma)); sx += src[i + j].x * w; sy += src[i + j].y * w; sw += w }
+            for j in -a...b { let w = exp(-Double(j * j) / (2 * o.sigma * o.sigma)); sx += src[i + j].x * w; sy += src[i + j].y * w; sw += w }
             pts[i].x = sx / sw; pts[i].y = sy / sw
         }
         // 누르는 힘도 앞뒤와 살짝 섞어요 (웹 smoothPressure 와 같음)
@@ -359,7 +360,8 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
         for j in 0..<n { pts[j].z = pts[j].z * (1 - o.flat) + f[j] * o.flat }
     }
     var opt = Freehand.Options()
-    opt.size = REF_SIZE; opt.thinning = o.thinning; opt.smoothing = o.smooth
+    // 지나간 자리 고정 획(_c, 12/9): 시작에서 펜 굵기만큼 점을 건너뛰지 않아요 (웹 strokeOpts fixed 와 같음)
+    opt.size = s.opts["_c"] != nil ? 1e-6 : REF_SIZE; opt.thinning = o.thinning; opt.smoothing = o.smooth
     opt.streamline = o.stream // 쓰는 중에도 완성본과 같은 보정 (떼는 순간 선 모양이 바뀌던 것)
     opt.easing = { sin($0 * Double.pi / 2) }
     // 쓰는 중과 뗀 뒤가 같게 (웹 strokeOpts sv 와 같음, 11/23): 끝 가늘어짐은 펜을 들며 약해지는 힘으로
@@ -378,7 +380,7 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
         return line.copy(strokingWithWidth: CGFloat(lw), lineCap: .round, lineJoin: .round, miterLimit: 10)
     }
     // 만년필·붓펜: 굵기가 바뀌는 마디를 겹쳐 하나로 (웹 capsulePath 와 같음, 11/23). 쓰는 중과 뗀 뒤가 같은 계산
-    return lumenCapsulePath(Freehand.strokePoints(pts, opt), thinning: o.thinning, taper: o.taper, k: k)
+    return lumenCapsulePath(Freehand.strokePoints(pts, opt), thinning: o.thinning, taper: o.taper, k: k, fixed: s.opts["_c"] != nil)
     #if false
     let outline = Freehand.outline(Freehand.strokePoints(pts, opt), opt).map { $0 / k }
     let path = CGMutablePath()
@@ -394,17 +396,18 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
 }
 
 /// 굵기가 갑자기 부풀지 않게 (웹 smoothRadii 와 같음)
-func lumenSmoothRadii(_ r: inout [Double], _ P: [CGPoint]) {
+func lumenSmoothRadii(_ r: inout [Double], _ P: [CGPoint], fixed: Bool = false) {
     let n = r.count
     if n < 3 { return }
     for _ in 0..<3 { let o = r; for i in 1..<(n - 1) { r[i] = (o[i - 1] + 2 * o[i] + o[i + 1]) / 4 } }
     func d(_ i: Int) -> Double { hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y) }
     for i in 1..<n { r[i] = min(r[i], r[i - 1] + 0.25 * d(i)) }
     var i = n - 2
-    while i >= 0 { r[i] = min(r[i], r[i + 1] + 0.25 * d(i + 1)); i -= 1 }
+    let m = fixed ? max(0, n - 1 - 4) : 0 // 새 획: 뒤로 줄이기는 펜 끝 몇 점 안에서만 (웹 smoothRadii 와 같음)
+    while i >= m { r[i] = min(r[i], r[i + 1] + 0.25 * d(i + 1)); i -= 1 }
 }
 
-func lumenCapsulePath(_ sp: [Freehand.Point], thinning: Double, taper: Double, k: Double) -> CGPath {
+func lumenCapsulePath(_ sp: [Freehand.Point], thinning: Double, taper: Double, k: Double, fixed: Bool = false) -> CGPath {
     let path = CGMutablePath()
     guard !sp.isEmpty else { return path }
     let ease = { (t: Double) in sin(t * Double.pi / 2) }
@@ -414,7 +417,7 @@ func lumenCapsulePath(_ sp: [Freehand.Point], thinning: Double, taper: Double, k
         return max(0.01, m) / k
     }
     let P = sp.map { CGPoint(x: $0.point.x / k, y: $0.point.y / k) }
-    lumenSmoothRadii(&rad, P)
+    lumenSmoothRadii(&rad, P, fixed: fixed)
     func circle(_ c: CGPoint, _ r: Double) { path.move(to: CGPoint(x: c.x + r, y: c.y)); path.addArc(center: c, radius: r, startAngle: 0, endAngle: -2 * .pi, clockwise: true) }
     if P.count == 1 { circle(P[0], rad[0]); return path }
     for i in 1..<P.count {
@@ -1090,7 +1093,8 @@ final class WebInkOverlay: UIView {
     private(set) var shaped = false
     private var shapeLine = false, shapeBase: [SIMD3<Double>] = [], shapeC = CGPoint.zero, shapeRef = CGPoint.zero
     private var shapeOpen: [CGPoint]? = nil, shapeMerge: Double = 14, shapeRot: Double = 0, shapeJoined = false
-    private var drawOpts: [String: Double] { shaped ? config.opts.merging(["_raw": 1]) { a, _ in a } : config.opts }
+    // _c: 펜이 지나간 자리를 고정해 그려요 (12/9, 웹 sv 3 과 같음). 웹에는 획마다 fix 로 알려요
+    private var drawOpts: [String: Double] { shaped ? config.opts.merging(["_raw": 1]) { a, _ in a } : config.opts.merging(["_c": 1]) { a, _ in a } }
     private func armHold(_ p: CGPoint) {
         holdAnchor = p
         holdTimer?.invalidate()
@@ -1401,7 +1405,7 @@ final class LayoutNotifyingView: UIView {
 // 웹 노트의 종이 스크롤(WKChildScrollView) 안에 붙어서 종이와 같이 스크롤돼요. 웹은 획 목록(번호·새 획 내용)과 종이 자리만 알려 줘요.
 
 final class NoteInkView: UIView {
-    private struct StrokeData { let tool: String; let color: String; let w: Double; let a: Double; let st: Double?; let sh: Bool; let ps: String; let po: [String: Double]; let sv: Bool; let pts: [Double] }
+    private struct StrokeData { let tool: String; let color: String; let w: Double; let a: Double; let st: Double?; let sh: Bool; let ps: String; let po: [String: Double]; let sv: Int; let pts: [Double] }
     private var data: [Int: StrokeData] = [:]           // 번호 → 획
     private var layers: [Int: CAShapeLayer] = [:]       // 번호 → 그린 층 (지금 배율로)
     private var pageLayer: [Int: CALayer] = [:]         // 장 → 그 장의 층 (자리 = 종이 자리, 넘치면 잘라요)
@@ -1860,7 +1864,7 @@ final class NoteInkView: UIView {
         let po = (d["po"] as? [String: Any])?.compactMapValues { ($0 as? NSNumber)?.doubleValue } ?? [:]
         return StrokeData(tool: d["tool"] as? String ?? "pen", color: d["color"] as? String ?? "#111111", w: (d["w"] as? NSNumber)?.doubleValue ?? 2.6,
                           a: (d["a"] as? NSNumber)?.doubleValue ?? 0.42, st: (d["st"] as? NSNumber)?.doubleValue, sh: ((d["sh"] as? NSNumber)?.intValue ?? 0) != 0,
-                          ps: d["ps"] as? String ?? "ball", po: po, sv: d["sv"] != nil && !(d["sv"] is NSNull), pts: pts)
+                          ps: d["ps"] as? String ?? "ball", po: po, sv: (d["sv"] as? NSNumber)?.intValue ?? 0, pts: pts)
     }
 
     /// 쓰는 중(WebInkOverlay)과 같은 계산으로 그려요. 좌표는 종이 단위 × 배율
@@ -1882,7 +1886,7 @@ final class NoteInkView: UIView {
             let keys = ["ball", "fountain", "brush"]
             let style = LumenPenStyle(rawValue: keys.firstIndex(of: d.ps) ?? 0) ?? .ball
             var opts = d.po
-            if d.sh { opts["_raw"] = 1 }
+            if d.sh { opts["_raw"] = 1 } else if d.sv >= 3 { opts["_c"] = 1 } // 지나간 자리 고정 획 (12/9)
             let st = LumenStroke(tool: .pen, style: style, opts: opts, color: d.color, width: d.w * k, pts: flat)
             l.path = lumenPenPath(st, live: false)
             l.fillColor = color.cgColor; l.strokeColor = nil
