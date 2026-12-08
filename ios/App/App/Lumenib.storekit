@@ -34,14 +34,14 @@
           "introductoryOffer" : null,
           "localizations" : [
             {
-              "description" : "노트 보관 용량과 멤버십 기능, 1개월마다 자동 갱신",
-              "displayName" : "1개월 멤버십",
+              "description" : "노트를 개수 제한 없이 쓰고 지울 수 있어요",
+              "displayName" : "루메닙 월간 멤버십",
               "locale" : "ko"
             }
           ],
           "productID" : "io.github.dongdongmjk.lumenib.membership.monthly",
           "recurringSubscriptionPeriod" : "P1M",
-          "referenceName" : "1개월 멤버십",
+          "referenceName" : "루메닙 월간 멤버십",
           "subscriptionGroupID" : "21610001",
           "type" : "RecurringSubscription",
           "winbackOffers" : []
@@ -56,14 +56,14 @@
           "introductoryOffer" : null,
           "localizations" : [
             {
-              "description" : "노트 보관 용량과 멤버십 기능, 1년마다 자동 갱신",
-              "displayName" : "1년 멤버십",
+              "description" : "노트를 개수 제한 없이 쓰고 지울 수 있어요",
+              "displayName" : "루메닙 연간 멤버십",
               "locale" : "ko"
             }
           ],
           "productID" : "io.github.dongdongmjk.lumenib.membership.yearly",
           "recurringSubscriptionPeriod" : "P1Y",
-          "referenceName" : "1년 멤버십",
+          "referenceName" : "루메닙 연간 멤버십",
           "subscriptionGroupID" : "21610001",
           "type" : "RecurringSubscription",
           "winbackOffers" : []

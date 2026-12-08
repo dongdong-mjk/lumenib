@@ -1,0 +1,129 @@
+import StoreKit
+import UIKit
+
+// 멤버십 결제 (StoreKit 2, 12/8). 서버 기록·영수증 검증 없이 기기에서만 판단해요.
+// 웹 → 앱: lumenibStore.postMessage({ action: 'load' | 'buy' | 'restore' | 'manage' | 'status', id })
+// 앱 → 웹: window.lumenibStore({ products, status, event })
+//   products: { [id]: { price: '₩25,900', perMonth: '₩2,158', period: 'year' | 'month', name } }
+//   status: { active, plan: 'yearly' | 'monthly' | '', id, expires: ms, willRenew }
+//   event: purchased · cancelled · pending · failed · restored · restoreFailed · loadFailed
+@MainActor
+final class Membership {
+    static let monthly = "io.github.dongdongmjk.lumenib.membership.monthly"
+    static let yearly = "io.github.dongdongmjk.lumenib.membership.yearly"
+    static let ids = [yearly, monthly]
+
+    private var products: [String: Product] = [:]
+    private var updates: Task<Void, Never>?
+    private let send: (String) -> Void
+    weak var scene: UIWindowScene?
+
+    init(send: @escaping (String) -> Void) {
+        self.send = send
+        // 다른 기기에서 산 것 · 갱신 · 해지 · 환불 · 결제 승인(가족 승인 등)이 여기로 와요
+        updates = Task { [weak self] in
+            for await r in Transaction.updates {
+                if case .verified(let t) = r { await t.finish() }
+                await self?.pushStatus(event: nil)
+            }
+        }
+    }
+    deinit { updates?.cancel() }
+
+    func handle(_ body: [String: Any]) {
+        let action = body["action"] as? String ?? ""
+        Task {
+            switch action {
+            case "load": await load()
+            case "buy": await buy(body["id"] as? String ?? "")
+            case "restore": await restore()
+            case "manage": await manage()
+            default: await pushStatus(event: nil)
+            }
+        }
+    }
+
+    private func load() async {
+        do {
+            let list = try await Product.products(for: Self.ids)
+            for p in list { products[p.id] = p }
+            await pushStatus(event: list.isEmpty ? "loadFailed" : nil)
+        } catch {
+            await pushStatus(event: "loadFailed")
+        }
+    }
+
+    private func buy(_ id: String) async {
+        if products[id] == nil { await load() }
+        guard let p = products[id] else { await pushStatus(event: "failed"); return }
+        do {
+            let r: Product.PurchaseResult
+            if let scene { r = try await p.purchase(confirmIn: scene) } else { r = try await p.purchase() }
+            switch r {
+            case .success(let v):
+                if case .verified(let t) = v { await t.finish(); await pushStatus(event: "purchased") }
+                else { await pushStatus(event: "failed") }
+            case .userCancelled: await pushStatus(event: "cancelled")
+            case .pending: await pushStatus(event: "pending")
+            @unknown default: await pushStatus(event: "failed")
+            }
+        } catch {
+            await pushStatus(event: "failed")
+        }
+    }
+
+    private func restore() async {
+        do {
+            try await AppStore.sync()
+            await pushStatus(event: "restored")
+        } catch {
+            // 사용자가 Apple 계정 로그인 창을 닫아도 여기로 와요
+            await pushStatus(event: "restoreFailed")
+        }
+    }
+
+    private func manage() async {
+        guard let scene else { return }
+        do { try await AppStore.showManageSubscriptions(in: scene) } catch {}
+        await pushStatus(event: nil)
+    }
+
+    // 지금 쓸 수 있는 구독 (currentEntitlements = 만료·환불 안 된 것만)
+    private func pushStatus(event: String?) async {
+        var best: Transaction?
+        for await r in Transaction.currentEntitlements {
+            guard case .verified(let t) = r, t.productType == .autoRenewable, t.revocationDate == nil, Self.ids.contains(t.productID) else { continue }
+            if let e = t.expirationDate, e < Date() { continue }
+            if best == nil || (t.expirationDate ?? .distantFuture) > (best!.expirationDate ?? .distantFuture) { best = t }
+        }
+        var status: [String: Any] = ["active": best != nil, "plan": "", "id": "", "expires": 0, "willRenew": false]
+        if let t = best {
+            status["plan"] = t.productID == Self.yearly ? "yearly" : "monthly"
+            status["id"] = t.productID
+            status["expires"] = Int(((t.expirationDate ?? Date()).timeIntervalSince1970 * 1000).rounded())
+            var renew = true
+            var prod = products[t.productID]
+            if prod == nil { prod = try? await Product.products(for: [t.productID]).first }
+            let states = (try? await prod?.subscription?.status) ?? []
+            for st in states {
+                guard case .verified(let tt) = st.transaction, tt.originalID == t.originalID, case .verified(let info) = st.renewalInfo else { continue }
+                renew = info.willAutoRenew
+            }
+            status["willRenew"] = renew
+        }
+        var prods: [String: Any] = [:]
+        for (id, p) in products {
+            let yearly = p.subscription?.subscriptionPeriod.unit == .year
+            var d: [String: Any] = ["price": p.displayPrice, "period": yearly ? "year" : "month", "name": p.displayName]
+            if yearly {
+                let m = (p.price / 12 as NSDecimalNumber).rounding(accordingToBehavior: NSDecimalNumberHandler(roundingMode: .plain, scale: 0, raiseOnExactness: false, raiseOnOverflow: false, raiseOnUnderflow: false, raiseOnDivideByZero: false))
+                d["perMonth"] = (m as Decimal).formatted(p.priceFormatStyle)
+            }
+            prods[id] = d
+        }
+        var msg: [String: Any] = ["status": status, "products": prods]
+        if let event { msg["event"] = event }
+        guard let data = try? JSONSerialization.data(withJSONObject: msg), let s = String(data: data, encoding: .utf8) else { return }
+        send("window.lumenibStore && window.lumenibStore(\(s))")
+    }
+}

@@ -1455,3 +1455,25 @@ button.cat-chip:active { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--
 /* 성경 탭 '‹ 북마크' (북마크에서 왔을 때, 12/8 3차): 노트 쓰기 화면 위 '‹ 성경'과 같은 자리 · 같은 모양 */
 .home-nav .nav-back { position: absolute; left: 16px; top: 7px; }
 .native-top .home-nav .nav-back { left: calc(10px + var(--win-left, 0px)); top: 0; height: 44px; padding: 0 16px; font-size: 17px; line-height: 26px; }
+
+/* 멤버십 가입 안내 (12/8 피그마 1093:45474): 혜택 · 연간/월간 고르기 · 자동 갱신 안내 · 구매 복원 · 약관 링크 */
+.ms-join { padding: 20px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+.ms-join > h3, .ms-join > .sub { padding: 0 4px; }
+.ms-join > .sub { margin-bottom: 16px; }
+.ms-perks { display: flex; flex-direction: column; gap: 10px; }
+.ms-perks > div { display: flex; gap: 10px; align-items: flex-start; }
+.ms-perks i { font-style: normal; font-weight: 700; font-size: 15px; line-height: 22px; color: var(--text-primary); }
+.ms-perks span { display: flex; flex-direction: column; gap: 2px; }
+.ms-perks b { font-size: 15px; line-height: 22px; font-weight: 600; color: var(--text-primary); letter-spacing: -.375px; }
+.ms-perks small, .ms-plan small { font-size: 13px; line-height: 18px; color: var(--text-tertiary); letter-spacing: -.325px; }
+.ms-plans { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.ms-plan { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; background: var(--bg-card); border: 1px solid var(--border-card); border-radius: 12px; padding: 14px 16px; color: var(--text-primary); cursor: pointer; }
+.ms-plan.on { box-shadow: inset 0 0 0 1px var(--text-primary); border-color: var(--text-primary); }
+.ms-pl { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ms-pl b { font-size: 15px; line-height: 22px; font-weight: 600; letter-spacing: -.375px; }
+.ms-pr { flex: none; font-size: 17px; line-height: 26px; font-weight: 600; letter-spacing: -.425px; white-space: nowrap; }
+.ms-err { margin: 12px 0 0; font-size: 13px; line-height: 18px; color: var(--text-danger, #d92d20); }
+.ms-fine { margin: 16px 0 0; font-size: 13px; line-height: 18px; color: var(--text-tertiary); letter-spacing: -.325px; }
+.ms-links { display: flex; justify-content: center; gap: 4px; margin-top: 16px; }
+.ms-links .btn { color: var(--text-primary); font-weight: 600; }
+.ms-join .modal-col { margin-top: 20px; }

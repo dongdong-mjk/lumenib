@@ -101,6 +101,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         webView?.configuration.userContentController.add(self, name: "lumenibSearchField") // 검색 줄 글자 칸도 앱이 (49~)
         webView?.configuration.userContentController.add(self, name: "lumenibMenu") // 웹 단추에 iPad 기본 메뉴 · 사진 고르기도 iPad 기본 창 (50~)
         webView?.configuration.userContentController.add(self, name: "lumenibMenuButton") // 메뉴 단추 자체를 앱이 그려요 (55~)
+        webView?.configuration.userContentController.add(self, name: "lumenibStore") // 멤버십 결제 (StoreKit 2, 121~): 웹은 이 통로가 있을 때만 가입 단추를 보여요
         // 설정 화면에 보이는 버전: 앱이 실제 버전·빌드 번호를 알려줘요 (예전엔 웹에 1.0 (40)으로 고정, 56~)
         let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") + " (" + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") + ")"
         // 문의 메일에 넣을 기기 · iPadOS 버전 (12/8): 예) iPad13,1 · iPadOS 18.6
@@ -892,6 +893,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     @objc private func webSliderDone(_ s: UISlider) { js("window.lumenibSlider && window.lumenibSlider('\(s.accessibilityIdentifier ?? "")', \(webSliderValue(s)), true)") }
 
     private func js(_ code: String) { webView?.evaluateJavaScript(code, completionHandler: nil) }
+    private lazy var membership = Membership(send: { [weak self] code in self?.js(code) })
 
     private func presentPenSettings(_ b: [String: Any]) {
         let keys = Self.styleKeys
@@ -944,6 +946,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
         if message.name == "lumenibCanvas" { noteCanvasMessage(body); return }
+        if message.name == "lumenibStore" { membership.scene = view.window?.windowScene; membership.handle(body); return }
         if action == "appleSignIn" { startAppleSignIn(); return }
         if action == "mail", let s = body["url"] as? String, let u = URL(string: s) {
             UIApplication.shared.open(u, options: [:]) { [weak self] ok in if !ok { self?.js("window.lumenibMailFailed && window.lumenibMailFailed()") } }
