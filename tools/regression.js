@@ -2156,6 +2156,35 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     }
   });
 
+  await check('헤더 막과 콘텐츠 막을 같은 순간에(12/8): 앱 헤더 막은 웹 막이 화면에 나온 뒤에 알리고 웹 막도 그때 흐려지기 시작 · 닫힐 때도 웹 막이 흐려지기 시작한 뒤', async () => {
+    const hs = window.webkit.messageHandlers, nat0 = hs.lumenibNative, d0 = window.__lumenibDim, sent = [];
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+    hs.lumenibNative = { postMessage: (m) => { if (m.action === 'topBar') sent.push({ m, pre: document.querySelectorAll('.dim.pre').length, out: document.querySelectorAll('.dim.out').length }); } };
+    window.__lumenibDim = true;
+    try {
+      window.__lumenibGo?.('home'); await wait(300); sent.length = 0;
+      $('.home-nav [data-act="settings"]').click();
+      let sawPre = false;
+      for (let i = 0; i < 12; i++) {
+        await frame();
+        const d = $('.dim.ndim.pre');
+        if (d) { sawPre = true; if (getComputedStyle(d).opacity !== '0') return '앱에 알리기 전 웹 막이 먼저 보여요'; if (sent.some((x) => x.m.dim)) return '웹 막이 나오기 전에 앱 헤더 막을 먼저 알렸어요'; }
+      }
+      const on = sent.find((x) => x.m.dim);
+      if (!sawPre) return '열 때 웹 막이 앱 헤더 막을 기다리지 않아요 (.pre 없음)';
+      if (!on) return '앱에 헤더 막을 안 알려요';
+      if (on.pre) return '앱 헤더 막을 알린 뒤에도 웹 막이 숨어 있어요';
+      if (getComputedStyle($('.dim.ndim')).transitionDuration !== '0.15s') return '웹 막이 0.15초에 걸쳐 흐려지지 않아요';
+      sent.length = 0;
+      $('.st-head [data-ok]').click();
+      for (let i = 0; i < 12; i++) await frame();
+      const off = sent.find((x) => !x.m.dim);
+      if (!off) return '닫혀도 앱에 안 알려요';
+      if (off.out && !off.m.dimFade) return '웹 막이 흐려지는 중인데 앱 헤더 막은 한 번에 걷혀요 ' + JSON.stringify(sent.map((x) => [x.m.show, x.m.dim, x.m.dimFade, x.out])); // (창이 숨은 점검 브라우저는 프레임이 늦어 웹 막이 이미 없을 수 있어요)
+    } finally { hs.lumenibNative = nat0; window.__lumenibDim = d0; await wait(300); }
+    return true;
+  });
+
   await check('설정(v6 12/8): 톱니 → 지금 화면 위 한 칸 시트(600 · r38) · 첫 화면 ✓ = 닫기 · 그룹 순서 · 화면 모드 · 두 번 탭(〈 뒤로) · 도형 끄기 · 약관 페이지 · 문의하기 = 메일 · 성경 저작권 = 개역한글·KJV·WEB', async () => {
     const W = wait;
     const th0 = S.settings.theme, tap0 = S.settings.pencilTap, sh0 = S.settings.autoShape;
