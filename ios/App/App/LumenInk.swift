@@ -248,11 +248,30 @@ func lumenSlipTail(_ p: [SIMD3<Double>], w: Double) -> Int {
 
 /// 펜이 닿으며 미끄러진 시작 (12/7): 끝과 같은 규칙을 거꾸로 (웹 slipHead 와 같음)
 func lumenSlipHead(_ p: [SIMD3<Double>], w: Double) -> Int { lumenSlipTail(Array(p.reversed()), w: w) }
+/// 끝만(약하게) (12/8): 아주 짧은 꼬리(펜 굵기 절반 이하)가 90° 넘게 꺾였을 때만 빼요. 시작점 근처로 돌아오는 획(원)은 안 건드려요 (웹 slipTailWeak 와 같음)
+func lumenSlipTailWeak(_ p: [SIMD3<Double>], w: Double) -> Int {
+    let n = p.count
+    if n < 5 || w <= 0 { return 0 }
+    var x0 = p[0].x, x1 = x0, y0 = p[0].y, y1 = y0
+    for q in p { x0 = min(x0, q.x); x1 = max(x1, q.x); y0 = min(y0, q.y); y1 = max(y1, q.y) }
+    if hypot(p[n - 1].x - p[0].x, p[n - 1].y - p[0].y) < max(w * 3, hypot(x1 - x0, y1 - y0) * 0.35) { return 0 } // 돌아오는 획
+    let t = lumenSlipTail(p, w: w * 0.5)
+    if t == 0 { return 0 }
+    let a = n - 1 - t
+    var b = a, d = 0.0
+    while b > 0 && d < w * 0.8 { d += hypot(p[b].x - p[b - 1].x, p[b].y - p[b - 1].y); b -= 1 }
+    let rx = p[a].x - p[b].x, ry = p[a].y - p[b].y, tx = p[n - 1].x - p[a].x, ty = p[n - 1].y - p[a].y
+    let rl = hypot(rx, ry), tl = hypot(tx, ty)
+    return rl > 1e-6 && tl > 1e-6 && (rx * tx + ry * ty) / (rl * tl) <= 0 ? t : 0 // 90° 이상만
+}
 /// 펜 획에서 남길 점: 닿으며·떼며 미끄러진 머리와 꼬리를 빼요. 남는 점이 2개 아래면 안 빼요 (웹 slipPts 와 같음)
-func lumenSlipKept(_ p: [SIMD3<Double>], w: Double) -> [SIMD3<Double>] {
+/// mode (12/8 베타 점검 펜 끝 처리): off 그대로 · weak 끝만(약하게) · tail 끝만 · both 시작+끝
+func lumenSlipKept(_ p: [SIMD3<Double>], w: Double, mode: String = "both") -> [SIMD3<Double>] {
+    if mode == "off" { return p }
+    if mode == "weak" { let t = lumenSlipTailWeak(p, w: w); return t > 0 && p.count - t >= 2 ? Array(p.dropLast(t)) : p }
     let t = lumenSlipTail(p, w: w)
     let body = t > 0 ? Array(p.dropLast(t)) : p
-    let h = lumenSlipHead(body, w: w)
+    let h = mode == "both" ? lumenSlipHead(body, w: w) : 0
     if p.count - h - t < 2 { return p }
     return h > 0 ? Array(body.dropFirst(h)) : body
 }
@@ -901,6 +920,7 @@ struct WebInkConfig {
     var opts: [String: Double] = [:]
     var hlAlpha: CGFloat = 0.42
     var hlStab: Double = 60    // 형광펜 손떨림 보정 (웹 settings.hlStab)
+    var penTrim = "both"       // 펜 끝 처리 (12/8 베타 점검): off · weak · tail · both. 이 값을 안 보내는 옛 웹(실제 사이트)은 그 웹처럼 both
     var scale: CGFloat = 1     // 웹 종이 배율 (종이 단위 → 화면)
     var area: CGRect = .zero   // 필기할 수 있는 곳 (웹 화면 좌표)
     var exclude: [CGRect] = [] // 툴바처럼 필기하면 안 되는 곳
@@ -917,6 +937,7 @@ struct WebInkConfig {
         eraserWhole = (b["eraserMode"] as? String ?? "stroke") != "partial"
         relay = t == "eraser" || t == "lasso" // 형광펜은 다시 앱이 바로 그려요 (펜처럼 매끄럽게, 11/23). 곱하기로 글씨 밑에 깔리는 모습은 같게
         hlStab = b["hlStab"] as? Double ?? 60
+        penTrim = b["penTrim"] as? String ?? "both"
         color = b["color"] as? String ?? color
         width = b["width"] as? Double ?? width
         style = LumenPenStyle.allCases.first { ["ball", "fountain", "brush"][$0.rawValue] == (b["style"] as? String) } ?? .ball
@@ -1049,7 +1070,7 @@ final class WebInkOverlay: UIView {
     /// 그리고 넘겨줄 점: 펜은 떼며 미끄러진 끝을 빼요 (쓰는 중에도 똑같이 빼서, 뗄 때 모양이 안 바뀌어요)
     var keptPts: [SIMD3<Double>] {
         if config.tool == .highlighter || shaped { return pts }
-        return lumenSlipKept(pts, w: config.width * Double(config.scale) * 1.25) // 닿으며·떼며 미끄러진 머리·꼬리
+        return lumenSlipKept(pts, w: config.width * Double(config.scale) * 1.25, mode: config.penTrim) // 닿으며·떼며 미끄러진 머리·꼬리
     }
 
     override init(frame: CGRect) {

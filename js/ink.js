@@ -3043,11 +3043,33 @@ export function slipHead(p, w) {
   for (let i = p.length - 3; i >= 0; i -= 3) r.push(p[i], p[i + 1], p[i + 2]);
   return slipTail(r, w);
 }
+// 끝만(약하게) (12/8 민정님: 삐침 수정 뒤 원이 안 닫히고 시작·끝이 사라짐): 아주 짧은 꼬리(펜 굵기 절반 이하)가
+// 90° 넘게 꺾였을 때만 빼요. 시작점 근처로 돌아오는 획(원·ㅇ)은 아예 안 건드려요. 앱 lumenSlipTailWeak 와 같음
+export function slipTailWeak(p, w) {
+  const n = p.length / 3;
+  if (n < 5 || !(w > 0)) return 0;
+  const X = (i) => p[i * 3], Y = (i) => p[i * 3 + 1];
+  let x0 = X(0), x1 = x0, y0 = Y(0), y1 = y0;
+  for (let i = 1; i < n; i++) { x0 = Math.min(x0, X(i)); x1 = Math.max(x1, X(i)); y0 = Math.min(y0, Y(i)); y1 = Math.max(y1, Y(i)); }
+  if (Math.hypot(X(n - 1) - X(0), Y(n - 1) - Y(0)) < Math.max(w * 3, Math.hypot(x1 - x0, y1 - y0) * 0.35)) return 0; // 돌아오는 획
+  const t = slipTail(p, w * 0.5);
+  if (!t) return 0;
+  const a = n - 1 - t, dist = (i, j) => Math.hypot(X(j) - X(i), Y(j) - Y(i));
+  let b = a, d = 0;
+  while (b > 0 && d < w * 0.8) { d += dist(b - 1, b); b--; }
+  const rx = X(a) - X(b), ry = Y(a) - Y(b), tx = X(n - 1) - X(a), ty = Y(n - 1) - Y(a), rl = Math.hypot(rx, ry), tl = Math.hypot(tx, ty);
+  return rl > 1e-6 && tl > 1e-6 && (rx * tx + ry * ty) / (rl * tl) <= 0 ? t : 0; // 90° 이상만
+}
 const slipW = (s) => (s.w || 2) * 1.25; // 펜 굵기(종이 단위, 그릴 때 size 와 같음)
+// 펜 끝 처리 (12/8 베타 점검 · 비교용): off = 삐침 수정 전과 같음(기본) · tail = 끝만 · both = 시작+끝 · weak = 끝만(약하게)
+export const PEN_TRIM = [['off', '끔'], ['weak', '끝만(약하게)'], ['tail', '끝만'], ['both', '시작+끝']];
+export const penTrim = () => (PEN_TRIM.some((x) => x[0] === settings.penTrim) ? settings.penTrim : 'off');
 // 펜 획에서 뺄 점 수 [앞, 뒤]: 닿으며·떼며 미끄러진 머리와 꼬리. 남는 점이 2개 아래면 안 빼요
-const slipCuts = (s) => {
-  if (s.tool !== 'pen' || s.sh) return [0, 0];
-  const w = slipW(s), t = slipTail(s.pts, w), h = slipHead(t ? s.pts.slice(0, s.pts.length - t * 3) : s.pts, w);
+export const slipCuts = (s, mode = penTrim()) => {
+  if (mode === 'off' || s.tool !== 'pen' || s.sh) return [0, 0];
+  const w = slipW(s);
+  if (mode === 'weak') { const t = slipTailWeak(s.pts, w); return s.pts.length / 3 - t >= 2 ? [0, t] : [0, 0]; }
+  const t = slipTail(s.pts, w), h = mode === 'both' ? slipHead(t ? s.pts.slice(0, s.pts.length - t * 3) : s.pts, w) : 0;
   return s.pts.length / 3 - h - t >= 2 ? [h, t] : [0, 0];
 };
 const slipPts = (s) => { const [h, t] = slipCuts(s); return h || t ? s.pts.slice(h * 3, s.pts.length - t * 3) : s.pts; };

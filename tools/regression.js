@@ -843,11 +843,12 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     const n0 = P.note.pages[0].strokes.length;
     const ev = (type, x, y, pr) => c.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * k, clientY: r.top + y * k, pointerType: 'pen', pointerId: 77, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: pr }));
     const W = (P.note.pages[0].strokes.at(-1)?.w ?? 2) * 1.25;
+    const ST = (await import('../js/store.js')).settings, pt0 = ST.penTrim; ST.penTrim = 'tail'; // 12/8부터 기본은 끔: 끝 빼기 단계로 확인
     ev('pointerdown', 300, 640, 0.4);
     for (let y = 641; y <= 680; y++) ev('pointermove', 300, y, 0.4);
     ev('pointermove', 300 + 1.6, 681, 0.12); ev('pointermove', 300 + 2.4, 681.4, 0.06);
     ev('pointerup', 300 + 2.4, 681.4, 0);
-    await settle();
+    await settle(); ST.penTrim = pt0;
     const s = P.note.pages[0].strokes.at(-1);
     if (P.note.pages[0].strokes.length !== n0 + 1 || s.tool !== 'pen') return '획이 안 생겼어요';
     const lx = s.pts.at(-3);
@@ -880,15 +881,58 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     tool('lasso'); await settle(); tool('pen'); await settle();
     const n0 = P.note.pages[0].strokes.length;
     const ev = (type, x, y, pr) => c.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * k, clientY: r.top + y * k, pointerType: 'pen', pointerId: 77, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: pr }));
+    const ST = (await import('../js/store.js')).settings, pt0 = ST.penTrim; ST.penTrim = 'both'; // 12/8부터 기본은 끔: 시작+끝 단계로 확인
     ev('pointerdown', 302.4, 639.4, 0.06); ev('pointermove', 301.6, 639.7, 0.12);
     for (let y = 640; y <= 680; y++) ev('pointermove', 300, y, 0.4);
     ev('pointerup', 300, 680, 0.4);
-    await settle();
+    await settle(); ST.penTrim = pt0;
     const s = P.note.pages[0].strokes.at(-1);
     if (P.note.pages[0].strokes.length !== n0 + 1 || s.tool !== 'pen') return '획이 안 생겼어요';
     const fx = s.pts[0];
     undo(); await settle();
     if (Math.abs(fx - 300) > 0.3) return '저장된 획에 미끄러진 머리가 남아 있어요 ' + (fx - 300).toFixed(2);
+    return true;
+  });
+
+  await check('펜 끝 처리(12/8 베타 점검): 기본 끔(삐침 수정 전과 같이 쓴 그대로) · 끝만(약하게)은 90° 넘게 꺾인 아주 짧은 꼬리만, 원처럼 돌아오는 획은 안 건드림 · 끝만은 머리 그대로 · 앱에 단계가 넘어감 · 저장된 글씨는 그대로', async () => {
+    const { slipCuts, PEN_TRIM } = await import('../js/ink.js');
+    const ST = (await import('../js/store.js')).settings, pt0 = ST.penTrim;
+    const F = (a) => a.flat(), pen = (p) => ({ tool: 'pen', w: 2.6, pts: F(p) });
+    if (PEN_TRIM.map((x) => x[0]).join() !== 'off,weak,tail,both') return '단계가 달라요';
+    // 작은 원(ㅇ): 양 끝 힘이 자연스럽게 빠지는 획. 시작+끝에서는 잘렸던 것 (원이 안 닫힘)
+    const ring = []; { const r = 3, N = 60; for (let i = 0; i <= N; i++) { const a = i / N * Math.PI * 1.9, e = Math.min(i, N - i) * 0.3; ring.push([50 + r * Math.cos(a), 50 + r * Math.sin(a), Math.min(0.5, 0.1 + 0.2 * e)]); } }
+    if (slipCuts(pen(ring), 'both').join() === '0,0') return '비교 기준(시작+끝)에서 작은 원이 안 잘려요: 원인 재현 실패';
+    for (const m of ['off', 'weak']) if (slipCuts(pen(ring), m).join() !== '0,0') return m + ' 에서 작은 원이 잘려요';
+    const vert = (tail, head = []) => { const p = []; for (let y = 0; y <= 30; y++) p.push([100, y, 0.4]); return pen(head.concat(p, tail)); };
+    const hook = [[99.6, 30.2, 0.1], [99.1, 29.9, 0.05]]; // 끝에서 위로 되돌아간 아주 짧은 꼬리 (90° 넘음)
+    const side = [[100.6, 30.5, 0.15], [101.5, 30.8, 0.08]]; // 옆으로 비껴간 꼬리 (90° 아래)
+    const head = [[101.5, -0.8, 0.08], [100.6, -0.5, 0.15]];
+    if (slipCuts(vert(side), 'off').join() !== '0,0') return '끔인데 빼요';
+    if (slipCuts(vert(hook), 'weak')[1] < 1) return '끝만(약하게)가 되돌아간 짧은 꼬리를 못 빼요';
+    if (slipCuts(vert(side), 'weak')[1]) return '끝만(약하게)가 90° 아래 꼬리까지 빼요';
+    if (slipCuts(vert(side), 'tail')[1] !== 2) return '끝만이 비껴간 꼬리를 못 빼요';
+    if (slipCuts(vert([], head), 'tail')[0] || slipCuts(vert([], head), 'weak')[0]) return '끝만인데 머리를 빼요';
+    if (slipCuts(vert([], head), 'both')[0] !== 2) return '시작+끝이 머리를 못 빼요';
+    // 기본(설정 없음) = 끔: 웹에서 쓴 획에 꼬리가 그대로 남아요
+    const P = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect(), k = P.scale;
+    tool('lasso'); await settle(); tool('pen'); await settle();
+    try {
+      delete ST.penTrim;
+      const ev = (type, x, y, pr) => c.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * k, clientY: r.top + y * k, pointerType: 'pen', pointerId: 77, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: pr }));
+      ev('pointerdown', 300, 640, 0.4); for (let y = 641; y <= 680; y++) ev('pointermove', 300, y, 0.4);
+      ev('pointermove', 301.6, 681, 0.12); ev('pointermove', 302.4, 681.4, 0.06); ev('pointerup', 302.4, 681.4, 0);
+      await settle();
+      const sv = P.note.pages[0].strokes.at(-1), lx = sv.pts.at(-3), before = JSON.stringify(sv.pts);
+      // 저장된 글씨: 단계를 바꾸고 다시 그려도 점이 그대로 (그릴 때는 안 빼요)
+      ST.penTrim = 'both'; P.markDirty(); P.flushPages(); await settle();
+      const same = JSON.stringify(sv.pts) === before;
+      undo(); await settle();
+      if (Math.abs(lx - 302.4) > 0.3) return '끔인데 꼬리가 빠졌어요 ' + (lx - 300).toFixed(2);
+      if (!same) return '단계를 바꾸니 저장된 글씨 점이 바뀌어요';
+    } finally { if (pt0 === undefined) delete ST.penTrim; else ST.penTrim = pt0; }
+    // 앱에 넘기는 설정에 단계가 같이 가요 (설정에서 바꾸면 바로 다시 알려요)
+    if (!window.__lumenibInkCfg) return '앱에 다시 알리는 통로가 없어요';
+    if (!String(window.__lumenibInkCfg).includes('penTrim: penTrim()')) return '앱에 단계가 안 넘어가요';
     return true;
   });
 
