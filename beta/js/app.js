@@ -230,14 +230,15 @@ function closePop() {
   document.querySelectorAll('[data-pop-open]').forEach((b) => b.removeAttribute('data-pop-open'));
 }
 window.addEventListener('resize', () => closePop());
-function openPop(anchor, cls, html, bind) {
+function openPop(anchor, cls, html, bind, opt = {}) {
   closePop();
   const r = anchor.getBoundingClientRect();
   const el = document.createElement('div');
-  el.className = 'pop ' + cls + (anchor.closest('.right-panel.note, .toolbar') ? ' force-light' : ''); // 노트 영역에서 뜬 메뉴는 늘 라이트 (12/8)
+  el.className = 'pop ' + cls + (opt.left ? ' pop-left' : '');
   el.innerHTML = html;
   el.style.top = Math.round(r.bottom + 6) + 'px';
-  el.style.right = Math.round(Math.max(12, innerWidth - r.right)) + 'px';
+  if (opt.left) el.style.left = Math.round(Math.max(12, r.left)) + 'px'; // 단추 왼쪽 끝에 맞춰요 (종이 왼쪽 단추)
+  else el.style.right = Math.round(Math.max(12, innerWidth - r.right)) + 'px';
   document.body.appendChild(el);
   anchor.setAttribute('data-pop-open', '');
   popEl = el;
@@ -245,9 +246,9 @@ function openPop(anchor, cls, html, bind) {
   popOff = (e) => { if (!el.contains(e.target) && !anchor.contains(e.target)) { e.stopPropagation(); e.preventDefault(); closePop(); } };
   document.addEventListener('pointerdown', popOff, true);
 }
-function openMenu(anchor, items, onPick) {
+function openMenu(anchor, items, onPick, opt) {
   if (anchor.hasAttribute('data-pop-open')) { closePop(); return; } // 한 번 더 누르면 닫혀요
-  openPop(anchor, 'nl-menu', menuItemsHTML(items), (el) => el.querySelectorAll('[data-mi]').forEach((b) => b.addEventListener('click', () => { closePop(); onPick(b.dataset.mi); })));
+  openPop(anchor, 'nl-menu', menuItemsHTML(items), (el) => el.querySelectorAll('[data-mi]').forEach((b) => b.addEventListener('click', () => { closePop(); onPick(b.dataset.mi); })), opt);
 }
 // 액션시트 (피그마 Action Sheet): 안내 문장 + 큰 단추. 앱(72~)은 iPad 기본 액션시트(단추에서 뜨는 창)
 let sheetPick = null;
@@ -1165,7 +1166,7 @@ function closeSettingsSheet() { const c = stSheetClose; stSheetClose = null; c?.
 function SettingsScreen(arg = {}) {
   closeSettingsSheet();
   const p0 = ST_OLD[arg.page] || arg.page;
-  const st = { page: ST_TITLE[p0] ? p0 : 'root', pick: new Set(), name: '' };
+  const st = { page: ST_TITLE[p0] ? p0 : 'root', pick: new Set(), name: '', scrollOf: {} };
   let sh = null, closeFn = null, off = null;
 
   const nameRow = () => {
@@ -1249,7 +1250,10 @@ function SettingsScreen(arg = {}) {
     if (!sh) return;
     const back = ST_PARENT[st.page];
     const isName = st.page === 'name';
-    const keepScroll = sh.dataset.page === st.page ? sh.querySelector('.st-scroll')?.scrollTop || 0 : 0;
+    // 하위 메뉴에서 돌아오면 그 페이지에서 보던 자리로 (12/8 민정님). 같은 페이지 다시 그리기도 그대로
+    const prev = sh.dataset.page, prevTop = sh.querySelector('.st-scroll')?.scrollTop || 0;
+    if (prev) st.scrollOf[prev] = prevTop;
+    const keepScroll = prev === st.page ? prevTop : (ST_PARENT[prev] === st.page ? st.scrollOf[st.page] || 0 : 0);
     const body = pages[st.page]();
     sh.dataset.page = st.page;
     sh.innerHTML = `<header class="st-head">${back ? `<button class="st-hbtn st-back" data-back aria-label="뒤로">${ST_ICON_BACK}</button>` : '<span class="st-hsp"></span>'}<h2>${ST_TITLE[st.page]}</h2>
@@ -1645,7 +1649,7 @@ function BibleScreen(arg = {}) {
     if (tok !== renderText.t) return;
     verses = vs;
     const cmpOf = new Map(cv.map((v) => [v.n, v.t]));
-    if (st.sel?.tr && st.sel.tr !== base && st.sel.tr !== cmp) st.sel.tr = base;
+    if (st.sel && st.sel.tr !== base) st.sel.tr = base; // 고르는 건 늘 기본 역본 (12/8)
     const notes = chapterNotes();
     const noteV = new Set();
     notes.forEach((n) => n.passages.forEach((p) => { if (p.book === st.book && p.ch === st.ch) for (let v = p.from; v <= p.to; v++) noteV.add(v); }));
@@ -1658,12 +1662,12 @@ function BibleScreen(arg = {}) {
       </div>` : ''}
       <div class="bt-verses">${verses.map((v) => {
         const inSel = s && v.n >= s.from && v.n <= s.to;
-        return `<div class="verse bt-v${inSel ? ' sel' : ''}${inSel && v.n === s.from ? ' first' : ''}${inSel && v.n === s.to ? ' last' : ''}${inSel && s.tr && s.tr !== base ? ' sel-c' : ''}" data-n="${v.n}">${bmV.has(v.n) ? bIco('bm', ' title="북마크"') : ''}${noteV.has(v.n) ? '<i class="has-note"></i>' : ''}<span class="vn">${v.n}</span>${verseBodyHTML(v.t, cmpOf.get(v.n))}</div>`;
+        return `<div class="verse bt-v${inSel ? ' sel' : ''}${inSel && v.n === s.from ? ' first' : ''}${inSel && v.n === s.to ? ' last' : ''}" data-n="${v.n}">${bmV.has(v.n) ? bIco('bm', ' title="북마크"') : ''}${noteV.has(v.n) ? '<i class="has-note"></i>' : ''}<span class="vn">${v.n}</span>${verseBodyHTML(v.t, cmpOf.get(v.n))}</div>`;
       }).join('')}</div>
       <div class="bt-end"></div>`;
     colEl.querySelector('[data-act="notes"]')?.addEventListener('click', () => { st.notesOpen = !st.notesOpen; renderText(); });
     colEl.querySelectorAll('[data-note]').forEach((x) => x.addEventListener('click', () => { saveLoc(firstVisible()); go('note', { noteId: x.dataset.note, from: 'bible' }); }));
-    colEl.querySelectorAll('.bt-v').forEach((x) => x.addEventListener('click', (e) => tapVerse(+x.dataset.n, e.target.closest('.vc') && trCmp() ? trCmp() : trBase())));
+    colEl.querySelectorAll('.bt-v').forEach((x) => x.addEventListener('click', (e) => tapVerse(+x.dataset.n)));
     renderEnd();
     if (st.scrollTo) {
       // 스크롤 칸 기준 위치로 재요 (offsetTop은 머리줄 높이까지 더해져 구절이 위로 가려졌어요, 11/26)
@@ -1677,7 +1681,6 @@ function BibleScreen(arg = {}) {
       setTimeout(() => colEl.querySelectorAll('.bt-v.flash').forEach((x) => x.classList.remove('flash', 'first', 'last')), 1800);
     }
   }
-  // 가져올 역본 = 누른 줄 (12/8): 대조 줄을 누르면 대조 역본. 여러 구절이면 처음 누른 줄이 정해요
   function tapVerse(n, tr = trBase()) {
     const s = st.sel;
     if (!s) setSel({ from: n, to: n, tr });
@@ -1691,7 +1694,6 @@ function BibleScreen(arg = {}) {
     colEl.querySelectorAll('.bt-v').forEach((v) => {
       const n = +v.dataset.n, inS = !!sel && n >= sel.from && n <= sel.to;
       v.classList.toggle('sel', inS); v.classList.toggle('first', inS && n === sel.from); v.classList.toggle('last', inS && n === sel.to);
-      v.classList.toggle('sel-c', inS && !!sel.tr && sel.tr !== trBase());
     });
     renderHead();
     if (!sel) { const sc = scrollEl.scrollTop; renderText().then(() => { scrollEl.scrollTop = sc; }); } // 북마크 표시 반영
@@ -2388,7 +2390,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     mode: 'note',
     viewStyle: bibleViewStyle,
     onAa: () => openViewSheet(() => bp.applyView()),
-    onTrChip: (btn) => openTrMenu(btn, () => bp.render({ keepScroll: true })),
+    // 노트 왼쪽엔 역본 칩 없이 Aa만 (12/8 피그마). 역본은 넣은 블록에서 바꿔요
     start: startLoc,
     marks: () => {
       const chNotes = S.allNotes().filter((n) => n.id !== main.id && n.passages.some((p) => p.book === bp.book && p.ch === bp.ch));
@@ -2404,12 +2406,12 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     bar: (sel) => peBar(sel),
     actions: (sel) => {
       if (mainReadonly || pe) return []; // 본문 바꾸는 중엔 고른 뒤 '본문 추가'를 눌러요
-      const ref = B.refText(sel, true), other = sel.tr && sel.tr !== trBase(); // 대조 줄을 골랐으면 'KJV로 넣기' (12/8 피그마)
+      const ref = B.refText(sel, true);
       if (!main.passages.length) return [
         { label: '인용으로 넣기', kind: 'outline', onClick: (s) => insertCite(s) },
-        { label: other ? `${ref} ${B.trRo(sel.tr)} 넣기` : `${ref} 본문으로 넣기`, onClick: (s) => setPassage(s) },
+        { label: `${ref} 본문으로 넣기`, onClick: (s) => setPassage(s) },
       ];
-      return [{ label: other ? `${ref} ${B.trRo(sel.tr)} 넣기` : `${ref} 노트에 넣기`, onClick: (s) => insertCite(s) }];
+      return [{ label: `${ref} 노트에 넣기`, onClick: (s) => insertCite(s) }];
     },
     backPill: (b, c) => {
       const p = main.passages[0];
@@ -2835,7 +2837,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       return r.width && r.height ? [['r', cx(r.left), cy(r.top), +r.width.toFixed(2), +r.height.toFixed(2), Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.width / 2, r.height / 2)]] : [];
     });
   }
-  window.__uiShapes = () => { const p = ns.paper; return p ? uiShapes(p, [...p.scrollEl.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit')]) : []; }; // 점검용
+  window.__uiShapes = () => { const p = ns.paper; return p ? uiShapes(p, [...p.scrollEl.querySelectorAll('.cite-ui button:not(.cite-ref):not(.cite-tr), .cite-rs, .lasso-menu, .passage-block button, .pb-edit')]) : []; }; // 점검용
   function sendInkConfig() {
     if (!nativeInk) return;
     const p = ns.paper;
@@ -2845,9 +2847,9 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     const pen = tool.type === 'pen';
     // 펜·형광펜은 네이티브가 그리고, 지우개·올가미는 네이티브가 펜슬을 받아 웹에 그대로 넘겨요(lumenibPointer)
     // 펜슬로 눌러도 단추로 먹게 필기를 빼는 자리. 인용·본문 제목(›)도 넣어요: 펜슬로 누르면 점이 찍히고 이동이 안 되던 것 (12/4 민정님). 구멍(ui)은 그대로 안 뚫어요
-    const btns = [...(p?.scrollEl?.querySelectorAll('.cite-ui button, .cite-rs, .lasso-menu, .passage-block button, .pb-edit, .pb-ref') || [])].map(rect);
+    const btns = [...(p?.scrollEl?.querySelectorAll('.cite-ui button, .cite-rs, .lasso-menu, .passage-block button, .pb-edit, .pb-ref, .pb-trb') || [])].map(rect);
     const pop = document.querySelector('body > .pop'); // 종이 위 단추에서 연 메뉴 (본문 편집): 앱 글씨가 덮지 않게
-    const uiEls = p?.citeDragging ? [] : [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || []), ...(pop ? [pop] : [])]
+    const uiEls = p?.citeDragging ? [] : [...(p?.scrollEl?.querySelectorAll('.cite-ui button:not(.cite-ref):not(.cite-tr), .cite-rs, .lasso-menu, .passage-block button, .pb-edit') || []), ...(pop ? [pop] : [])]
       .filter((el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : true));
     const ui2 = window.__lumenibUI2 && p?.scrollEl ? uiShapes(p, uiEls) : null;
     nativeInk.postMessage({
@@ -3120,6 +3122,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       onPassageEdit: (i, btn) => passageMenu(i, btn),
       onPassageOpen: (p) => openCiteInBible(p),
       onCiteOpen: (c) => openCiteInBible(c),
+      onBlockTr: (t, btn) => blockTrMenu(t, btn),
     });
     if (ns.undo[n.id]) [p.undoStack, p.redoStack] = ns.undo[n.id];
     ns.paper = p;
@@ -3204,6 +3207,31 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       { divider: true },
       { id: 'del', title: '본문 삭제' },
     ], (id) => (id === 'del' ? deletePassage(i) : startPassageEdit(i, id)));
+    sendInkConfig(); // 메뉴 자리는 앱 글씨 판에서 비워요
+  }
+  // 본문·인용 블록의 역본 바꾸기 (12/8 민정님): 메뉴에서 고르면 그 블록만 바꿔요. 블록 위에 글씨가 있으면 한 번 묻고, 바꾼 뒤엔 되돌리기
+  function blockTrMenu(t, anchor) {
+    const paper = ns.paper;
+    if (!paper || paper.readonly || pe) return;
+    const blk = t.kind === 'cite' ? t.c : paper.note.passages[t.i];
+    if (!blk) return;
+    const cur = B.trOf(blk);
+    track('block_tr_menu');
+    openMenu(anchor, B.TR_IDS.map((id) => ({ id, title: B.TR[id].name, sub: B.TR[id].sub, on: id === cur })), (id) => {
+      if (id === cur) return;
+      const go = async () => {
+        const text = await B.getVerses(blk.book, blk.ch, blk.from, blk.to, id).catch(() => null);
+        if (!text?.length || ns.paper !== paper) { if (!text?.length) toast('본문을 불러오지 못했어요. 잠시 뒤 다시 해 주세요'); return; }
+        if (t.kind === 'cite') { if (!paper.note.citations.includes(blk)) return; paper.setCiteTr(blk, id, text); }
+        else { const i = paper.note.passages.indexOf(blk); if (i < 0) return; paper.setPassageTr(i, id, text); }
+        track('block_tr_' + id);
+        renderToolbar();
+        if (paper.note === main) bp.render({ keepScroll: true });
+        toastAction(`${B.trName(id)}${josaRo(B.trName(id))} 바꿨어요`, '되돌리기', () => { if (ns.paper === paper) { paper.undo(); if (paper.note === main) bp.render({ keepScroll: true }); renderToolbar(); } });
+      };
+      if (paper.blockHasInk(t)) actionSheet(anchor, { message: '역본을 바꾸면 이 블록 위의 필기 위치가 맞지 않을 수 있어요', buttons: [{ id: 'yes', title: `${B.trName(id)}${josaRo(B.trName(id))} 바꾸기` }] }, (k) => { if (k === 'yes') go(); });
+      else go();
+    }, { left: true });
     sendInkConfig(); // 메뉴 자리는 앱 글씨 판에서 비워요
   }
   function undoToast(msg) {

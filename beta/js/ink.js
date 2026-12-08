@@ -4,6 +4,9 @@ import { esc, toast } from './util.js';
 import { refText, trName, trOf } from './bible.js';
 // 본문 · 인용 제목 뒤 역본 (12/8 피그마 Passage Block: 12/16 Regular text/tertiary, 6 띄움, 늘 보여요)
 const trTag = (p) => `<span class="pb-tr">${esc(trName(trOf(p)))}</span>`;
+// 본문·인용 제목 옆 역본 단추 (12/8 피그마 '역본 버튼'): 글자는 종이에 그린 이름이 보이고, 단추는 그 위에 겹쳐 ⌄만 더해요
+const TR_CHEV = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3"/></svg>';
+const trBtnHTML = (p) => `<span class="pb-tr">${esc(trName(trOf(p)))}</span>${TR_CHEV}`;
 import { settings } from './store.js';
 import { getStroke, getStrokePoints } from './vendor/perfect-freehand.js';
 
@@ -75,6 +78,7 @@ export class Paper {
     this.nativeZoom = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibPinch;
     this.onChange = opts.onChange || (() => {});
     this.onPassageEdit = opts.onPassageEdit; // 본문 편집 단추 (12/3 피그마 T4.노트 쓰기-본문 바꾸기)
+    this.onBlockTr = opts.onBlockTr; // 본문·인용 제목 옆 역본 단추 (12/8)
     this.onCiteOpen = opts.onCiteOpen; // 인용 제목을 누르면 왼쪽 성경을 그 구절로 (12/3 피그마 T5.인용구 누르면 이동)
     this.onHistory = opts.onHistory || (() => {});
     this.onLayout = opts.onLayout;
@@ -351,7 +355,7 @@ export class Paper {
     const h = box.offsetHeight || 120;
     page.linesTop = Math.max(140.3 + PAPER_TOP - 11.2, PAPER_TOP + h + 9);
     // 본문마다 제목 줄: 제목(›)을 누르면 왼쪽 성경이 그 본문으로, 오른쪽 [본문 편집]은 메뉴 (12/4 피그마 A). 화면에서만 (종이 위 단추 층)
-    page.ui.querySelectorAll('.pb-edit, .pb-ref').forEach((e) => e.remove());
+    page.ui.querySelectorAll('.pb-edit, .pb-ref, .pb-trb').forEach((e) => e.remove());
     const hs = box.querySelectorAll('h4');
     n.passages.forEach((p, i) => {
       const h4 = hs[i]; if (!h4) return;
@@ -360,8 +364,8 @@ export class Paper {
         const r = document.createElement('button');
         r.className = 'pb-ref';
         r.setAttribute('aria-label', `${refText(p)} 성경에서 보기`);
-        r.innerHTML = `<span>${esc(refText(p))}</span>${trTag(p)}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>`;
-        r.style.top = (top - 5) + 'px'; // 높이 34를 제목 줄(24) 가운데에
+        r.innerHTML = `<span>${esc(refText(p))}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>`;
+        r.style.top = (top - 4) + 'px'; // 높이 32를 제목 줄(24) 가운데에
         r.addEventListener('pointerdown', (e) => e.stopPropagation());
         r.addEventListener('click', () => this.onPassageOpen(p));
         if (this.passageEditing) r.hidden = true;
@@ -377,6 +381,20 @@ export class Paper {
         b.addEventListener('click', () => this.onPassageEdit(i, b));
         if (this.passageEditing) b.hidden = true;
         page.ui.appendChild(b);
+      }
+      // 역본 단추 (12/8 민정님): 누르면 개역한글 · KJV · WEB 메뉴. 고른 역본으로 이 본문만 바꿔요
+      const lab = h4.querySelector('.pb-tr');
+      if (!this.readonly && this.onBlockTr && lab) {
+        const t = document.createElement('button');
+        t.className = 'pb-trb';
+        t.setAttribute('aria-label', `역본 ${trName(trOf(p))} 바꾸기`);
+        t.innerHTML = trBtnHTML(p);
+        t.style.left = (box.offsetLeft + lab.offsetLeft - 6) + 'px';
+        t.style.top = (top - 4) + 'px';
+        t.addEventListener('pointerdown', (e) => e.stopPropagation());
+        t.addEventListener('click', () => this.onBlockTr({ kind: 'passage', i }, t));
+        if (this.passageEditing) t.hidden = true;
+        page.ui.appendChild(t);
       }
     });
   }
@@ -397,7 +415,7 @@ export class Paper {
     const box = page.inner.querySelector('.passage-block');
     this.passageEditing = !!st;
     this.scrollEl.classList.toggle('pe-editing', !!st);
-    page.ui.querySelectorAll('.pb-edit, .pb-ref').forEach((e) => { e.hidden = !!st; });
+    page.ui.querySelectorAll('.pb-edit, .pb-ref, .pb-trb').forEach((e) => { e.hidden = !!st; });
     if (box) box.style.visibility = st ? 'hidden' : '';
     if (!st) { // 편집 끝: 노트를 편집 전 모양으로 (적용하면 이어서 setPassages가 새 본문 높이에 맞춰 옮겨요)
       const sh = this._peShift;
@@ -472,6 +490,42 @@ export class Paper {
       return { ...q, pts };
     }) };
     for (const c of cites) if (citeMoves(c)) c.y = Math.round(c.y + d);
+  }
+
+  // 블록 위에 쓴 글씨가 있나 (역본을 바꾸기 전에 확인, 12/8): 본문 i 칸 · 인용 상자와 겹치는 획
+  blockHasInk(t) {
+    const page = this.pages[0]; if (!page) return false;
+    let y0, y1, x0 = 18.7, x1 = PAGE_W - 18.7;
+    if (t.kind === 'cite') {
+      if (this.strokesInCite(0, t.c).size) return true;
+      const el = citeEls.get(t.c); if (!el) return false;
+      y0 = t.c.y; y1 = t.c.y + el.offsetHeight; x0 = citeX(t.c); x1 = x0 + citeW(t.c);
+    } else {
+      const box = page.inner.querySelector('.passage-block'), h = box?.querySelectorAll('h4')[t.i], v = box?.querySelectorAll('.passage-verses')[t.i];
+      if (!h || !v) return false;
+      y0 = PAPER_TOP + h.offsetTop; y1 = PAPER_TOP + v.offsetTop + v.offsetHeight;
+    }
+    return (this.note.pages[0]?.strokes || []).some((q) => { const b = strokeBox(q); return b[0] < x1 && b[2] > x0 && b[1] < y1 && b[3] > y0; });
+  }
+  // 본문 하나의 역본만 바꿔요 (되돌리기 가능, 본문 높이가 바뀐 만큼 아래 내용이 같이 움직여요)
+  setPassageTr(i, tr, text) {
+    const list = this.note.passages.map((p) => ({ ...p }));
+    if (!list[i]) return;
+    list[i] = { ...list[i], tr, text };
+    this.setPassages(list);
+  }
+  // 인용 하나의 역본만 바꿔요. 상자 높이가 바뀐 만큼 그 아래 글씨·인용이 같이 움직여요 (본문 바꾸기와 같은 방법)
+  setCiteTr(c, tr, text) {
+    this.pushHistory();
+    const h0 = citeEls.get(c)?.offsetHeight || 0;
+    c.tr = tr; c.text = text;
+    const page = this.pages[0];
+    this.renderCitations(page);
+    const d = (citeEls.get(c)?.offsetHeight || 0) - h0;
+    if (d) { this.shiftBelow(c.y + h0, d); this.rerenderKeepScroll(); }
+    else this.drawPage(page);
+    this.onChange({ structure: true });
+    this.onHistory();
   }
 
   // 본문 바꾸기 끝: 여러 본문을 한 번에 바꿔요 (되돌리기 가능, 아래 내용은 높이가 바뀐 만큼 한 덩어리로 같이 움직여요)
@@ -574,11 +628,28 @@ export class Paper {
     citeUis.set(c, u);
     u.style.top = c.y + 'px';
     u.style.right = (PAGE_W - citeX(c) - citeW(c) + 5) + 'px';
-    u.innerHTML = `<button class="cite-ref" aria-label="${esc(refText(c))} 성경에서 보기"><span>${esc(refText(c))}</span>${trTag(c)}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button><button class="cite-grip" aria-label="옮기기"><svg width="18" height="18" viewBox="0 0 24 24" fill="#555"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button><button class="cite-x" aria-label="빼기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
+    u.innerHTML = `<button class="cite-ref" aria-label="${esc(refText(c))} 성경에서 보기"><span>${esc(refText(c))}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button><button class="cite-grip" aria-label="옮기기"><svg width="18" height="18" viewBox="0 0 24 24" fill="#555"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button><button class="cite-x" aria-label="빼기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
     page.ui.appendChild(u);
     // 제목 단추는 상자 왼쪽 위(제목 글자 자리)에: 손잡이 묶음 기준으로 왼쪽으로 (12/3)
     const refBtn = u.querySelector('.cite-ref');
-    const placeRef = () => { refBtn.style.left = (74 - citeW(c)) + 'px'; }; // 인용 상자 왼쪽 + 5 (글자는 상자 안 14에서 시작)
+    // 역본 단추 (12/8): 제목 옆 역본 이름 위에 겹쳐요
+    let trBtn = null;
+    if (this.onBlockTr) {
+      trBtn = document.createElement('button');
+      trBtn.className = 'cite-tr';
+      trBtn.setAttribute('aria-label', `역본 ${trName(trOf(c))} 바꾸기`);
+      trBtn.innerHTML = trBtnHTML(c);
+      trBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      trBtn.addEventListener('click', () => this.onBlockTr({ kind: 'cite', c }, trBtn));
+      u.appendChild(trBtn);
+    }
+    // 상자 왼쪽 = 손잡이 묶음 왼쪽 + (69 - 너비). 제목 줄(높이 32)은 테두리 1 + 안쪽 여백 12 아래
+    const placeRef = () => {
+      const x0 = 69 - citeW(c), h5 = el.querySelector('h5'), top = 1 + (h5?.offsetTop ?? 12);
+      refBtn.style.left = (x0 + 5) + 'px'; refBtn.style.top = top + 'px'; // 글자는 상자 안 13에서 시작 (단추 왼쪽 여백 8)
+      const lab = h5?.querySelector('.pb-tr');
+      if (trBtn && lab) { trBtn.style.left = (x0 + 1 + lab.offsetLeft - 6) + 'px'; trBtn.style.top = top + 'px'; }
+    };
     placeRef();
     refBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
     refBtn.addEventListener('click', () => this.onCiteOpen?.(c));

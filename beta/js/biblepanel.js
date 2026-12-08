@@ -52,7 +52,8 @@ function lockSelTouch(body) {
 }
 
 // 고른 줄의 역본이 지금 기본·대조 어느 쪽도 아니면(메뉴에서 바꿈) 기본 역본으로
-function sel0Fix(bp, base, cmp) { const s = bp.sel; if (s?.tr && s.tr !== base && s.tr !== cmp) { s.tr = base; return true; } return false; }
+// 가져오는 역본은 늘 기본 역본 (12/8 민정님: 대조 줄은 보기만). 기본 역본을 바꿨으면 고른 것도 따라가요
+function sel0Fix(bp, base) { const s = bp.sel; if (s && s.tr !== base) { s.tr = base; return true; } return false; }
 
 export class BiblePanel {
   /**
@@ -106,7 +107,6 @@ export class BiblePanel {
     for (const v of body.querySelectorAll('.verse')) {
       const n = +v.dataset.n, inSel = !!s && n >= s.from && n <= s.to, c = v.classList;
       c.toggle('sel', inSel); c.toggle('first', inSel && n === s.from); c.toggle('last', inSel && n === s.to);
-      c.toggle('sel-c', inSel && !!s.tr && s.tr !== trBase()); // 대조 줄을 골랐을 때: 작은 줄만 표시
       c.toggle('today', v.dataset.today === '1' && !inSel);
     }
     lockSelTouch(body);
@@ -215,7 +215,7 @@ export class BiblePanel {
     const [verses, cv] = await Promise.all([B.getVerses(this.book, this.ch, 1, undefined, base).catch(() => B.getVerses(this.book, this.ch)), cmp ? B.getVerses(this.book, this.ch, 1, undefined, cmp).catch(() => []) : []]);
     if (token !== this._tok) return;
     const cmpOf = new Map(cv.map((v) => [v.n, v.t]));
-    if (sel0Fix(this, base, cmp)) { /* 역본을 바꿔 고른 줄의 역본이 사라졌으면 기본으로 */ }
+    if (sel0Fix(this, base)) { /* 역본을 바꿔 고른 줄의 역본이 사라졌으면 기본으로 */ }
     const marks = this.o.marks?.() || {};
     const today = (marks.today || []).filter((p) => p.book === this.book && p.ch === this.ch);
     const isToday = (n) => today.some((p) => n >= p.from && n <= p.to);
@@ -234,7 +234,7 @@ export class BiblePanel {
       <div class="bp-body" style="${this.o.viewStyle ? this.o.viewStyle() : `--verse-size:${settings.verseSize}px`}"><div class="verses">
       ${verses.map((v) => {
         const inSel = sel && v.n >= sel.from && v.n <= sel.to;
-        const cls = ['verse', isToday(v.n) && !inSel ? 'today' : '', inSel ? 'sel' : '', inSel && v.n === sel.from ? 'first' : '', inSel && v.n === sel.to ? 'last' : '', inSel && sel.tr && sel.tr !== base ? 'sel-c' : ''].join(' ');
+        const cls = ['verse', isToday(v.n) && !inSel ? 'today' : '', inSel ? 'sel' : '', inSel && v.n === sel.from ? 'first' : '', inSel && v.n === sel.to ? 'last' : ''].join(' ');
         return `<div class="${cls}" data-n="${v.n}"${isToday(v.n) ? ' data-today="1"' : ''}>${noteVerses.has(v.n) ? '<i class="has-note"></i>' : ''}<span class="vn">${v.n}</span>${verseBodyHTML(v.t, cmpOf.get(v.n))}</div>`;
       }).join('')}
       <div class="chapter-nav">
@@ -267,8 +267,6 @@ export class BiblePanel {
     if (!bar && sel) {
       const acts = this.o.actions ? this.o.actions(sel) : [];
       bar = { hint: this.o.selHint?.(sel) ?? '앞뒤 구절을 눌러 범위를 늘리거나 줄여요', acts, onCancel: () => this.clearSel() };
-      // 대조 줄을 골랐으면: 'KJV로 가져와요 [개역한글로 바꾸기]' (12/8 피그마)
-      if (acts.length && sel.tr !== trBase()) { bar.hintHTML = `${esc(B.trRo(sel.tr))} 가져와요 <button class="link-btn s" data-trswap>${esc(B.trRo(trBase()))} 바꾸기</button>`; bar.bind = (f) => f.querySelector('[data-trswap]')?.addEventListener('click', () => { if (this.sel) this.sel.tr = trBase(); if (!this.paintSel()) this.render({ keepScroll: true }); this.o.onChange?.(); }); }
     }
     if (this.el.classList.contains('bp-has-bar') !== !!bar) {
       this.el.classList.toggle('bp-has-bar', !!bar);
@@ -278,8 +276,8 @@ export class BiblePanel {
       const acts = bar.acts || [{ label: bar.label, disabled: bar.disabled, onClick: () => bar.onOk() }];
       const hint = bar.hintHTML ?? esc(bar.hint || '');
       f.innerHTML = `<div class="bp-bar">${hint ? `<p class="bp-bar-hint">${hint}</p>` : ''}<div class="bp-bar-btns">${acts.length
-        ? `<button class="btn btn-secondary bp-bar-cancel">취소</button>${acts.map((a, i) => `<button class="btn ${a.kind === 'outline' || a.kind === 'secondary' ? 'btn-secondary' : 'btn-primary'} bp-bar-ok" data-a="${i}"${a.disabled ? ' disabled' : ''}>${esc(a.label)}</button>`).join('')}`
-        : `<button class="btn btn-secondary bp-bar-clear">선택 해제</button>`}</div></div>`;
+        ? `<button class="btn btn-l btn-secondary bp-bar-cancel">취소</button>${acts.map((a, i) => `<button class="btn btn-l ${a.kind === 'outline' || a.kind === 'secondary' ? 'btn-secondary' : 'btn-primary'} bp-bar-ok" data-a="${i}"${a.disabled ? ' disabled' : ''}>${esc(a.label)}</button>`).join('')}`
+        : `<button class="btn btn-l btn-secondary bp-bar-clear">선택 해제</button>`}</div></div>`;
       f.querySelector('.bp-bar-cancel, .bp-bar-clear')?.addEventListener('click', () => bar.onCancel());
       f.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => { const a = acts[+b.dataset.a]; if (!a.disabled) a.onClick(sel); }));
       bar.bind?.(f);
@@ -332,8 +330,7 @@ export class BiblePanel {
       const v = e.target.closest('.verse');
       if (!v) return;
       const n = +v.dataset.n;
-      // 가져올 역본 = 누른 줄 (12/8): 작은 대조 줄을 누르면 대조 역본, 큰 글씨는 기본. 여러 구절이면 처음 누른 줄이 정해요
-      const tr = e.target.closest('.vc') && trCmp() ? trCmp() : trBase();
+      const tr = trBase(); // 대조 줄을 눌러도 기본 역본 구절로 골라요 (12/8)
       // 누르는 대로 이어서 골라요 (11/21): 9 → 10 → 11 을 누르면 9–11.
       //  고른 범위 밖 절 = 그 절까지 넓히기, 끝 절을 다시 누르면 그 절만 빼기, 하나만 고른 절을 다시 누르면 해제
       //  가운데 절 = 가까운 쪽 끝을 그 절로 옮기기: 위쪽 절이면 그 절부터, 아래쪽 절이면 그 절까지 (12/4 민정님: 위를 짧게 하기가 안 되던 것)

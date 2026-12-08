@@ -65,9 +65,8 @@
   color-scheme: dark;
 }
 
-/* .force-light: 다크 화면 안에서도 라이트 토큰으로 고정 (피그마 모드 Light 고정 레이어, 11/26)
-   노트 영역(오른쪽 노트 패널 · 펜 툴바 설정 창)은 모드와 상관없이 라이트 (12/8 민정님) */
-:root[data-theme="light"], .force-light, .right-panel.note, .tb-menu {
+/* .force-light: 다크 화면 안에서도 라이트 토큰으로 고정 (피그마 모드 Light 고정 레이어, 11/26). 노트는 종이 안쪽만 늘 라이트 (12/8 민정님) */
+:root[data-theme="light"], .force-light {
   --bg-app: #f7f7f7; /* 피그마 bg/app (12/8) */
   --bg-panel: #ffffff; /* 피그마 bg/panel (12/8) */
   --bg-panel-inset: #f5f5f5; /* 피그마 bg/panel-inset (12/8) */
@@ -256,9 +255,9 @@ svg { display: block; }
 .book-btn.cur { background: var(--bg-panel-inset); box-shadow: inset 0 0 0 1px var(--border-default); font-weight: 600; }
 .book-btn:active { opacity: .7; }
 .ch-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 12px 8px 8px; }
-.ch-btn { height: 44px; font-size: 16px; line-height: 24px; font-weight: 600; position: relative; border-radius: 10px; } /* 장 칩 (12/8) */
+.ch-btn { height: 44px; font-size: 16px; line-height: 24px; font-weight: 400; position: relative; border-radius: 10px; color: var(--text-primary); } /* 장 칩 (피그마 Chapter Chip 1077:40328): Regular · 지금 장 SemiBold */
 .ch-btn:active { background: var(--bg-hover); }
-.ch-btn.cur { background: var(--bg-subtle); }
+.ch-btn.cur { font-weight: 600; }
 .ch-btn .dot { position: absolute; top: 4px; left: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-mid); }
 .search-results { padding: 8px; }
 .search-row { display: flex; width: 100%; text-align: left; padding: 12px; border-radius: 10px; gap: 10px; align-items: baseline; }
@@ -275,14 +274,9 @@ svg { display: block; }
 .verse .vn { flex: none; width: 22px; font-family: var(--font-ui); font-size: 13px; line-height: 18px; font-weight: 600; text-align: center; padding-top: 4px; letter-spacing: 0; }
 .verse .vt { flex: 1; }
 /* 대조 역본 줄 (12/8 피그마 Version): 본문 글씨의 0.84배 · 세리프 · text/tertiary · 줄 간격 150% · 본문과 4 띄움. Aa 크기를 따라가요 */
-.verse .vb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.verse .vb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0; }
 .verse .vb > .vt { flex: none; }
-.verse .vc { font-family: var(--font-serif); font-size: .84em; line-height: 1.5; letter-spacing: 0; color: var(--text-tertiary); }
-/* 대조 줄을 골랐을 때: 큰 글씨 줄은 그대로, 작은 줄만 회색 바탕 + 왼쪽 막대 */
-.verse.sel.sel-c { background: transparent; }
-.verse.sel.sel-c::before { display: none; }
-.verse.sel-c .vc { position: relative; margin-left: -8px; padding: 2px 8px; background: var(--bg-panel-inset); box-shadow: inset 3px 0 0 var(--marker-today); }
-.verse.sel-c.first .vc { border-top-right-radius: 8px; } .verse.sel-c.last .vc { border-bottom-right-radius: 8px; }
+.verse .vc { font-family: var(--bv-font, var(--font-serif)); font-size: 13px; line-height: 18px; letter-spacing: 0; color: var(--text-tertiary); } /* 피그마 Verse 대조: 13/18 · text/tertiary (12/8) */
 /* 역본 칩 (피그마 Translation Chip 1050:46099): 32 알약 · bg/button-1 · 기본 13/18 굵게 | 1×12 border/strong | 대조 12/16 text/secondary · ⌄ 10 */
 .tr-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--bg-button-1); color: var(--text-primary); font-family: var(--font-ui); letter-spacing: 0; }
 .tr-chip b { font-size: 13px; line-height: 18px; font-weight: 600; }
@@ -290,8 +284,7 @@ svg { display: block; }
 .tr-chip span { font-size: 12px; line-height: 16px; color: var(--text-secondary); }
 .tr-chip svg { color: var(--icon-secondary, var(--text-secondary)); }
 .tr-chip:active { opacity: .7; }
-.bt-hacts .tr-chip { height: 32px; padding: 0 12px; margin-right: 4px; border-radius: 999px; font-size: 13px; }
-.bp-head .tr-chip { margin-right: 4px; }
+.bt-hacts .tr-chip { height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; }
 /* 메뉴 머리글 · 부제 (Menu Item 부제 속성) */
 .nl-mh { padding: 8px 16px 4px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-tertiary); }
 .nl-mi.has-sub { height: auto; min-height: 44px; padding-top: 8px; padding-bottom: 8px; }
@@ -299,8 +292,12 @@ svg { display: block; }
 .nl-mtx small { font-size: 13px; line-height: 18px; font-weight: 400; color: var(--text-tertiary); }
 .nl-menu:has(.nl-mh) { width: 240px; }
 /* 본문 · 인용 제목 뒤 역본 (종이는 늘 라이트) */
-.pb-tr { margin-left: 6px; font-size: 12px; line-height: 16px; font-weight: 400; color: #767676; }
-.pb-ref .pb-tr, .cite-ref .pb-tr { color: transparent; }
+.pb-tr { margin-left: 34px; font-size: 12px; line-height: 16px; font-weight: 400; color: #767676; } /* 제목 · 화살표 칸(4+20) · 4 · 역본 단추 안쪽 6 (12/8 피그마) */
+.pb-trb, .cite-ui .cite-tr { position: absolute; width: auto; height: 32px; padding: 0 6px; gap: 2px; display: inline-flex; align-items: center; border: 0; border-radius: 8px; background: none; color: #767676; white-space: nowrap; pointer-events: auto; touch-action: none; }
+.pb-trb .pb-tr, .cite-tr .pb-tr { margin: 0; color: transparent; } /* 이름은 종이에 그린 글자가 보이고, 단추는 ⌄만 더해요 */
+.pb-trb:active, .pb-trb[data-pop-open], .cite-ui .cite-tr:active, .cite-ui .cite-tr[data-pop-open] { background: rgba(17, 17, 17, .16); }
+.pb-trb[hidden] { display: none; }
+.pop.pop-left { transform-origin: top left; }
 .verse.today::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--marker-today); }
 .verse.sel { background: var(--bg-panel-inset); touch-action: none; } /* 세로 = 목록 스크롤, 가로 = 노트로 끌기 (js/biblepanel.js에서 직접 판단) */
 .verse.sel::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--marker-today); }
@@ -405,29 +402,29 @@ button { touch-action: manipulation; }
 .cite-block.moving { z-index: 1; box-shadow: 0 6px 20px rgba(0,0,0,.18); border-color: #111; }
 .cite-block.moving, .cite-ui.moving { will-change: transform; } /* 끄는 동안 transform으로만 옮겨요 (다시 그리지 않아 빨라요) */
 .cite-block h5, .cite-ghost h5 { padding-right: 70px; }
-.mode2 { display: flex; background: #f0f0f0; border-radius: 10px; padding: 3px; }
-.mode2 button { height: 34px; padding: 0 12px; border-radius: 8px; font-size: 13px; color: #555; }
-.mode2 button.on { background: #fff; color: #111; font-weight: 600; box-shadow: inset 0 0 0 1px #e8e8e8; } /* 라이트 segmented-selected (12/8) */
+.mode2 { display: flex; background: var(--bg-segmented-track); border-radius: 10px; padding: 3px; }
+.mode2 button { height: 34px; padding: 0 12px; border-radius: 8px; font-size: 13px; color: var(--text-secondary); }
+.mode2 button.on { background: var(--bg-segmented-selected); color: var(--text-primary); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border-segmented-selected); } /* segmented-selected (12/8) */
 .tb-menu.palette { left: 50%; right: auto; transform: translateX(-50%); width: 296px; padding: 8px 12px 14px; }
 .pal-head { display: flex; align-items: center; justify-content: space-between; height: 40px; margin: 0 -4px 4px; }
 .pal-head b { font-size: 15px; font-weight: 600; padding-left: 4px; }
-.pal-x { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: #111; }
+.pal-x { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--icon-primary); }
 .pal-x svg { width: 20px; height: 20px; }
 .tb-menu.palette h6 { margin: 8px 0 6px; }
 .pal-grid { display: grid; grid-template-columns: repeat(6, 40px); justify-content: space-between; row-gap: 4px; }
 .pal { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; -webkit-touch-callout: none; user-select: none; }
-.pal i { width: 28px; height: 28px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
-.pal.on i { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #111; }
-.pal-add i { display: grid; place-items: center; background: #fff; box-shadow: inset 0 0 0 1.5px #d6d6d6; color: #555; }
+.pal i { width: 28px; height: 28px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(128,128,128,.25); }
+.pal.on i { box-shadow: 0 0 0 2px var(--bg-menu), 0 0 0 4px var(--icon-primary); }
+.pal-add i { display: grid; place-items: center; background: var(--bg-menu); box-shadow: inset 0 0 0 1.5px var(--border-strong); color: var(--icon-secondary); }
 .pal-add svg { width: 16px; height: 16px; }
 .pal-alpha { display: flex; align-items: center; gap: 12px; }
-.pa-sample { position: relative; flex: none; width: 64px; height: 28px; display: grid; place-items: center; border-radius: 6px; box-shadow: inset 0 0 0 1px #e8e8e8; background: #fff; font-size: 13px; font-weight: 600; color: #111; overflow: hidden; }
+.pa-sample { position: relative; flex: none; width: 64px; height: 28px; display: grid; place-items: center; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--border-default); background: #fff; font-size: 13px; font-weight: 600; color: #111; overflow: hidden; } /* 견본은 종이 위 모습이라 흰 바탕 */
 .pa-sample i { position: absolute; left: 6px; right: 6px; top: 7px; bottom: 7px; mix-blend-mode: multiply; }
-.pal-alpha input { flex: 1; accent-color: #111; height: 28px; }
-.pa-val { float: right; font-weight: 400; color: #555; font-variant-numeric: tabular-nums; }
-.pa-ends { display: flex; justify-content: space-between; margin: 0 0 0 76px; font-size: 11px; color: #8a8a8a; }
+.pal-alpha input { flex: 1; accent-color: var(--action-primary); height: 28px; }
+.pa-val { float: right; font-weight: 400; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.pa-ends { display: flex; justify-content: space-between; margin: 0 0 0 76px; font-size: 11px; color: var(--text-tertiary); }
 .pal-stab + .pa-ends { margin-left: 0; } /* 손떨림 보정은 왼쪽 견본이 없어서 슬라이더 양 끝에 맞춰요 */
-.pal-tip { margin: 8px 0 0; font-size: 11px; color: #8a8a8a; }
+.pal-tip { margin: 8px 0 0; font-size: 11px; color: var(--text-tertiary); }
 .pk-sv { position: relative; height: 150px; border-radius: 10px; touch-action: none; cursor: crosshair; }
 .pk-hue { position: relative; height: 14px; margin: 14px 7px 0; border-radius: 999px; touch-action: none; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
 .pk-hue::before { content: ""; position: absolute; inset: 0 -7px; }
@@ -435,24 +432,24 @@ button { touch-action: manipulation; }
 .pk-hue .pk-knob { top: 50%; }
 .pk-foot { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
 .pk-prev { width: 32px; height: 32px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); flex: none; }
-.pk-hex { font-variant-numeric: tabular-nums; font-size: 14px; color: #555; flex: 1; letter-spacing: 0; }
-.pk-ok { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 10px; background: #111; color: #fff; }
+.pk-hex { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--text-secondary); flex: 1; letter-spacing: 0; }
+.pk-ok { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 8px; background: var(--action-primary); color: var(--text-on-primary); }
 .page canvas.live { pointer-events: none; }
 .page canvas.carryhl, .page canvas.carryink { pointer-events: none; will-change: transform; } /* 인용과 같이 옮기는 글씨 (끄는 동안만) */
 .page canvas.hllive { pointer-events: none; } /* 쓰는 중 형광펜: 곱하기(위 규칙)로 글씨 밑에 깔린 것처럼 */
 .page canvas.hlfade { pointer-events: none; transition: opacity .16s linear; }
 .passage-block { position: absolute; left: 18.7px; right: 18.7px; top: 32px; } /* 노트 위 여백 (12/4 민정님: 11.2 → 32, js/ink.js PAPER_TOP과 같이) */
-.passage-block h4 { margin: 0 0 8px; font-size: 16px; line-height: 24px; font-weight: 600; color: #111; }
+.passage-block h4 { margin: 0 0 8px; padding: 0 8px; font-size: 16px; line-height: 24px; font-weight: 600; color: #111; } /* 피그마 Passage Block 제목 줄 좌우 8 (12/8) */
 .passage-verses { background: #f5f5f5; border-radius: 14px; padding: 12px; font-size: 13px; line-height: 18px; color: #222; display: flex; flex-direction: column; gap: 4px; }
-.passage-verses .row { display: flex; gap: 7.5px; }
-.passage-verses .vn { flex: none; width: 20.6px; color: #6b6b6b; font-family: var(--font-ui); font-weight: 600; font-size: 12px; letter-spacing: 0; text-align: center; } /* 구절 번호: 성경 목록·본문 고르기와 같은 Wanted Sans 굵게 (12/4) */
+.passage-verses .row { display: flex; gap: 8px; }
+.passage-verses .vn, .cite-block .vn, .cite-ghost .vn { flex: none; width: 24px; color: #222; font-family: var(--font-ui); font-weight: 400; font-size: 13px; line-height: 18px; letter-spacing: 0; text-align: center; } /* 피그마 Passage Block 구절 번호 Footnote 13/18 (12/8) */
 .passage-placeholder { border: 1.5px dashed #cfcfcf; border-radius: 14px; height: 96px; display: grid; place-items: center; font-size: 12.5px; color: #777; }
 .passage-placeholder.drop-on { border-color: #111; background: #f0f0f0; }
 .cite-ghost { pointer-events: none; } .cite-moving .cite-ghost { visibility: hidden; } /* 끄는 동안엔 이어 그린 부분을 숨겨요 (놓으면 다시) */
-.cite-block, .cite-ghost { position: absolute; left: 20px; right: 20px; background: #fff; border: 1px solid #e3e3e3; border-radius: 12px; padding: 12px 14px; }
-.cite-block h5, .cite-ghost h5 { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; color: #111; }
-.cite-block .row, .cite-ghost .row { display: flex; gap: 10px; font-size: 12px; line-height: 20px; color: #222; }
-.cite-block .vn, .cite-ghost .vn { flex: none; width: 18px; color: #777; font-family: var(--font-ui); letter-spacing: 0; text-align: right; }
+.cite-block, .cite-ghost { position: absolute; left: 20px; right: 20px; background: #fff; border: 1px solid #e8e8e8; border-radius: 14px; padding: 12px; } /* 피그마 Passage Block type=인용구 (12/8) */
+.cite-block h5, .cite-ghost h5 { margin: 0 0 8px; padding-top: 7px; padding-bottom: 7px; font-size: 13px; line-height: 18px; font-weight: 600; color: #111; } /* 제목 줄 높이 32 (화살표 칸) */
+.cite-block .row:not(:last-child), .cite-ghost .row:not(:last-child) { margin-bottom: 4px; }
+.cite-block .row, .cite-ghost .row { display: flex; gap: 8px; font-size: 13px; line-height: 18px; color: #222; }
 .hand { position: absolute; left: 44px; right: 30px; font-family: var(--font-hand); color: #1b1b1b; letter-spacing: 0; white-space: pre; }
 .hand .hl-y { background: linear-gradient(transparent 22%, rgba(255, 214, 77, .55) 22% 86%, transparent 86%); }
 .hand .hl-b { background: linear-gradient(transparent 22%, rgba(140, 190, 255, .45) 22% 86%, transparent 86%); }
@@ -504,12 +501,12 @@ button { touch-action: manipulation; }
 .size-dot.on::before { content: ""; position: absolute; inset: 4px 2px; background: #e8e8e8; border-radius: 10px; }
 .size-dot i { background: #111; border-radius: 50%; display: block; position: relative; }
 .tb-hint { font-size: 13px; color: #555; }
-.tb-menu { position: absolute; right: 0; background: #fff; color: #111; border: 1px solid #e8e8e8; border-radius: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.12); padding: 8px; width: 240px; }
-.tb-menu h6 { margin: 6px 8px 8px; font-size: 12px; color: #6b6b6b; font-weight: 600; }
+.tb-menu { position: absolute; right: 0; background: var(--bg-menu); color: var(--text-primary); border: 1px solid var(--border-menu); border-radius: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.12); padding: 8px; width: 240px; } /* 모드를 따라요 (12/8: 라이트 고정은 종이 안쪽만) */
+.tb-menu h6 { margin: 6px 8px 8px; font-size: 12px; color: var(--text-secondary); font-weight: 600; }
 .tb-menu .row { display: flex; gap: 6px; padding: 0 4px 8px; }
 .tb-menu .paper-opt { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; padding: 6px 0; border-radius: 8px; }
-.tb-menu .paper-opt.on { background: #f0f0f0; font-weight: 600; }
-.tb-menu .paper-opt .paper-thumb { border: 1px solid #ddd; }
+.tb-menu .paper-opt.on { background: var(--bg-selected); font-weight: 600; }
+.tb-menu .paper-opt .paper-thumb { border: 1px solid var(--border-default); }
 .toggle-row > span:first-child { text-align: left; }
 .toggle-row { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 10px 8px; font-size: 14px; }
 .switch { width: 44px; height: 26px; border-radius: 13px; background: #ccc; position: relative; flex: none; transition: background .15s; }
@@ -666,21 +663,21 @@ button { touch-action: manipulation; }
 /* 펜 설정 (펜 도구를 한 번 더 누르면) */
 .tb-menu.pen-styles { left: 8px; right: auto; width: 296px; padding: 8px 12px 12px; max-height: calc(100vh - 180px); overflow-y: auto; }
 .tb-menu.pen-styles .pal-head { margin: 0 -4px 4px; padding: 0 0 0 4px; }
-.ps-preview { height: 56px; border-radius: 10px; background: #f7f7f7; display: grid; place-items: center; margin-bottom: 10px; }
+.ps-preview { height: 56px; border-radius: 10px; background: #fff; box-shadow: inset 0 0 0 1px var(--border-default); display: grid; place-items: center; margin-bottom: 10px; } /* 미리 보기는 종이 위 모습이라 흰 바탕 */
 .ps-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.ps-type { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0 6px; border-radius: 10px; border: 1px solid #e8e8e8; color: #111; font-size: 12px; }
-.ps-type.on { border-color: #111; font-weight: 600; }
-.ps-desc { margin: 8px 2px 4px; font-size: 11px; color: #8a8a8a; }
+.ps-type { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0 6px; border-radius: 10px; border: 1px solid var(--border-default); color: var(--text-primary); font-size: 12px; }
+.ps-type.on { border-color: var(--text-primary); font-weight: 600; }
+.ps-desc { margin: 8px 2px 4px; font-size: 11px; color: var(--text-tertiary); }
 .ps-opt { padding: 8px 2px 2px; }
 .ps-opt-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; }
 .ps-opt-head b { font-weight: 600; }
-.ps-opt-head span { font-size: 12px; color: #555; font-variant-numeric: tabular-nums; }
-.ps-opt input[type=range] { width: 100%; margin: 6px 0 2px; accent-color: #111; }
-.ps-opt small { font-size: 11px; color: #8a8a8a; }
-.ps-reset { margin-top: 8px; font-size: 12px; color: #555; padding: 6px 2px; }
+.ps-opt-head span { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.ps-opt input[type=range] { width: 100%; margin: 6px 0 2px; accent-color: var(--action-primary); }
+.ps-opt small { font-size: 11px; color: var(--text-tertiary); }
+.ps-reset { margin-top: 8px; font-size: 12px; color: var(--text-secondary); padding: 6px 2px; }
 
 /* 더 보기 메뉴 항목 (PDF로 내보내기) */
-.tb-menu .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 8px; border-top: 1px solid #f0f0f0; font-size: 14px; color: #111; text-align: left; }
+.tb-menu .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 8px; border-top: 1px solid var(--border-menu); font-size: 14px; color: var(--text-primary); text-align: left; }
 .tb-menu .menu-item svg { width: 20px; height: 20px; }
 
 /* ---------- 로그인 · 노트 보관 (11/20) ---------- */
@@ -734,14 +731,14 @@ button { touch-action: manipulation; }
 .tb-menu.size-menu { left: 50%; right: auto; transform: translateX(-50%); width: 280px; padding: 8px 12px 10px; }
 .tb-menu.size-menu .pal-head { margin: 0 -4px 4px; padding-left: 4px; }
 .sz-row { display: flex; align-items: center; gap: 12px; padding: 4px 2px; }
-.sz-row input { flex: 1; accent-color: #111; }
-.sz-v { width: 32px; text-align: right; font-size: 13px; color: #555; font-variant-numeric: tabular-nums; }
+.sz-row input { flex: 1; accent-color: var(--action-primary); }
+.sz-v { width: 32px; text-align: right; font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 
 /* 슬라이더: iPad 기본 슬라이더 느낌 (가는 트랙 + 채워진 부분 + 떠 있는 흰 손잡이) */
 input[type=range] { -webkit-appearance: none; appearance: none; height: 28px; background: transparent; --p: 50%; touch-action: none; }
 input[type=range]::-webkit-slider-runnable-track {
   height: 6px; border-radius: 999px;
-  background: linear-gradient(to right, #111 0 var(--p), rgba(120, 120, 128, 0.2) var(--p) 100%);
+  background: linear-gradient(to right, var(--action-primary) 0 var(--p), rgba(120, 120, 128, 0.2) var(--p) 100%);
 }
 input[type=range]::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none; width: 38px; height: 24px; margin-top: -9px; border-radius: 999px;
@@ -923,7 +920,8 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.12); }
 .bt-lscroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .bt-chips { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding: 12px 0; }
 /* 장 칩 (피그마 Chapter Chip 1077:40328, 12/8): 44 r10 · 16/24 굵게 · 읽은 장 = bg/subtle */
-.bt-chip { height: 44px; border-radius: 10px; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--text-primary); }
+.bt-chip { height: 44px; border-radius: 10px; font-size: 16px; line-height: 24px; font-weight: 400; color: var(--text-primary); } /* 피그마 Chapter Chip: 안 읽음 바탕 없음 · 읽음 bg/subtle · 지금 장 SemiBold */
+.bt-chip.cur { font-weight: 600; }
 .bt-chip.read { background: var(--bg-subtle); }
 
 /* 왼쪽: 권 고르기 */
@@ -949,7 +947,7 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.12); }
 .bt-htitle { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; min-width: 0; }
 .bt-htitle b { font-size: 22px; line-height: 30px; font-weight: 600; }
 .bt-htitle span { font-size: 15px; line-height: 22px; color: var(--text-secondary); }
-.bt-hacts { display: flex; align-items: center; }
+.bt-hacts { display: flex; align-items: center; gap: 12px; padding: 0 4px; } /* 피그마 성경 탭 header actions: gap 12 · 좌우 4 (12/8) */
 .bt-hacts button { height: 40px; padding: 0 12px; border-radius: 8px; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--text-primary); }
 .bt-hacts button.aa { padding: 0 8px; font-size: 16px; line-height: 24px; }
 .bt-hacts button.x { padding: 8px; border-radius: 999px; display: grid; place-items: center; }
@@ -1084,7 +1082,8 @@ button.st-row:active { background: var(--bg-hover); }
 .st-rt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .st-rtt { font-size: 16px; line-height: 24px; color: var(--text-primary); }
 .st-rts { font-size: 13px; line-height: 18px; color: var(--text-secondary); }
-.st-tr { flex: none; display: flex; align-items: center; gap: 2px; }
+.st-tr { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; } /* 오른쪽 끝에 붙여요 (12/8) */
+.st-row > .st-rtt { flex: 1; min-width: 0; }
 .st-val { font-size: 15px; line-height: 22px; color: var(--text-secondary); white-space: nowrap; }
 .st-btn { display: inline-flex; align-items: center; height: 36px; box-sizing: border-box; padding: 0 16px; border-radius: 8px; background: var(--bg-button-1); /* 12/8: 라운드 S, secondary = button-1 */ font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-primary); cursor: pointer; }
 .st-btn.primary { background: var(--action-primary); color: var(--text-on-primary); }
@@ -1202,7 +1201,7 @@ button.st-row:active { background: var(--bg-hover); }
 .ch-chev { flex: none; width: 8px; height: 8px; background: var(--icon-secondary); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M2.5 1 5.5 4l-3 3' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath d='M2.5 1 5.5 4l-3 3' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat; }
 .ch-note-row:active { background: var(--bg-hover); }
 
-.force-light, .right-panel.note, .tb-menu { color: var(--text-primary); color-scheme: light; }
+.force-light { color: var(--text-primary); color-scheme: light; }
 
 /* 위 탭 바·설정 버튼을 앱이 그릴 때(.native-top): 웹 것은 자리만 지키고 안 보여요 (11/26) */
 .native-top .home-nav .home-tabs, .native-top .home-nav [data-act="settings"] { visibility: hidden; }
@@ -1352,16 +1351,16 @@ button.st-row:active { background: var(--bg-hover); }
 .native-top .tr-head .tr-right { gap: 0; }
 
 /* ---------- 본문 바꾸기 (12/3 피그마 T4.노트 쓰기-본문 바꾸기) ---------- */
-.pb-edit { position: absolute; right: 18.7px; height: 36px; padding: 0 16px; border-radius: 8px; border: 0; background: #f0f0f0; font-size: 13px; line-height: 18px; font-weight: 600; color: #222222; pointer-events: auto; } /* 본문마다 제목 줄 오른쪽 (12/4 피그마 A). top은 js가 */
+.pb-edit { position: absolute; right: 26.7px; height: 36px; padding: 0 8px; border-radius: 8px; border: 0; background: none; font-size: 13px; line-height: 18px; font-weight: 600; color: #111; pointer-events: auto; } /* 본문마다 제목 줄 오른쪽 (12/4 피그마 A). top은 js가 */
 .pb-edit[hidden], .pb-ref[hidden] { display: none; }
-.pb-edit:active, .pb-edit[data-pop-open] { background: #e8e8e8; } /* 종이는 늘 밝아서 라이트 button-1 → 눌림 button-2 (12/8 secondary 라운드 S) */
+.pb-edit:active, .pb-edit[data-pop-open] { background: rgba(17, 17, 17, .16); } /* 피그마 Button type=text S (12/8): 바탕 없음, 눌림 16% */
 /* 본문 제목 누르면 성경으로 (인용 제목과 같은 방식): 글자는 아래 본문 제목이 보이고, 단추는 겹쳐서 화살표만 더해요 */
-.pb-ref { position: absolute; left: 12.7px; height: 34px; padding: 0 6px; gap: 6px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 16px; font-weight: 600; color: #111; white-space: nowrap; pointer-events: auto; } /* 피그마 Passage Block 제목 Callout(Emphasize) 16/24 (12/8) */
+.pb-ref { position: absolute; left: 20.7px; height: 32px; padding: 0 3px 0 6px; gap: 7px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 16px; font-weight: 600; color: #111; white-space: nowrap; pointer-events: auto; } /* 피그마 Passage Block 제목 Callout(Emphasize) 16/24 (12/8) */
 .pb-ref span { color: transparent; }
-.pb-ref:active { background: rgba(0, 0, 0, 0.05); }
+.pb-ref:active { background: rgba(17, 17, 17, .16); }
 /* 편집 미리 보기 (12/4 피그마 B·C): 본문 칸과 같은 자리·모양, 고치는 본문은 점선 */
 .pb-editor { position: absolute; left: 18.7px; right: 18.7px; top: 32px; pointer-events: none; }
-.pb-editor h4 { margin: 0 0 8px; font-size: 16px; line-height: 24px; font-weight: 600; color: #111; }
+.pb-editor h4 { margin: 0 0 8px; padding: 0 8px; font-size: 16px; line-height: 24px; font-weight: 600; color: #111; }
 .passage-verses.pe-dash { background: #fff; border: 1px dashed #d4d4d4; padding: 11px; }
 .pe-slot { height: 72px; border: 1px dashed #111; border-radius: 14px; background: #fff; display: grid; place-items: center; font-size: 13px; color: #6b6b6b; }
 .passage-verses.pb-flash { animation: pb-flash 2s ease-out; }
@@ -1377,7 +1376,7 @@ button.st-row:active { background: var(--bg-hover); }
 .bp-has-bar .bp-body { padding-bottom: 112px; } /* 막대에 마지막 절이 가리지 않게 */
 
 /* ---------- 인용 제목 누르면 성경으로 (12/3 피그마 T5.인용구 누르면 이동) ---------- */
-.cite-ui .cite-ref { position: absolute; top: 6px; width: auto; height: 28px; padding: 0 6px 0 9px; gap: 4px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 12.5px; font-weight: 600; color: #111; white-space: nowrap; }
+.cite-ui .cite-ref { position: absolute; top: 13px; width: auto; height: 32px; padding: 0 2px 0 8px; gap: 8px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 13px; font-weight: 600; color: #111; white-space: nowrap; }
 .cite-ui .cite-ref span { color: transparent; } /* 글자는 아래 인용 제목이 그대로 보이고, 단추는 그 위에 겹쳐 화살표만 더해요 */
 .verse.flash { animation: bp-flash 1.8s ease-out forwards; }
 @keyframes bp-flash { 0%, 45% { background: var(--bg-panel-inset); } 100% { background: transparent; } }
