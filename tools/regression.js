@@ -960,7 +960,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
   });
 
   await check('지나간 자리 고정(12/9 굵은 볼펜): 새 획(sv 3)은 펜 끝 뒤로 지나간 선이 다시 안 움직임 · 펜 끝은 펜 자리를 바로 따라옴 · 막 닿은 점은 제자리 · 시작에서 펜 굵기만큼 곧은 막대로 돌지 않음 · 예전 획(sv 2)은 그때 모양 그대로 · 떼는 순간 끝이 안 바뀜 · 웹 펜은 sv 3 · 앱 획은 fix 표시가 있을 때만 sv 3', async () => {
-    const { penCenterForTest } = await import('../js/ink.js');
+    const { penCenterForTest, stabMode } = await import('../js/ink.js');
     const seg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy; let t = l ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
     const distTo = (p, L) => { let d = L.length === 1 ? Math.hypot(p[0] - L[0][0], p[1] - L[0][1]) : Infinity; for (let i = 1; i < L.length; i++) d = Math.min(d, seg(p, L[i - 1], L[i])); return d; };
     const dense = (L) => { const o = []; for (let i = 1; i < L.length; i++) { const a = L[i - 1], b = L[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.2)); for (let j = 0; j < n; j++) o.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); } o.push(L[L.length - 1]); return o; };
@@ -1001,11 +1001,11 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     const ev = (type, x, y) => c.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * k, clientY: r.top + y * k, pointerType: 'pen', pointerId: 77, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: 0.4 }));
     ev('pointerdown', 300, 640); for (let y = 641; y <= 660; y++) ev('pointermove', 300, y); ev('pointerup', 300, 660); await settle();
     const ws = Pp.note.pages[0].strokes.at(-1).sv; undo(); await settle();
-    if (ws !== 3) return '웹 펜 획이 sv ' + ws;
+    if (ws !== (stabMode() === 'rope' ? 4 : 5)) return '웹 펜 획이 고른 보정 방식(예전 5 · 끈 4)이 아니에요: sv ' + ws; // 12/9 보정 방식 비교
     const pt = (x, y) => [r.left + x * k, r.top + y * k, 0.4], line = [pt(300, 640), pt(300, 650), pt(300, 660)];
     const svOf = (opts) => { if (!Pp.addExternalStroke(line, opts)) return 'x'; const v = Pp.note.pages[0].strokes.at(-1).sv; undo(); return v; };
-    const a1 = svOf({ fix: true }); await settle(); const a2 = svOf({}); await settle();
-    if (a1 !== 3 || a2 !== 2) return `앱 획 표시: fix ${a1} · 없음 ${a2}`;
+    const a1 = svOf({ fix: true }); await settle(); const a2 = svOf({}); await settle(); const a4 = svOf({ fix: 4 }); await settle();
+    if (a1 !== 3 || a2 !== 2 || a4 !== (stabMode() === 'rope' ? 4 : 5)) return `앱 획 표시: fix ${a1} · 없음 ${a2} · fix 4 ${a4}`;
     return true;
   });
 
