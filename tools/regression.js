@@ -2723,6 +2723,25 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if ($('.ms-limit, .ms-join')) return '테스터로 확인된 뒤 노트를 지웠더니 풀렸어요';
       window.__lumenibGo?.('home'); await wait(300);
       if (!/테스터 무료로 쓰는 중/.test(await memberRow())) return '실제 기준 테스터인데 설정 줄이 달라요';
+      // 로그인한 사람은 서버 testers 표(앱은 읽기만)를 따라요: 표에 없으면 기기 기준을 채워도 테스터 아님
+      localStorage.removeItem(TK);
+      const C = await import('../js/cloud.js');
+      const swap = C.__testSwap({ user: { id: 'tester-check', created_at: '2000-01-01T00:00:00Z' } });
+      try {
+        localStorage.removeItem('lumenib.tester.tester-check');
+        window.__lumenibGo?.('pick'); await wait(600);
+        if (!$('.ms-limit, .ms-join')) return '로그인했는데 서버 표에 없어도 테스터가 됐어요';
+        $$('.dim').forEach((d) => d.click()); await wait(250);
+        window.__lumenibGo?.('home'); await wait(300);
+        localStorage.setItem('lumenib.tester.tester-check', String(Date.now() + 100 * 864e5));
+        window.__lumenibGo?.('pick'); await wait(600);
+        if ($('.ms-limit, .ms-join')) return '서버 표에 있는데 막아요';
+        window.__lumenibGo?.('home'); await wait(300);
+        localStorage.setItem('lumenib.tester.tester-check', String(Date.now() - 1000));
+        window.__lumenibGo?.('pick'); await wait(600);
+        if (!$('.ms-limit, .ms-join')) return '서버 표의 무료 기간이 끝났는데 안 막아요';
+        $$('.dim').forEach((d) => d.click()); await wait(250);
+      } finally { C.__testSwap(swap); localStorage.removeItem('lumenib.tester.tester-check'); }
       return true;
     } finally {
       if (keepF) localStorage.setItem(KEY, keepF); else localStorage.removeItem(KEY);
