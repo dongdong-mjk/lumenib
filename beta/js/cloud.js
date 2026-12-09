@@ -115,6 +115,7 @@ async function afterLogin(u) {
     S.setOwner(u.id);
     const moved = S.adoptUnowned(u.id);
     emit('user');
+    refreshTester(); // 테스터 무료: 서버에 물어봐요 (기다리지 않아요)
     if (moved) ui.toast(`이 기기의 노트 ${moved}편을 내 계정에 보관해요`);
     await sync({ force: true });
   } finally { loggingIn = false; }
@@ -526,6 +527,22 @@ export async function setAvatar(blob) {
   if (e3) throw e3;
   user = u.user; emit('user');
   removeAvatarFiles(path).catch(() => {});
+}
+// 테스터 무료 (12/9): 서버가 판단해서 testers 표에 적어요(supabase/migrations/20261209_testers.sql). 앱은 읽기만 해요.
+// 끝나는 시각(밀리초)을 계정마다 이 기기에 기억해 두고(오프라인에서도), 로그인할 때 · 앱을 열 때 다시 물어요
+const TESTER_CACHE = (id) => 'lumenib.tester.' + id;
+export const testerUntil = () => (user ? Number(localStorage.getItem(TESTER_CACHE(user.id))) || 0 : 0);
+let testerAsking = false;
+export async function refreshTester() {
+  if (!user || !sb || testerAsking) return;
+  testerAsking = true;
+  try {
+    const { data, error } = await sb.rpc('claim_tester');
+    if (error) return; // 표가 아직 없으면(실행 전) 테스터 아님으로 둬요
+    const until = data?.free_until ? Date.parse(data.free_until + 'T00:00:00+09:00') || 0 : 0;
+    if (until) localStorage.setItem(TESTER_CACHE(user.id), String(until)); else localStorage.removeItem(TESTER_CACHE(user.id));
+    emit('tester');
+  } catch {} finally { testerAsking = false; }
 }
 // 이름 바꾸기 (12/8 설정 v6): 계정 정보(user_metadata)에 남겨요. 20자까지
 export async function setDisplayName(name) {

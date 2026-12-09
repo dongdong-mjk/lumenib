@@ -368,7 +368,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       const m1 = msgs.filter((m) => m.action === 'notePage').pop();
       if (!m1 || m1.ids.length !== total) return '고른 글씨가 앱 판에서 빠져요 (웹이 따로 그리면 형광펜 겹친 곳 색이 달라져요) ' + (m1 && m1.ids.length) + '/' + total;
       sel.ex = true; msgs.length = 0;
-      P.nativeSync(pg); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))));
+      P.nativeSync(pg); await new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))); setTimeout(r, 400); }); // 숨은 창은 rAF가 멈춰요
       const m2 = msgs.filter((m) => m.action === 'notePage').pop();
       if (!m2 || m2.ids.length !== total - sel.set.size) return '옛 앱에서 옮길 때 고른 글씨를 판에서 안 빼요';
       sel.ex = false;
@@ -2276,7 +2276,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
 
   await check('헤더 막과 콘텐츠 막을 같은 순간에(12/8): 앱 헤더 막은 웹 막이 화면에 나온 뒤에 알리고 웹 막도 그때 흐려지기 시작 · 닫힐 때도 웹 막이 흐려지기 시작한 뒤', async () => {
     const hs = window.webkit.messageHandlers, nat0 = hs.lumenibNative, d0 = window.__lumenibDim, sent = [];
-    const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+    const frame = () => new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 100); });
     hs.lumenibNative = { postMessage: (m) => { if (m.action === 'topBar') sent.push({ m, pre: document.querySelectorAll('.dim.pre').length, out: document.querySelectorAll('.dim.out').length }); } };
     window.__lumenibDim = true;
     try {
@@ -2595,10 +2595,10 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       closeSettingsSheetForTest(); window.__lumenibGo?.('home'); await wait(400);
     }
   });
-  await check('무료 노트 제한(12/8, 꺼 둔 채로): 스위치 꺼져 있으면 아무도 안 막음 · 켜면(베타 시험) 노트 3개 다 쓴 뒤 새 노트 → 안내(결제 없는 곳은 확인만) · 지우기도 막음 · 있는 노트는 그대로 열림 · 앱 결제 통로가 있으면 가입 안내(제목 바뀜) → 가입하면 이어서 본문 고르기 · 멤버십이면 안 막음', async () => {
+  await check('무료 노트 제한(12/8, 꺼 둔 채로): 스위치 꺼져 있으면 아무도 안 막음 · 켜면(베타 시험) 노트 3개 다 쓴 뒤 새 노트 → 안내(결제 없는 곳은 확인만) · 지우기는 돼요(12/9) · 휴지통에서 꺼내 3개를 넘으면 안내 · 있는 노트는 그대로 열림 · 앱 결제 통로가 있으면 가입 안내(제목 바뀜) → 가입하면 이어서 본문 고르기 · 멤버십이면 안 막음', async () => {
     const KEY = 'lumenib.freeLimitTest', keepF = localStorage.getItem(KEY), keepM = localStorage.getItem('lumenib.membership');
     const free = { active: false, plan: '', id: '', expires: 0, willRenew: false };
-    const made = [];
+    const made = [], trashed = [];
     const had = !!window.webkit?.messageHandlers?.lumenibStore;
     const closeDim = async () => { $$('.dim').forEach((d) => d.click()); await wait(250); };
     try {
@@ -2624,14 +2624,20 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       window.__lumenibGo?.('note', { noteId: made[0] || S.allNotes()[0].id }); await wait(1200);
       if ($('.ms-limit')) return '있는 노트를 여는데 막아요';
       window.__lumenibGo?.('notes'); await wait(600);
-      // 지우기 막기
+      // 지우기는 돼요 (12/9 민정님) · 지운 뒤 새로 써서 다시 3개가 되면 '되돌리기'(휴지통에서 꺼내기)는 안내로 막아요
+      const n0 = S.userNoteCount(), ids0 = new Set(S.allNotes().map((n) => n.id));
       $('[data-act="select"]')?.click(); await wait(300);
-      $('.nl-card')?.click(); await wait(300);
+      ($(`.nl-card[data-id="${made[0]}"]`) || $$('.nl-card').find((c) => S.userNotes?.().some?.((n) => n.id === c.dataset.id)) || $('.nl-card'))?.click(); await wait(300);
       $('[data-act="del"]')?.click(); await wait(400);
-      const dl = $('.ms-limit');
-      if (!dl || !/노트를 지우려면 멤버십이 필요해요/.test(dl.textContent)) return '무료인데 노트가 지워지거나 안내가 없어요';
+      if ($('.ms-limit, .ms-join')) return '무료인데 지우기를 막아요';
+      trashed.push(...[...ids0].filter((id) => !S.allNotes().some((n) => n.id === id)));
+      if (S.userNoteCount() !== n0 - 1 || trashed.length !== 1) return '무료인데 노트가 안 지워져요';
+      while (S.userNoteCount() < 3) made.push(S.newNote({ date: '2026-12-08', title: '제한 점검 ' + made.length, passages: [] }).id);
+      $('#toast button')?.click(); await wait(400);
+      const rl = $('.ms-limit');
+      if (!rl || !/노트 3개까지 둘 수 있어요/.test(rl.textContent)) return '꺼내면 3개를 넘는데 안내가 없어요';
+      if (S.allNotes().some((n) => n.id === trashed[0])) return '막았는데 휴지통에서 꺼내졌어요';
       await closeDim();
-      $('[data-act="cancel"]')?.click(); await wait(300);
       // 3) 결제 통로가 있으면 가입 안내 → 가입하면 이어서 본문 고르기
       const P = { products: { 'io.github.dongdongmjk.lumenib.membership.yearly': { price: '₩25,900', perMonth: '₩2,158', period: 'year' }, 'io.github.dongdongmjk.lumenib.membership.monthly': { price: '₩3,300', period: 'month' } } };
       if (!window.webkit) window.webkit = { messageHandlers: {} };
@@ -2660,6 +2666,194 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       $$('.dim').forEach((d) => d.click());
       window.__lumenibGo?.('home'); await wait(400);
       made.forEach((id) => S.deleteNote(id));
+      if (trashed.length) S.untrashNotes(trashed);
+    }
+  });
+  await check('테스터 무료(12/9): 테스터면 제한을 켜도 안 막음 · 설정에 끝나는 날 · 한 달 안이면 한 번 안내 · 기간이 끝나면 일반과 같음 · 출시 전 지우지 않은 노트 4개 이상만 · 확인된 뒤엔 지워도 그대로', async () => {
+    const KEY = 'lumenib.freeLimitTest', TK = 'lumenib.testerTest', keepF = localStorage.getItem(KEY), keepT = localStorage.getItem(TK), keepM = localStorage.getItem('lumenib.membership');
+    const free = { active: false, plan: '', id: '', expires: 0, willRenew: false };
+    const made = [];
+    const memberRow = async () => { window.__lumenibGo?.('settings'); await wait(500); const t = $$('.st-group').find((g) => g.querySelector('h4')?.textContent === '멤버십')?.textContent || ''; closeSettingsSheetForTest(); await wait(300); return t; };
+    try {
+      window.lumenibStore({ status: free }); localStorage.setItem(KEY, '1');
+      Object.keys(localStorage).filter((k) => k.startsWith('lumenib.testerNotice.')).forEach((k) => localStorage.removeItem(k));
+      while (S.userNoteCount() < 3) made.push(S.newNote({ date: '2026-12-08', title: '테스터 점검 ' + made.length, passages: [] }).id);
+      // 테스터: 안 막아요 · 설정에 끝나는 날
+      localStorage.setItem(TK, 'tester');
+      window.__lumenibGo?.('home'); await wait(900);
+      if ($('.ms-limit')) return '한 달 넘게 남았는데 끝남 안내가 떠요';
+      window.__lumenibGo?.('pick'); await wait(600);
+      if ($('.ms-limit, .ms-join')) return '테스터인데 새 노트를 막아요';
+      window.__lumenibGo?.('home'); await wait(300);
+      const r1 = await memberRow();
+      if (!/테스터 무료로 쓰는 중/.test(r1) || !/\d{4}\.\d{2}\.\d{2}까지 노트를 제한 없이/.test(r1)) return '설정에 테스터 줄이 달라요: ' + r1;
+      // 곧 끝남: 홈에서 한 번만 안내
+      localStorage.setItem(TK, 'soon');
+      window.__lumenibGo?.('home'); await wait(1000);
+      const n = $('.ms-limit');
+      if (!n || !/테스터 무료 기간이 곧 끝나요/.test(n.textContent)) return '한 달 안인데 안내가 없어요';
+      await (async () => { $$('.dim').forEach((d) => d.click()); await wait(250); })();
+      window.__lumenibGo?.('notes'); await wait(300); window.__lumenibGo?.('home'); await wait(1000);
+      if ($('.ms-limit')) return '끝남 안내가 또 떠요';
+      if (!/무료 기간이 끝나요/.test(await memberRow())) return '설정에 곧 끝남이 안 나와요';
+      // 끝남: 일반과 같아요
+      localStorage.setItem(TK, 'expired');
+      window.__lumenibGo?.('home'); await wait(300);
+      window.__lumenibGo?.('pick'); await wait(600);
+      if (!$('.ms-limit, .ms-join')) return '테스터 기간이 끝났는데 안 막아요';
+      $$('.dim').forEach((d) => d.click()); await wait(250);
+      if (!/노트 3개 중 3개를 썼어요/.test(await memberRow())) return '끝난 뒤 설정 줄이 일반과 달라요';
+      // 실제 기준(12/9 민정님): 출시 전에 쓴, 지우지 않은 노트가 4개 이상이어야 테스터 · 한 번 확인되면 지워도 그대로
+      const L0 = Date.parse('2001-01-01'), U0 = Date.now() + 300 * 864e5;
+      localStorage.setItem(TK, 'dates'); localStorage.setItem('lumenib.testerDates', L0 + ',' + U0); localStorage.removeItem('lumenib.testerSeen.' + L0);
+      const old = [];
+      for (let i = 0; i < 4; i++) old.push(S.newNote({ date: '2000-12-01', title: '출시 전 노트 ' + i, passages: [] }));
+      old.forEach((n) => { made.push(n.id); n.createdAt = L0 - 864e5; });
+      S.trashNotes([old[3].id]);
+      window.__lumenibGo?.('pick'); await wait(600);
+      if (!$('.ms-limit, .ms-join')) return '출시 전 노트가 3개(1개는 휴지통)인데 테스터가 됐어요';
+      $$('.dim').forEach((d) => d.click()); await wait(250);
+      window.__lumenibGo?.('home'); await wait(300);
+      S.untrashNotes([old[3].id]);
+      window.__lumenibGo?.('pick'); await wait(600);
+      if ($('.ms-limit, .ms-join')) return '출시 전 노트가 4개인데 막아요';
+      window.__lumenibGo?.('home'); await wait(300);
+      S.trashNotes([old[0].id, old[1].id]);
+      window.__lumenibGo?.('pick'); await wait(600);
+      if ($('.ms-limit, .ms-join')) return '테스터로 확인된 뒤 노트를 지웠더니 풀렸어요';
+      window.__lumenibGo?.('home'); await wait(300);
+      if (!/테스터 무료로 쓰는 중/.test(await memberRow())) return '실제 기준 테스터인데 설정 줄이 달라요';
+      // 로그인한 사람은 서버 testers 표(앱은 읽기만)를 따라요: 표에 없으면 기기 기준을 채워도 테스터 아님
+      localStorage.removeItem(TK);
+      const C = await import('../js/cloud.js');
+      const swap = C.__testSwap({ user: { id: 'tester-check', created_at: '2000-01-01T00:00:00Z' } });
+      try {
+        localStorage.removeItem('lumenib.tester.tester-check');
+        window.__lumenibGo?.('pick'); await wait(600);
+        if (!$('.ms-limit, .ms-join')) return '로그인했는데 서버 표에 없어도 테스터가 됐어요';
+        $$('.dim').forEach((d) => d.click()); await wait(250);
+        window.__lumenibGo?.('home'); await wait(300);
+        localStorage.setItem('lumenib.tester.tester-check', String(Date.now() + 100 * 864e5));
+        window.__lumenibGo?.('pick'); await wait(600);
+        if ($('.ms-limit, .ms-join')) return '서버 표에 있는데 막아요';
+        window.__lumenibGo?.('home'); await wait(300);
+        localStorage.setItem('lumenib.tester.tester-check', String(Date.now() - 1000));
+        window.__lumenibGo?.('pick'); await wait(600);
+        if (!$('.ms-limit, .ms-join')) return '서버 표의 무료 기간이 끝났는데 안 막아요';
+        $$('.dim').forEach((d) => d.click()); await wait(250);
+      } finally { C.__testSwap(swap); localStorage.removeItem('lumenib.tester.tester-check'); }
+      return true;
+    } finally {
+      if (keepF) localStorage.setItem(KEY, keepF); else localStorage.removeItem(KEY);
+      if (keepT) localStorage.setItem(TK, keepT); else localStorage.removeItem(TK);
+      localStorage.removeItem('lumenib.testerDates'); localStorage.removeItem('lumenib.testerSeen.' + Date.parse('2001-01-01'));
+      if (keepM) localStorage.setItem('lumenib.membership', keepM); else localStorage.removeItem('lumenib.membership');
+      window.lumenibStore({ status: keepM ? JSON.parse(keepM) : free });
+      $$('.dim').forEach((d) => d.click());
+      window.__lumenibGo?.('home'); await wait(400);
+      made.forEach((id) => S.deleteNote(id));
+    }
+  });
+  await check('장을 넘는 본문(12/9): 장 끝 절까지 고른 채 다음 장 → 이어서 고르기(말라기 2:10-3:1) · 끝까지 안 닿았으면 다음 장에서 풀림 · 노트엔 장마다 본문 · 목록엔 한 덩어리', async () => {
+    const B = await import('../js/bible.js');
+    const made = [];
+    try {
+      window.__lumenibGo?.('pick'); await wait(700);
+      const btn = (t) => $$('button').find((b) => b.textContent.trim() === t);
+      $('.bible-panel [data-go="books"]')?.click(); await wait(300);
+      btn('말라기')?.click(); await wait(400);
+      btn('2장')?.click(); await wait(600);
+      $('.verse[data-n="10"]')?.click(); await wait(200);
+      $('.verse[data-n="17"]')?.click(); await wait(300);
+      if (!/말라기 2:10-17/.test($('.pick-ref')?.textContent || '')) return '2:10-17을 골라도 오른쪽에 안 나와요: ' + $('.pick-ref')?.textContent;
+      $('.bible-panel .bp-body [data-ch="3"]')?.click(); await wait(600);
+      if (!/말라기 2:10-17/.test($('.pick-ref')?.textContent || '')) return '장 끝까지 고르고 다음 장으로 가니 선택이 풀려요';
+      $('.verse[data-n="1"]')?.click(); await wait(400);
+      if (!/말라기 2:10-3:1/.test($('.pick-ref')?.textContent || '')) return '다음 장 1절을 눌러도 이어 붙지 않아요: ' + $('.pick-ref')?.textContent;
+      if (!$$('.pick-verses .vn').some((v) => v.textContent === '3:1')) return '이어 붙은 절에 장 표시(3:1)가 없어요';
+      $('.verse[data-n="3"]')?.click(); await wait(300);
+      if (!/말라기 2:10-3:3/.test($('.pick-ref')?.textContent || '')) return '다음 장에서 3절을 누르면 3:3까지가 아니에요';
+      // 노트에는 장마다 본문으로
+      const n0 = new Set(S.allNotes().map((n) => n.id));
+      $('[data-act="start"]')?.click(); await wait(1500);
+      const nn = S.allNotes().find((n) => !n0.has(n.id));
+      if (nn) made.push(nn.id);
+      if (!nn || nn.passages.length !== 2 || nn.passages[0].ch !== 2 || nn.passages[0].from !== 10 || nn.passages[0].to !== 17 || nn.passages[1].ch !== 3 || nn.passages[1].to !== 3) return '노트 본문이 장마다 나뉘어 들어가지 않았어요: ' + JSON.stringify(nn?.passages?.map((p) => [p.ch, p.from, p.to]));
+      if (B.refsText(nn.passages, true) !== '말 2:10-3:3') return '목록 표시가 한 덩어리가 아니에요: ' + B.refsText(nn.passages, true);
+      // 끝까지 안 닿은 선택은 다음 장에서 풀려요
+      window.__lumenibGo?.('home'); await wait(300);
+      window.__lumenibGo?.('pick'); await wait(700);
+      $('.bible-panel [data-go="books"]')?.click(); await wait(300);
+      btn('말라기')?.click(); await wait(400);
+      btn('2장')?.click(); await wait(600);
+      $('.verse[data-n="10"]')?.click(); await wait(200);
+      $('.verse[data-n="12"]')?.click(); await wait(300);
+      $('.bible-panel .bp-body [data-ch="3"]')?.click(); await wait(600);
+      if ($('.pick-ref')) return '장 끝까지 안 닿았는데 다음 장에서도 선택이 남아요';
+      if (B.refsText([{ book: 39, ch: 2, from: 10, to: 12 }, { book: 39, ch: 3, from: 1, to: 1 }]) !== '말라기 2:10-12, 말라기 3:1') return '끝이 안 닿은 두 본문을 묶어 버려요';
+      return true;
+    } finally {
+      window.__lumenibGo?.('home'); await wait(400);
+      made.forEach((id) => S.deleteNote(id));
+    }
+  });
+  await check('장을 넘는 본문 · 노트와 성경 탭(12/9): 노트 왼쪽에서 장을 넘겨 본문 넣기 → 한 칸(제목 하나 · 2:10-3:1) · 인용도 한 상자 · 예전에 따로 넣은 두 본문은 두 칸 그대로 · 성경 탭 이어 고르기 → 북마크 장마다 · 노트 쓰기', async () => {
+    const W = wait, ids = [], bms = [];
+    try {
+      // 노트 왼쪽 성경
+      const nid = S.newNote({ date: '2026-12-09', title: '장 넘김 점검', passages: [] }).id; ids.push(nid);
+      window.__lumenibGo?.('note', { noteId: nid, start: { book: 39, ch: 2, verse: 10 } }); await W(1500);
+      const tapL = async (n) => { $(`.bible-panel .verse[data-n="${n}"]`)?.click(); await W(250); };
+      await tapL(10); await tapL(17);
+      $('.bible-panel .bp-body [data-ch="3"]')?.click(); await W(700);
+      if (!$('.bp-bar')) return '노트 왼쪽: 장 끝까지 고르고 다음 장으로 가니 선택이 풀려요';
+      await tapL(1);
+      const ins = $$('.bp-bar-ok').find((b) => /본문으로 넣기/.test(b.textContent));
+      if (!ins || !/말 2:10-3:1/.test(ins.textContent)) return '노트 왼쪽 단추가 말 2:10-3:1이 아니에요: ' + ins?.textContent;
+      ins.click(); await W(1800);
+      const ps = S.getNote(nid).passages;
+      if (ps.length !== 2 || !ps[1].join || ps[0].to !== 17 || ps[1].ch !== 3) return '노트 본문이 장마다(뒤는 이어짐 표시) 안 들어갔어요: ' + JSON.stringify(ps.map((p) => [p.ch, p.from, p.to, !!p.join]));
+      const hs = $$('.passage-block h4');
+      if (hs.length !== 1 || !/말라기 2:10-3:1/.test(hs[0].textContent)) return '이어진 본문이 한 칸(제목 하나)이 아니에요: ' + hs.map((h) => h.textContent).join('|');
+      if ($$('.passage-block .passage-verses').length !== 2 || !$('.passage-block .pv-join') || !$$('.passage-block .vn').some((v) => v.textContent === '3:1')) return '한 칸 안에 이어진 장이 안 붙어요';
+      if ($$('.pb-edit').length !== 1 || $$('.pb-trb').length !== 1) return '한 칸인데 본문 편집·역본 단추가 둘이에요';
+      if (!/말라기 2:10-3:1/.test($('.pb-ref')?.textContent || '')) return '본문 제목 단추가 묶음이 아니에요';
+      // 인용도 장을 넘겨 한 상자로
+      window.__lumenibGo?.('note', { noteId: nid, start: { book: 39, ch: 2, verse: 16 } }); await W(1500);
+      await tapL(16); await tapL(17);
+      $('.bible-panel .bp-body [data-ch="3"]')?.click(); await W(700);
+      await tapL(2);
+      const put = $$('.bp-bar-ok').find((b) => /노트에 넣기/.test(b.textContent));
+      if (!put || !/말 2:16-3:2/.test(put.textContent)) return '인용 단추가 말 2:16-3:2가 아니에요: ' + put?.textContent;
+      put.click(); await W(1500);
+      const c = S.getNote(nid).citations.slice(-1)[0];
+      if (!c || c.ch !== 2 || c.toCh !== 3 || c.to !== 2) return '장을 넘는 인용이 한 상자(toCh)로 안 들어갔어요';
+      const cb = $$('.cite-block').slice(-1)[0];
+      if (!/말라기 2:16-3:2/.test(cb?.querySelector('h5')?.textContent || '') || !$$('.vn', cb).some((v) => v.textContent === '3:1')) return '인용 상자 제목·장 표시가 달라요';
+      // 예전에 따로 넣은 두 본문(이어짐 표시 없음)은 두 칸 그대로 (손글씨 자리가 안 바뀌게)
+      const old = S.newNote({ date: '2026-12-09', title: '두 칸 점검', passages: [{ book: 39, ch: 2, from: 10, to: 17 }, { book: 39, ch: 3, from: 1, to: 1 }] }).id; ids.push(old);
+      window.__lumenibGo?.('note', { noteId: old }); await W(1500);
+      if ($$('.passage-block h4').length !== 2) return '예전에 따로 넣은 두 본문이 한 칸으로 묶였어요';
+      // 성경 탭
+      window.__lumenibGo?.('bible', { book: 39, ch: 2 }); await W(800);
+      $('.bt-v[data-n="10"]').click(); await W(100); $('.bt-v[data-n="17"]').click(); await W(100);
+      $$('.bt-nav > button').find((b) => /3장/.test(b.textContent))?.click(); await W(800);
+      if (!/말라기 2:10-17/.test($('.bt-htitle')?.textContent || '')) return '성경 탭: 장 끝까지 고르고 다음 장으로 가니 선택이 풀려요: ' + $('.bt-htitle')?.textContent;
+      $('.bt-v[data-n="1"]').click(); await W(150);
+      if (!/말라기 2:10-3:1/.test($('.bt-htitle')?.textContent || '')) return '성경 탭: 다음 장 1절이 이어 붙지 않아요: ' + $('.bt-htitle')?.textContent;
+      const n0 = S.bookmarks().length;
+      $('[data-a="bm"]').click(); await W(300);
+      const nb = S.bookmarks().filter((b) => b.book === 39 && ((b.ch === 2 && b.from === 10 && b.to === 17) || (b.ch === 3 && b.from === 1 && b.to === 1)));
+      bms.push(...nb);
+      if (S.bookmarks().length !== n0 + 2 || nb.length !== 2) return '성경 탭: 북마크가 장마다 두 개로 안 생겨요';
+      $('.bt-v[data-n="1"]').click(); await W(150);
+      $('[data-a="write"]').click(); await W(900);
+      if (!/말라기 2:10-3:1|말라기 3:1/.test($('.pick-ref')?.textContent || '')) return '성경 탭 노트 쓰기 본문이 달라요: ' + $('.pick-ref')?.textContent;
+      return true;
+    } finally {
+      bms.forEach((b) => S.removeBookmark(b));
+      window.__lumenibGo?.('home'); await wait(400);
+      ids.forEach((id) => S.deleteNote(id));
     }
   });
   await check('온보딩: 5장(환영 · 필기 · 인용 끌어오기 · 예전 노트 · 보관) · 건너뛰기 · 동의해야 로그인 버튼', async () => {

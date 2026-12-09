@@ -1,7 +1,7 @@
 // 손글씨 노트 종이: 펜 · 형광펜 · 지우개 · 올가미
 // 좌표는 종이 기준 논리 단위(폭 726)로 저장하고, 화면 크기에 맞춰 늘리고 줄여요.
 import { esc, toast } from './util.js';
-import { refText, trName, trOf } from './bible.js';
+import { refText, trName, trOf, continues, groupText } from './bible.js';
 // 본문 · 인용 제목 뒤 역본 (12/8 피그마 Passage Block: 12/16 Regular text/tertiary, 6 띄움, 늘 보여요)
 const trTag = (p) => `<span class="pb-tr">${esc(trName(trOf(p)))}</span>`;
 // 본문·인용 제목 옆 역본 단추 (12/8 피그마 '역본 버튼'): 글자는 종이에 그린 이름이 보이고, 단추는 그 위에 겹쳐 ⌄만 더해요
@@ -394,18 +394,20 @@ export class Paper {
     page.linesTop = Math.max(140.3 + PAPER_TOP - 11.2, PAPER_TOP + h + 9);
     // 본문마다 제목 줄: 제목(›)을 누르면 왼쪽 성경이 그 본문으로, 오른쪽 [본문 편집]은 메뉴 (12/4 피그마 A). 화면에서만 (종이 위 단추 층)
     page.ui.querySelectorAll('.pb-edit, .pb-ref, .pb-trb').forEach((e) => e.remove());
-    const hs = box.querySelectorAll('h4');
-    n.passages.forEach((p, i) => {
-      const h4 = hs[i]; if (!h4) return;
+    box.querySelectorAll('h4[data-pi]').forEach((h4) => {
+      const i = +h4.dataset.pi, cnt = +h4.dataset.pn || 1, p = n.passages[i];
+      if (!p) return;
+      const all = n.passages.slice(i, i + cnt);
+      const ref = cnt > 1 ? groupText(all) : refText(p);
       const top = PAPER_TOP + h4.offsetTop; // 본문 칸은 종이 위에서 PAPER_TOP
       if (this.onPassageOpen) {
         const r = document.createElement('button');
         r.className = 'pb-ref';
-        r.setAttribute('aria-label', `${refText(p)} 성경에서 보기`);
-        r.innerHTML = `<span>${esc(refText(p))}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>`;
+        r.setAttribute('aria-label', `${ref} 성경에서 보기`);
+        r.innerHTML = `<span>${esc(ref)}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>`;
         r.style.top = (top - 4) + 'px'; // 높이 32를 제목 줄(24) 가운데에
         r.addEventListener('pointerdown', (e) => e.stopPropagation());
-        r.addEventListener('click', () => this.onPassageOpen(p));
+        r.addEventListener('click', () => this.onPassageOpen(cnt > 1 ? { ...p, toCh: all[cnt - 1].ch, to: all[cnt - 1].to } : p));
         if (this.passageEditing) r.hidden = true;
         page.ui.appendChild(r);
       }
@@ -416,7 +418,7 @@ export class Paper {
         b.dataset.i = i;
         b.style.top = (top + 12 - 18) + 'px'; // 제목 줄(16/24) 가운데에 (높이 36)
         b.addEventListener('pointerdown', (e) => e.stopPropagation());
-        b.addEventListener('click', () => this.onPassageEdit(i, b));
+        b.addEventListener('click', () => this.onPassageEdit(i, b, cnt));
         if (this.passageEditing) b.hidden = true;
         page.ui.appendChild(b);
       }
@@ -430,7 +432,7 @@ export class Paper {
         t.style.left = (box.offsetLeft + lab.offsetLeft - 6) + 'px';
         t.style.top = (top - 4) + 'px';
         t.addEventListener('pointerdown', (e) => e.stopPropagation());
-        t.addEventListener('click', () => this.onBlockTr({ kind: 'passage', i }, t));
+        t.addEventListener('click', () => this.onBlockTr({ kind: 'passage', i, n: cnt }, t));
         if (this.passageEditing) t.hidden = true;
         page.ui.appendChild(t);
       }
@@ -546,7 +548,7 @@ export class Paper {
       const el = citeEls.get(t.c); if (!el) return false;
       y0 = t.c.y; y1 = t.c.y + el.offsetHeight; x0 = citeX(t.c); x1 = x0 + citeW(t.c);
     } else {
-      const box = page.inner.querySelector('.passage-block'), h = box?.querySelectorAll('h4')[t.i], v = box?.querySelectorAll('.passage-verses')[t.i];
+      const box = page.inner.querySelector('.passage-block'), h = box?.querySelector(`h4[data-pi="${t.i}"]`), v = box?.querySelectorAll('.passage-verses')[t.i + (t.n || 1) - 1];
       if (!h || !v) return false;
       y0 = PAPER_TOP + h.offsetTop; y1 = PAPER_TOP + v.offsetTop + v.offsetHeight;
     }
@@ -557,6 +559,12 @@ export class Paper {
     const list = this.note.passages.map((p) => ({ ...p }));
     if (!list[i]) return;
     list[i] = { ...list[i], tr, text };
+    this.setPassages(list);
+  }
+  // 묶음(장을 넘는 본문) 전체의 역본을 한 번에: texts[k] = i+k번째 본문의 구절
+  setPassagesTr(i, tr, texts) {
+    const list = this.note.passages.map((p) => ({ ...p }));
+    texts.forEach((text, k) => { if (list[i + k]) list[i + k] = { ...list[i + k], tr, text }; });
     this.setPassages(list);
   }
   // 인용 하나의 역본만 바꿔요. 상자 높이가 바뀐 만큼 그 아래 글씨·인용이 같이 움직여요 (본문 바꾸기와 같은 방법)
@@ -594,7 +602,7 @@ export class Paper {
       if (c.w) { el.style.right = 'auto'; el.style.width = c.w + 'px'; } // 너비를 바꾼 인용 (세로는 내용만큼)
       if (c.x != null) el.style.left = c.x + 'px';
       citeEls.set(c, el);
-      el.innerHTML = `<h5>${esc(refText(c))}${trTag(c)}</h5>${(c.text || []).map((v) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}`;
+      el.innerHTML = `<h5>${esc(refText(c))}${trTag(c)}</h5>${(c.text || []).map((v) => `<div class="row"><span class="vn${String(v.n).includes(':') ? ' vn-ch' : ''}">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}`;
       page.inner.appendChild(el);
       if (!this.readonly) this.addCiteHandle(page, c, el);
     });
@@ -2679,11 +2687,21 @@ const _nsig = new WeakMap(); // 앱에 보낸 획의 모양 요약
 const _ntok = new WeakMap();
 const nativeId = (s) => { let id = _nid.get(s); if (!id) { id = ++_nidSeq; _nid.set(s, id); } return id; };
 // 종이 위 본문 칸 (본문 칸 · 편집 미리 보기 같은 모양). items: [{ p, dash } | { slot: true }]
+// 장을 넘겨 이어 고른 본문(12/9 민정님: 말라기 2:10-3:1)은 데이터는 장마다지만 한 칸으로: 제목 하나 · 사이 간격 없음 · 뒤 장 첫 절은 '3:1'
+// passage-verses는 본문마다 하나씩이라(i번째 = i번째 본문) 다른 코드가 그대로 써요. h4는 묶음마다 하나 (data-pi = 묶음 첫 본문 번호)
+function passageGroups(items) {
+  const out = [];
+  items.forEach((it, i) => { const g = out[out.length - 1], prev = items[i - 1]; if (g && !it.slot && prev && !prev.slot && !!prev.dash === !!it.dash && continues(prev.p, it.p)) g.push(i); else out.push([i]); });
+  return out;
+}
 function passagesHTML(items) {
-  return items.map((it) => it.slot
-    ? '<div class="pe-slot">왼쪽 성경에서 추가할 구절을 골라주세요</div>'
-    : `<h4><span class="pb-t">${esc(refText(it.p))}</span>${trTag(it.p)}</h4>
-        <div class="passage-verses${it.dash ? ' pe-dash' : ''}">${(it.p.text || []).map((v) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}</div>`).join('<div style="height:14px"></div>');
+  return passageGroups(items).map((g) => {
+    const it = items[g[0]];
+    if (it.slot) return '<div class="pe-slot">왼쪽 성경에서 추가할 구절을 골라주세요</div>';
+    const title = g.length > 1 ? groupText(g.map((i) => items[i].p)) : refText(it.p);
+    return `<h4 data-pi="${g[0]}" data-pn="${g.length}"><span class="pb-t">${esc(title)}</span>${trTag(it.p)}</h4>
+        ${g.map((i, k) => `<div class="passage-verses${items[i].dash ? ' pe-dash' : ''}${k ? ' pv-join' : ''}">${(items[i].p.text || []).map((v, j) => `<div class="row">${k && !j ? `<span class="vn vn-ch">${items[i].p.ch}:${v.n}</span>` : `<span class="vn">${v.n}</span>`}<span>${esc(v.t)}</span></div>`).join('')}</div>`).join('')}`;
+  }).join('<div style="height:14px"></div>');
 }
 const citeRs = new WeakMap();
 const citeW = (c) => c.w || PAGE_W - 40; // 인용 상자 너비 (종이 단위, 기본은 가로 전체)
