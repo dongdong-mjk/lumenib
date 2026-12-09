@@ -1292,6 +1292,30 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     if (se.classList.contains('zoomed')) return '축소 안 됨';
     return pixels(ink()) > 0 || '축소 후 글씨 안 보임 ' + before;
   });
+  await check('확대 끝·축소 끝 고무줄(12/9 굿노트처럼)', async () => {
+    const P = window.__lumenibPaper, pe = $('.pages'), tgt = se.querySelector('.page'), r = tgt.getBoundingClientRect();
+    const T = (id, x, y) => new Touch({ identifier: id, target: tgt, clientX: x, clientY: y, touchType: 'direct' });
+    const fire = (type, d) => { const cx = r.left + 250, cy = r.top + 250, ts = d ? [T(1, cx - d, cy), T(2, cx + d, cy)] : []; tgt.dispatchEvent(new TouchEvent(type, { touches: ts, targetTouches: ts, changedTouches: ts.length ? ts : [T(1, 0, 0), T(2, 0, 0)], bubbles: true, cancelable: true })); };
+    const sc = () => +((pe.style.transform.match(/scale\(([\d.]+)\)/) || [])[1] || 1);
+    const M = P.maxZoom();
+    for (let k = 0; k < 3 && P.zoom > 1.001; k++) { fire('touchstart', 300); fire('touchmove', 30); fire('touchend'); await wait(500); } // 1배에서 시작
+    // 최대보다 더 벌려요 (1배에서 M배의 2배까지)
+    fire('touchstart', 40); for (let i = 1; i <= 10; i++) { fire('touchmove', 40 + i * 4 * M * 2); await wait(16); }
+    const over = P.zoom * sc();
+    if (!(over > M * 1.05 && over < M * 2 * 0.8)) { fire('touchend'); await wait(500); return '최대 넘어 벌릴 때 끈끈하게 안 커짐 ' + over.toFixed(2); }
+    fire('touchend'); await wait(60);
+    const mid = P.zoom * (sc() || 1);
+    if (!pe.style.transform || !(mid <= over + 1e-6 && mid > M * 0.999)) return '손 떼면 부드럽게 안 돌아옴 ' + [over, mid].map((v) => v.toFixed(2));
+    await wait(400);
+    if (pe.style.transform) return '돌아온 뒤 변형이 남음';
+    if (Math.abs(P.zoom - M) > 0.01) return '최대 배율로 안 멈춤 ' + P.zoom;
+    // 축소 끝: 1배보다 더 오므려요
+    fire('touchstart', 300); for (let i = 1; i <= 10; i++) { fire('touchmove', 300 - i * 29); await wait(16); }
+    const under = P.zoom * sc();
+    fire('touchend'); await wait(500);
+    if (!(under < 1 && under > 1 / M / 10)) return '1배보다 작게 안 줄어듦 ' + under.toFixed(3);
+    return (Math.abs(P.zoom - 1) < 0.01 && !pe.style.transform && !se.classList.contains('zoomed')) || '1배로 안 돌아옴 ' + P.zoom;
+  });
   await check('사이드바 접기·펴기 후 종이 정상', async () => {
     $('[data-act="side"]').click(); await wait(450);
     $('[data-act="side"]').click(); await wait(450);
