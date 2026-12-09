@@ -527,6 +527,13 @@ export async function setAvatar(blob) {
   user = u.user; emit('user');
   removeAvatarFiles(path).catch(() => {});
 }
+// 테스터 무료 (12/9): 한 번 테스터로 확인되면 계정 정보에 끝나는 날을 남겨요. 나중에 노트를 지우거나 기기를 바꿔도 이어져요
+let testerSaving = false;
+export async function markTester(until) {
+  if (!user || !sb || testerSaving || Number(user.user_metadata?.lumenib_tester_until) >= until) return;
+  testerSaving = true;
+  try { const { data: u, error } = await sb.auth.updateUser({ data: { lumenib_tester_until: until } }); if (!error && u?.user) user = u.user; } catch {} finally { testerSaving = false; }
+}
 // 이름 바꾸기 (12/8 설정 v6): 계정 정보(user_metadata)에 남겨요. 20자까지
 export async function setDisplayName(name) {
   if (!user) throw new Error('login');

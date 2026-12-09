@@ -2669,7 +2669,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (trashed.length) S.untrashNotes(trashed);
     }
   });
-  await check('테스터 무료(12/9): 테스터면 제한을 켜도 안 막음 · 설정에 끝나는 날 · 한 달 안이면 한 번 안내 · 기간이 끝나면 일반과 같음', async () => {
+  await check('테스터 무료(12/9): 테스터면 제한을 켜도 안 막음 · 설정에 끝나는 날 · 한 달 안이면 한 번 안내 · 기간이 끝나면 일반과 같음 · 출시 전 지우지 않은 노트 4개 이상만 · 확인된 뒤엔 지워도 그대로', async () => {
     const KEY = 'lumenib.freeLimitTest', TK = 'lumenib.testerTest', keepF = localStorage.getItem(KEY), keepT = localStorage.getItem(TK), keepM = localStorage.getItem('lumenib.membership');
     const free = { active: false, plan: '', id: '', expires: 0, willRenew: false };
     const made = [];
@@ -2703,10 +2703,31 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (!$('.ms-limit, .ms-join')) return '테스터 기간이 끝났는데 안 막아요';
       $$('.dim').forEach((d) => d.click()); await wait(250);
       if (!/노트 3개 중 3개를 썼어요/.test(await memberRow())) return '끝난 뒤 설정 줄이 일반과 달라요';
+      // 실제 기준(12/9 민정님): 출시 전에 쓴, 지우지 않은 노트가 4개 이상이어야 테스터 · 한 번 확인되면 지워도 그대로
+      const L0 = Date.parse('2001-01-01'), U0 = Date.now() + 300 * 864e5;
+      localStorage.setItem(TK, 'dates'); localStorage.setItem('lumenib.testerDates', L0 + ',' + U0); localStorage.removeItem('lumenib.testerSeen.' + L0);
+      const old = [];
+      for (let i = 0; i < 4; i++) old.push(S.newNote({ date: '2000-12-01', title: '출시 전 노트 ' + i, passages: [] }));
+      old.forEach((n) => { made.push(n.id); n.createdAt = L0 - 864e5; });
+      S.trashNotes([old[3].id]);
+      window.__lumenibGo?.('pick'); await wait(600);
+      if (!$('.ms-limit, .ms-join')) return '출시 전 노트가 3개(1개는 휴지통)인데 테스터가 됐어요';
+      $$('.dim').forEach((d) => d.click()); await wait(250);
+      window.__lumenibGo?.('home'); await wait(300);
+      S.untrashNotes([old[3].id]);
+      window.__lumenibGo?.('pick'); await wait(600);
+      if ($('.ms-limit, .ms-join')) return '출시 전 노트가 4개인데 막아요';
+      window.__lumenibGo?.('home'); await wait(300);
+      S.trashNotes([old[0].id, old[1].id]);
+      window.__lumenibGo?.('pick'); await wait(600);
+      if ($('.ms-limit, .ms-join')) return '테스터로 확인된 뒤 노트를 지웠더니 풀렸어요';
+      window.__lumenibGo?.('home'); await wait(300);
+      if (!/테스터 무료로 쓰는 중/.test(await memberRow())) return '실제 기준 테스터인데 설정 줄이 달라요';
       return true;
     } finally {
       if (keepF) localStorage.setItem(KEY, keepF); else localStorage.removeItem(KEY);
       if (keepT) localStorage.setItem(TK, keepT); else localStorage.removeItem(TK);
+      localStorage.removeItem('lumenib.testerDates'); localStorage.removeItem('lumenib.testerSeen.' + Date.parse('2001-01-01'));
       if (keepM) localStorage.setItem('lumenib.membership', keepM); else localStorage.removeItem('lumenib.membership');
       window.lumenibStore({ status: keepM ? JSON.parse(keepM) : free });
       $$('.dim').forEach((d) => d.click());

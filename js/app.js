@@ -10,7 +10,7 @@ function openTrMenu(anchor, onDone) { openMenu(anchor, trMenuItems(), (id) => { 
 import { screen as trackScreen, track, tag, isTracking, trackingPref, setTrackingPref } from './analytics.js';
 import * as L from './legal.js';
 import * as C from './cloud.js';
-import { MIN_APP_BUILD, FEATURE_MIN_BUILD, LATEST_APP_BUILD, MEMBERSHIP, FREE_LIMIT_ENABLED, FREE_NOTES, LAUNCH_DATE, TESTER_FREE_UNTIL } from './config.js';
+import { MIN_APP_BUILD, FEATURE_MIN_BUILD, LATEST_APP_BUILD, MEMBERSHIP, FREE_LIMIT_ENABLED, FREE_NOTES, LAUNCH_DATE, TESTER_FREE_UNTIL, TESTER_MIN_NOTES } from './config.js';
 import * as M from './membership.js';
 
 const app = document.getElementById('app');
@@ -1218,14 +1218,17 @@ const versionLine = () => {
 const FREE_KEY = 'lumenib.freeLimitTest';
 const freeLimitTest = () => (IS_BETA || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && localStorage.getItem(FREE_KEY) === '1';
 const freeLimitOn = () => FREE_LIMIT_ENABLED || freeLimitTest();
-// 테스터 무료 (12/9 민정님): 출시 기준일 전에 가입한 계정(Supabase가 정한 가입 시각이라 기기 시계로 못 바꿔요)이나
-// 그 전에 이 기기에서 노트를 쓴 사람은 무료 기간(출시 + 1년)이 끝날 때까지 제한 없이 써요. 끝나면 저절로 일반 사용자와 같아져요.
+// 테스터 무료 (12/9 민정님): 출시 기준일 전에 쓴, 지우지 않은 노트가 TESTER_MIN_NOTES(4)개 이상인 사람은 무료 기간(출시 + 1년)이 끝날 때까지 제한 없이 써요.
+// 로그인한 사람은 계정 가입 시각(Supabase가 정한 값)도 출시 전이어야 해요(기기 시계를 되돌려 흉내 내지 못하게).
+// 출시 뒤 처음 볼 때 한 번 판단하고, 계정 정보(user_metadata)와 이 기기에 기억해서 나중에 노트를 지워도 풀리지 않아요. 끝나면 저절로 일반 사용자와 같아져요.
 // 베타 주소에서는 설정 → 베타 점검 → '테스터 상태 시험'으로 이 기기만 테스터 · 곧 끝남 · 끝남을 골라 볼 수 있어요
 const TESTER_KEY = 'lumenib.testerTest';
 const TESTER_TEST = [['', '자동(실제 기준)'], ['tester', '테스터'], ['soon', '테스터 · 곧 끝남'], ['expired', '테스터 기간 끝남']];
 const kstDay = (ymd) => (ymd ? Date.parse(ymd + 'T00:00:00+09:00') || 0 : 0);
-const launchMs = () => kstDay(LAUNCH_DATE);
+const testerDates = () => (testerTest() === 'dates' ? (localStorage.getItem('lumenib.testerDates') || '').split(',').map(Number) : []); // 점검용 [출시, 끝]
+const launchMs = () => testerDates()[0] || kstDay(LAUNCH_DATE);
 function testerUntilMs() {
+  if (testerDates()[1]) return testerDates()[1];
   if (TESTER_FREE_UNTIL) return kstDay(TESTER_FREE_UNTIL);
   const l = launchMs(); if (!l) return 0;
   const d = new Date(l); d.setFullYear(d.getFullYear() + 1); return d.getTime();
@@ -1241,8 +1244,16 @@ function testerInfo() {
   else {
     const l = launchMs(); until = testerUntilMs();
     if (!l || !until || Date.now() >= until) return null;
-    const joined = Date.parse(C.currentUser()?.created_at || '');
-    if (!(joined < l) && !S.hasNoteBefore(l)) return null;
+    // 한 번 테스터로 확인됐으면(계정 정보 또는 이 기기에 기억) 노트를 지워도 그대로예요
+    const u = C.currentUser(), seen = 'lumenib.testerSeen.' + l;
+    const marked = Number(u?.user_metadata?.lumenib_tester_until) >= until || !!localStorage.getItem(seen);
+    if (!marked) {
+      if (Date.now() < l) return null; // 판단은 출시 뒤 처음 볼 때 한 번
+      if (S.notesBefore(l) < TESTER_MIN_NOTES) return null;
+      if (u && !(Date.parse(u.created_at || '') < l)) return null; // 로그인했으면 계정도 출시 전에 만든 것
+      localStorage.setItem(seen, '1');
+    }
+    if (u) C.markTester(until);
   }
   return { until, soon: until - Date.now() < 30 * DAY };
 }
