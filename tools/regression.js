@@ -936,7 +936,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     return true;
   });
 
-  await check('지나간 자리 고정(12/9 굵은 볼펜): 새 획(sv 3)은 펜 끝 뒤로 지나간 선이 다시 안 움직임 · 펜 끝은 펜 자리를 바로 따라옴 · 막 닿은 점은 제자리 · 시작에서 펜 굵기만큼 곧은 막대로 돌지 않음 · 예전 획(sv 2)은 그때 모양 그대로 · 웹 펜은 sv 3 · 앱 획은 fix 표시가 있을 때만 sv 3', async () => {
+  await check('지나간 자리 고정(12/9 굵은 볼펜): 새 획(sv 3)은 펜 끝 뒤로 지나간 선이 다시 안 움직임 · 펜 끝은 펜 자리를 바로 따라옴 · 막 닿은 점은 제자리 · 시작에서 펜 굵기만큼 곧은 막대로 돌지 않음 · 예전 획(sv 2)은 그때 모양 그대로 · 떼는 순간 끝이 안 바뀜 · 웹 펜은 sv 3 · 앱 획은 fix 표시가 있을 때만 sv 3', async () => {
     const { penCenterForTest } = await import('../js/ink.js');
     const seg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy; let t = l ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
     const distTo = (p, L) => { let d = L.length === 1 ? Math.hypot(p[0] - L[0][0], p[1] - L[0][1]) : Infinity; for (let i = 1; i < L.length; i++) d = Math.min(d, seg(p, L[i - 1], L[i])); return d; };
@@ -965,6 +965,13 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     { const P = []; for (let y = 0; y <= 16; y += 0.5) P.push([100, 100 + y, 0.45]); for (let x = 0.5; x <= 14; x += 0.5) P.push([100 + x, 116, 0.45]);
       let lag = 0; for (let n = 6; n <= P.length; n++) { const C = penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv: 3, pts: P.slice(0, n).flat() }), t = C[C.length - 1]; lag = Math.max(lag, Math.hypot(P[n - 1][0] - t[0], P[n - 1][1] - t[1])); }
       if (lag > 0.8) return '굵은 펜 끝이 펜보다 ' + lag.toFixed(2) + ' 늦게 따라와요'; }
+    // 떼는 순간(12/9 끝 처리 '끔'인데 끝이 튐): 힘 빠진 끝점이 마지막에 들어와도 새 획은 쓰는 중 모양 그대로 (끝을 그때서야 자르지 않아요)
+    { const P = []; for (let x = 0; x <= 30; x += 0.8) P.push([100 + x, 100, 0.7]); for (let y = 0.8; y <= 4; y += 0.8) P.push([130.4, 100 + y, 0.5]);
+      const live = (sv) => penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv, pts: P.flat() });
+      const fin = (sv) => penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv, pts: [...P, [130.4, 104.4, 0.05]].flat() });
+      const end = (C) => C[C.length - 1], gap = (sv) => Math.hypot(end(live(sv))[0] - end(fin(sv))[0], end(live(sv))[1] - end(fin(sv))[1]);
+      if (gap(3) > 0.8) return '새 획: 떼는 순간 끝이 ' + gap(3).toFixed(2) + ' 바뀌어요';
+      if (gap(2) < 1) return '예전 획 끝 정리 계산이 바뀐 것 같아요 ' + gap(2).toFixed(2); }
     // 웹 펜 · 앱에서 온 획의 표시
     const Pp = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect(), k = Pp.scale;
     tool('lasso'); await settle(); tool('pen'); await settle();

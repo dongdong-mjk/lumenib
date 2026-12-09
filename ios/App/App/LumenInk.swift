@@ -296,7 +296,8 @@ func lumenCleanPenEnd(_ pts: [SIMD3<Double>], fixed: Bool = false) -> [SIMD3<Dou
     if dl < 1e-6 { return out }
     var pRef = 0.0
     for q in out[i0...j] { pRef = max(pRef, q.z) }
-    let lifting = out[n - 1].z < pRef * 0.6 // 마지막 점에서 힘이 많이 빠짐 = 펜을 드는 중 (웹과 같음)
+    // 새 획(fixed, 12/9): 떼는 순간에만 끝을 자르면 쓰는 중 모양과 달라져 튀어 보였어요. 자르지 않아요 (웹과 같음)
+    let lifting = !fixed && out[n - 1].z < pRef * 0.6 // 마지막 점에서 힘이 많이 빠짐 = 펜을 드는 중 (웹과 같음)
     var cut = n, back = 0.0
     var m = n - 1
     while m > j {
@@ -1043,8 +1044,9 @@ final class PencilInkGestureRecognizer: UIGestureRecognizer {
     }
 
     var moves = 0
+    private var lastZ: Double?
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        moves = 0
+        moves = 0; lastZ = nil
         if let t = touches.first { print("[ink] touchesBegan type=\(t.type.rawValue) at=\(t.location(in: view)) allows=\(config.allows(t.location(in: view)))") }
         guard touch == nil, let t = touches.first, config.allows(t.location(in: view)) else {
             if touch == nil { state = .failed }
@@ -1053,7 +1055,8 @@ final class PencilInkGestureRecognizer: UIGestureRecognizer {
         touch = t
         state = .began
         LumenPenLog.shared.begin(t, view, config)
-        onBegin?(point(t))
+        let b0 = point(t); lastZ = b0.z
+        onBegin?(b0)
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touch, touches.contains(t) else { return }
@@ -1062,6 +1065,7 @@ final class PencilInkGestureRecognizer: UIGestureRecognizer {
         LumenPenLog.shared.move(ct, pt, view)
         let pts = ct.map(point)
         let pred = pt.map(point)
+        if let l = pts.last { lastZ = l.z }
         onMove?(pts, pred)
         state = .changed
     }
@@ -1069,7 +1073,10 @@ final class PencilInkGestureRecognizer: UIGestureRecognizer {
         guard let t = touch, touches.contains(t) else { return }
         print("[ink] ended moves=\(moves) state=\(state.rawValue)")
         LumenPenLog.shared.end(t, view)
-        onMove?([point(t)], [])
+        // 떼는 순간 점은 자리만 써요: 힘은 0에 가깝게 들어와서 끝 굵기·끝 정리가 그때서야 바뀌었어요 (12/9)
+        var e = point(t)
+        if let z = lastZ { e.z = z }
+        onMove?([e], [])
         onEnd?()
         state = .ended
     }
