@@ -3175,7 +3175,9 @@ function cleanPenEnd(pts, fixed = false) {
   if (dl < 1e-6) return out;
   // 펜을 들면서 힘이 빠진 곳만 잔떨림으로 봐요. 힘을 준 채 작게 도는 원은 그대로 둬요 (11/24: 작은 원에서 끝이 잘려 버벅이며 따라오던 것)
   let pRef = 0; for (let m = i0; m <= j; m++) pRef = Math.max(pRef, out[m][2] ?? 0.5);
-  const lifting = (out[n - 1][2] ?? 0.5) < pRef * 0.6; // 마지막 점에서 힘이 많이 빠졌으면 = 펜을 드는 중
+  // 새 획(sv 3, 12/9 민정님: 끝 처리 '끔'인데도 끝이 가끔 튐): 펜을 떼는 순간에만 힘이 빠진 끝점이 들어와 그때서야 끝을 잘랐어요.
+  // 쓰는 중에 보인 모양 그대로 두려고 새 획은 자르지 않아요 (끝 다듬기는 '펜 끝 처리' 설정에서만)
+  const lifting = !fixed && (out[n - 1][2] ?? 0.5) < pRef * 0.6; // 마지막 점에서 힘이 많이 빠졌으면 = 펜을 드는 중
   let cut = n, back = 0;
   for (let m = n - 1; m > j; m--) {
     const sx = out[m][0] - out[m - 1][0], sy = out[m][1] - out[m - 1][1];

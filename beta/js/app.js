@@ -1237,6 +1237,13 @@ function openFreeLimit(kind, then) {
     <div class="modal-actions"><button class="btn btn-primary" data-a="ok">확인</button></div></div>`, (d, close) => d.querySelector('[data-a="ok"]').addEventListener('click', close));
 }
 const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
+const APPLE_EULA = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
+// 바깥 주소 열기: 앱(117~)은 Safari로, 웹은 새 창으로
+function openExternal(url) {
+  const h = window.webkit?.messageHandlers?.lumenibMail;
+  if (h) { h.postMessage({ action: 'mail', url }); return; }
+  window.open(url, '_blank', 'noopener');
+}
 const planWord = (plan) => (plan === 'monthly' ? '한 달' : '1년');
 function membershipGroup() {
   const ms = M.status();
@@ -1282,11 +1289,12 @@ function openMembershipJoin(onDone, head) {
         <div class="ms-plans" role="radiogroup">${card('yearly')}${card('monthly')}</div>
         ${M.productsFailed() && !ok ? '<p class="ms-err">가격을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.</p>' : ''}
         <p class="ms-fine">결제하면 ${planWord(plan)}마다 자동으로 갱신돼요. 갱신 24시간 전까지 App Store에서 해지할 수 있어요. 결제는 Apple 계정으로 청구돼요.</p>
-        <div class="ms-links"><button class="btn btn-s btn-text" data-ms="restore">구매 복원</button><button class="btn btn-s btn-text" data-ms="terms">이용약관</button><button class="btn btn-s btn-text" data-ms="privacy">개인정보 처리방침</button></div>
+        <div class="ms-links"><button class="btn btn-s btn-text" data-ms="restore">구매 복원</button><button class="btn btn-s btn-text" data-ms="terms">이용약관(EULA)</button><button class="btn btn-s btn-text" data-ms="privacy">개인정보 처리방침</button></div>
         <div class="modal-col"><button class="btn btn-l btn-primary${busy ? ' busy' : ''}" data-ms="buy"${ok && !busy ? '' : ' disabled'}>${planWord(plan)} 멤버십 시작하기</button><button class="btn btn-l btn-text" data-ms="later">다음에 할게요</button></div>`;
       m.querySelectorAll('[data-plan]').forEach((b) => b.addEventListener('click', () => { plan = b.dataset.plan; draw(); }));
       const legal = openLegalSheet;
-      m.querySelector('[data-ms="terms"]').addEventListener('click', () => legal('이용약관', L.TERMS()));
+      // 자동 갱신 구독 이용약관 = Apple 표준 EULA (가이드라인 3.1.2). 앱에서는 Safari로 열어요
+      m.querySelector('[data-ms="terms"]').addEventListener('click', () => openExternal(APPLE_EULA));
       m.querySelector('[data-ms="privacy"]').addEventListener('click', () => legal('개인정보 처리방침', L.PRIVACY()));
       m.querySelector('[data-ms="later"]').addEventListener('click', () => { track('membership_join_later'); close(); });
       m.querySelector('[data-ms="restore"]').addEventListener('click', async () => {
