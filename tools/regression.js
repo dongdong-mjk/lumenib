@@ -967,10 +967,10 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (lag > 0.8) return '굵은 펜 끝이 펜보다 ' + lag.toFixed(2) + ' 늦게 따라와요'; }
     // 떼는 순간(12/9 끝 처리 '끔'인데 끝이 튐): 힘 빠진 끝점이 마지막에 들어와도 새 획은 쓰는 중 모양 그대로 (끝을 그때서야 자르지 않아요)
     { const P = []; for (let x = 0; x <= 30; x += 0.8) P.push([100 + x, 100, 0.7]); for (let y = 0.8; y <= 4; y += 0.8) P.push([130.4, 100 + y, 0.5]);
-      const live = (sv) => penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv, pts: P.flat() });
-      const fin = (sv) => penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv, pts: [...P, [130.4, 104.4, 0.05]].flat() });
-      const end = (C) => C[C.length - 1], gap = (sv) => Math.hypot(end(live(sv))[0] - end(fin(sv))[0], end(live(sv))[1] - end(fin(sv))[1]);
-      if (gap(3) > 0.8) return '새 획: 떼는 순간 끝이 ' + gap(3).toFixed(2) + ' 바뀌어요';
+      const up = [130.4, 106, 0.05];
+      const fin = (sv) => penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv, pts: [...P, up].flat() });
+      const gap = (sv) => { const C = fin(sv), e = C[C.length - 1]; return Math.hypot(e[0] - up[0], e[1] - up[1]); };
+      if (gap(3) > 0.8) return '새 획: 떼는 순간 끝이 ' + gap(3).toFixed(2) + ' 잘려요';
       if (gap(2) < 1) return '예전 획 끝 정리 계산이 바뀐 것 같아요 ' + gap(2).toFixed(2); }
     // 웹 펜 · 앱에서 온 획의 표시
     const Pp = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect(), k = Pp.scale;
@@ -2558,7 +2558,13 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       $('.ms-join [data-ms="restore"]').click(); await wait(300);
       if (!$('.ms-join') || !/복원할 멤버십이 없어요/.test($('#toast')?.textContent || '')) return '복원할 게 없을 때 안내가 달라요';
       // 약관·개인정보 (12/8 민정님): 위 왼쪽 〈 로 닫는 시트 · 아래 확인 단추 없음 · 닫으면 가입 안내 그대로
-      for (const k of ['terms', 'privacy']) {
+      // 이용약관(EULA) = Apple 표준 EULA를 바깥(Safari)으로 (12/9 출시 준비, 가이드라인 3.1.2)
+      { const sent = [], hm = window.webkit.messageHandlers, old = hm.lumenibMail; hm.lumenibMail = { postMessage: (b) => sent.push(b) };
+        try { $('.ms-join [data-ms="terms"]').click(); await wait(150); } finally { if (old) hm.lumenibMail = old; else delete hm.lumenibMail; }
+        if (!/EULA/.test($('.ms-join [data-ms="terms"]').textContent)) return '이용약관 링크에 EULA 표시가 없어요';
+        if (sent[0]?.url !== 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/') return '이용약관이 Apple 표준 EULA로 안 가요: ' + JSON.stringify(sent[0]);
+        if ($('.st-legal-sheet') || !$('.ms-join')) return '이용약관을 눌렀더니 가입 안내가 바뀌었어요'; }
+      for (const k of ['privacy']) {
         $(`.ms-join [data-ms="${k}"]`).click(); await wait(250);
         const lg = $$('.st-legal-sheet').pop();
         if (!lg || !lg.querySelector('.st-head [data-back]') || !lg.querySelector('.st-legal')?.textContent.trim()) return k + ': 위에 닫기 단추가 있는 시트로 안 열려요';
