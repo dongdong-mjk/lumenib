@@ -1312,7 +1312,7 @@ export class Paper {
       if (cur && e.pointerType === 'touch') return;
       if (t === 'pen' || t === 'hl') {
         const s = t === 'pen'
-          ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: 4, pts: [x, y, pr] }
+          ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: newPenSv(), pts: [x, y, pr] }
           : { tool: 'hl', color: HL_COLORS[tool.hlColor], w: HL_SIZES[tool.hlSize], a: settings.hlAlpha, st: settings.hlStab, pts: [x, y, 0.5] };
         cur = { kind: 'draw', s };
         this.drawLive(page, s);
@@ -2431,7 +2431,7 @@ export class Paper {
     const [x0, y0, p0] = loc(pts[0]);
     const shaped = !!opts?.shape;
     const s = tool.type === 'pen'
-      ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: opts?.fix === 4 ? 4 : opts?.fix ? 3 : 2, pts: [x0, y0, p0] }
+      ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: opts?.fix === 4 ? newPenSv() : opts?.fix ? 3 : 2, pts: [x0, y0, p0] }
       : { tool: 'hl', color: HL_COLORS[tool.hlColor], w: HL_SIZES[tool.hlSize], a: settings.hlAlpha, st: settings.hlStab, pts: [x0, y0, 0.5] };
     for (let i = 1; i < pts.length; i++) {
       const [x, y, pr] = loc(pts[i]);
@@ -2647,7 +2647,7 @@ function drawStroke(ctx, s, live = false) {
   if (s.sv) {
     // 만년필·붓펜(새 획): 굵기가 바뀌는 짧은 마디(두 원을 잇는 모양)를 겹쳐 하나로 칠해요.
     // 테두리를 한 줄로 따라가는 방식은 좁게 돌 때 꼬여서 떨렸어요. 쓰는 중과 뗀 뒤가 같은 계산이에요 (11/23, 앱 lumenCapsulePath 와 같음)
-    const path = capsulePath(getStrokePoints(pts, strokeOpts(o, live, true, s.sv >= 3)), o, k, s.sv >= 4 ? 2 : s.sv >= 3);
+    const path = capsulePath(getStrokePoints(pts, strokeOpts(o, live, true, s.sv >= 3)), o, k, s.sv === 4 ? 2 : s.sv >= 3);
     if (key) _penPath.set(s, { key, path });
     ctx.fillStyle = s.color; ctx.fill(path);
     return;
@@ -3061,19 +3061,19 @@ function penPrep(s) {
   // 펜이 막 닿아 점이 하나뿐일 때 (12/9 민정님: 첫 점이 튐): 다듬기 계산은 점 하나면 오른쪽 아래로 (펜 굵기 쯤) 가짜 점을 붙여서
   // 첫 프레임에 늘 대각선 덩어리가 생겼다가 다음 점이 오면 사라졌어요. 새 획은 제자리 점으로 (앱 lumenPenPath 와 같음)
   if (s.sv >= 3 && pts.length === 1) pts.push([pts[0][0] + 0.001, pts[0][1], pts[0][2]]);
-  if (s.sv) pts = cleanPenEnd(pts, s.sv >= 3, s.sv >= 4); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
+  if (s.sv) pts = cleanPenEnd(pts, s.sv >= 3, s.sv === 4); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
   if (st === 'ball') pts = pts.map((q) => [q[0], q[1], 0.5]); // 볼펜은 힘과 상관없이 같은 굵기 (끝 정리에는 실제 힘을 써요)
   if (s.po && !o.legacy && st !== 'ball' && !s.sh) startPressure(pts);
-  if (s.sv >= 4 && !s.sh) {
+  if (s.sv === 4 && !s.sh) {
     // 새 획(sv 4, 12/9 민정님: 보정 100%인데 안 매끄러움 · 보정 0인데 앞 글씨가 움직임): 끈 당기기 보정
     // 그려지는 점은 펜이 '끈 길이' 넘게 멀어질 때만 펜 쪽으로 끌려와요(손떨림은 끈 안에서 흡수). 끝은 늘 지금 펜 자리.
     // 이미 그린 점은 다시 계산하지 않아요: 지나간 자리는 절대 안 움직이고, 뗀 뒤도 쓰는 중과 같아요
     const stab = Math.max(0, Math.min(100, s.po?.stab ?? 50)) / 100;
     pts = ropeSmooth(pts, stab * ROPE_MAX * k);
     if (o.sigma) { gaussSmooth(pts, Math.max(1, stab * 3), true, 0); smoothPressureCausal(pts); }
-  } else if (o.sigma && !s.sh) { gaussSmooth(pts, o.sigma, s.sv >= 3, FIX_AHEAD); smoothPressure(pts); }
+  } else if (o.sigma && !s.sh) { gaussSmooth(pts, o.sigma, s.sv >= 3, s.sv === 5 ? 99 : FIX_AHEAD); smoothPressure(pts); } // sv 5 = 예전 보정(앞뒤 섞기) + 12/9 고친 것들
   if (o.flat) applyFlatNib(pts, o.flat);
-  return { st, o: s.sv >= 4 ? { ...o, stream: 0 } : o, k, pts };
+  return { st, o: s.sv === 4 ? { ...o, stream: 0 } : o, k, pts };
 }
 // 점검용: 새 획(sv 2·3) 가운데 선 (종이 단위). 쓰는 중 한 점씩 늘려 가며 지나간 자리가 움직이는지 재요 (12/9)
 export function penCenterForTest(s) {
@@ -3109,7 +3109,12 @@ function startPressure(pts) {
   for (let i = 0; i < K; i++) pts[i][2] = Math.max(pts[i][2], m);
 }
 // 끈 당기기 (sv 4): 끈 길이 L(REF 단위)보다 펜이 멀어질 때만 그리는 점이 펜 쪽으로 따라가요. 마지막은 지금 펜 자리
-export const ROPE_MAX = 6; // 보정 100%일 때 끈 길이 (종이 단위 pt). 앱 LUMEN_ROPE_MAX 와 같아요
+export const ROPE_MAX = 6;
+// 손떨림 보정 방식 (12/9 베타 비교): old = 예전(128 이전처럼 앞뒤 점을 섞어 다듬음 · 펜 끝 가까운 점은 쓰는 동안 조금 움직임) = sv 5
+// rope = 끈 당기기(지나간 자리 절대 안 움직임) = sv 4. 새로 쓰는 획부터 바뀌어요. 앱은 inkConfig.stabMode 로 같은 방식으로 그려요
+export const STAB_MODES = [['old', '예전 보정'], ['rope', '끈 당기기']];
+export const stabMode = () => (settings.stabMode === 'rope' ? 'rope' : 'old');
+const newPenSv = () => (stabMode() === 'rope' ? 4 : 5); // 보정 100%일 때 끈 길이 (종이 단위 pt). 앱 LUMEN_ROPE_MAX 와 같아요
 function ropeSmooth(pts, L) {
   if (!(L > 0) || pts.length < 3) return pts;
   let c = pts[0];

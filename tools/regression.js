@@ -2878,8 +2878,22 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (a > 0.001) return `새 획(굵기 ${w} · 보정 ${stab}): 이미 그린 선이 ${a.toFixed(2)} 움직여요`;
       if (w <= 8 && b < 0.05) return `예전 획(sv 3) 계산이 바뀐 것 같아요 (${b.toFixed(2)})`;
     }
+    // 보정 방식 (12/9 베타 비교): 예전(sv 5)은 128 이전(sv 2)만큼 매끄럽고, 끈 당기기(sv 4)도 비슷하게 매끄러워요
+    const rough = (c) => { const r = [c[0]]; let carry = 0; for (let i = 1; i < c.length; i++) { const a = c[i - 1], b = c[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L) continue; let t = 1 - carry; while (t <= L) { r.push([a[0] + (b[0] - a[0]) * t / L, a[1] + (b[1] - a[1]) * t / L]); t += 1; } carry = L - (t - 1); }
+      let q = 0; for (let i = 1; i < r.length - 1; i++) q += Math.hypot(r[i + 1][0] - 2 * r[i][0] + r[i - 1][0], r[i + 1][1] - 2 * r[i][1] + r[i - 1][1]); return q / (r.length - 2); };
+    const Q = []; sd = 11; for (let i = 0; i < 200; i++) { const a = i / 200 * Math.PI * 1.2; Q.push(100 + 40 * Math.cos(a) + jit(), 100 + 40 * Math.sin(a) + jit(), 0.45); }
+    const R = (sv) => rough(I.penCenterForTest({ tool: 'pen', w: 4, ps: 'ball', po: { stab: 100 }, sv, pts: Q }));
+    const r2 = R(2), r5 = R(5), r4 = R(4);
+    if (r5 > r2 * 1.25) return `예전 보정(sv 5)이 128 이전(sv 2)보다 덜 매끄러워요 (${r5.toFixed(3)} · ${r2.toFixed(3)})`;
+    if (r4 > r2 * 1.5) return `끈 당기기(sv 4)가 너무 덜 매끄러워요 (${r4.toFixed(3)} · ${r2.toFixed(3)})`;
+    const St = (await import('../js/store.js')).settings, S0 = St.stabMode;
+    try {
+      St.stabMode = 'old'; if (I.stabMode() !== 'old') return '보정 방식 예전이 안 돼요';
+      St.stabMode = 'rope'; if (I.stabMode() !== 'rope') return '보정 방식 끈 당기기가 안 돼요';
+    } finally { St.stabMode = S0; }
     const src = await (await fetch('js/ink.js', { cache: 'reload' })).text();
-    if (!src.includes('sv: opts?.fix === 4 ? 4 : opts?.fix ? 3 : 2')) return '앱이 fix 4로 넘긴 획이 sv 4가 안 돼요';
+    if (!src.includes('sv: opts?.fix === 4 ? newPenSv() : opts?.fix ? 3 : 2')) return '앱이 fix 4로 넘긴 획이 고른 보정 방식(sv 4·5)이 안 돼요';
+    if (!String(window.__lumenibInkCfg).includes('stabMode: stabMode()')) return '앱에 보정 방식이 안 넘어가요';
     return true;
   });
   await check('온보딩: 5장(환영 · 필기 · 인용 끌어오기 · 예전 노트 · 보관) · 건너뛰기 · 동의해야 로그인 버튼', async () => {

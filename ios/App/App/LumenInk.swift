@@ -332,7 +332,7 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
     // 펜이 막 닿아 점이 하나뿐일 때 (12/9 민정님: 첫 점이 튐): 다듬기 계산은 점 하나면 오른쪽 아래로 (펜 굵기 쯤) 가짜 점을 붙여서
     // 첫 프레임에 늘 대각선 덩어리가 생겼다가 다음 점이 오면 사라졌어요. 새 획은 제자리 점으로 (웹 penPrep 과 같음)
     if s.opts["_c"] != nil, pts.count == 1 { pts.append(SIMD3(pts[0].x + 0.001, pts[0].y, pts[0].z)) }
-    pts = lumenCleanPenEnd(pts, fixed: s.opts["_c"] != nil, v4: (s.opts["_c"] ?? 0) >= 2) // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (웹 cleanPenEnd 와 같음, 11/23)
+    pts = lumenCleanPenEnd(pts, fixed: s.opts["_c"] != nil, v4: s.opts["_c"] == 2) // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (웹 cleanPenEnd 와 같음, 11/23)
     if s.style == .ball { for j in pts.indices { pts[j].z = 0.5 } } // 볼펜은 같은 굵기 (끝 정리에는 실제 힘을 써요)
     if s.style != .ball, !pts.isEmpty, s.opts["_raw"] == nil {
         // 시작 힘 보정 (웹 startPressure 와 같음): 누르는 순간부터 제 굵기로
@@ -341,7 +341,7 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
         for i in 0..<K { m = max(m, pts[i].z) }
         for i in 0..<K { pts[i].z = max(pts[i].z, m) }
     }
-    let v4 = (s.opts["_c"] ?? 0) >= 2
+    let v4 = s.opts["_c"] == 2 // _c: 1 = sv 3 · 2 = sv 4 끈 당기기 · 3 = sv 5 예전 보정(앞뒤 섞기)
     if v4, s.opts["_raw"] == nil {
         // 새 획(sv 4, 12/9): 끈 당기기 보정 + 지나온 점만 보는 다듬기 (웹 penPrep sv 4 와 같음). 지나간 자리는 다시 계산하지 않아요
         let stab = max(0, min(100, s.opts["stab"] ?? 50)) / 100
@@ -352,7 +352,7 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
     if !v4, o.sigma >= 0.5, pts.count >= (tipToo ? 2 : 3) {
         // 지나온 점을 앞뒤로 고르게 다듬기 (웹 gaussSmooth 와 같음)
         // 새 획(_c, 12/9): 앞쪽은 2점까지만 섞어서 펜 끝 2점 뒤부터는 자리가 다시 안 움직여요 (웹 gaussSmooth fixed 와 같음)
-        let n = pts.count, R = Int(ceil(o.sigma * 2)), src = pts, fixed = s.opts["_c"] != nil, ahead = (s.opts["_c"] ?? 0) >= 2 ? 0 : 2 // _c 2 = sv 4: 앞쪽 점은 안 봐요 (12/9 보정 0인데 앞 글씨가 움직임)
+        let n = pts.count, R = Int(ceil(o.sigma * 2)), src = pts, fixed = s.opts["_c"] != nil, ahead = s.opts["_c"] == 3 ? R : 2 // _c 2 = sv 4: 앞쪽 점은 안 봐요 (12/9 보정 0인데 앞 글씨가 움직임)
         for i in 1..<(tipToo ? n : n - 1) {
             let r = min(R, i, n - 1 - i), a = fixed ? min(R, i) : r, b = fixed ? min(ahead, n - 1 - i) : r
             var sx = 0.0, sy = 0.0, sw = 0.0
@@ -971,6 +971,7 @@ struct WebInkConfig {
     var hlAlpha: CGFloat = 0.42
     var hlStab: Double = 60    // 형광펜 손떨림 보정 (웹 settings.hlStab)
     var penLog = false         // 펜 입력 기록 (12/9 베타 점검)
+    var stabMode = "old"     // 손떨림 보정 방식 (12/9 베타 비교): old = 예전(sv 5) · rope = 끈 당기기(sv 4)
     var penTrim = "both"       // 펜 끝 처리 (12/8 베타 점검): off · weak · tail · both. 이 값을 안 보내는 옛 웹(실제 사이트)은 그 웹처럼 both
     var scale: CGFloat = 1     // 웹 종이 배율 (종이 단위 → 화면)
     var area: CGRect = .zero   // 필기할 수 있는 곳 (웹 화면 좌표)
@@ -989,6 +990,7 @@ struct WebInkConfig {
         relay = t == "eraser" || t == "lasso" // 형광펜은 다시 앱이 바로 그려요 (펜처럼 매끄럽게, 11/23). 곱하기로 글씨 밑에 깔리는 모습은 같게
         hlStab = b["hlStab"] as? Double ?? 60
         penTrim = b["penTrim"] as? String ?? "both"
+        stabMode = b["stabMode"] as? String ?? "old"
         penLog = b["penLog"] as? Bool ?? false
         color = b["color"] as? String ?? color
         width = b["width"] as? Double ?? width
@@ -1198,7 +1200,7 @@ final class WebInkOverlay: UIView {
     private var shapeLine = false, shapeBase: [SIMD3<Double>] = [], shapeC = CGPoint.zero, shapeRef = CGPoint.zero
     private var shapeOpen: [CGPoint]? = nil, shapeMerge: Double = 14, shapeRot: Double = 0, shapeJoined = false
     // _c: 펜이 지나간 자리를 고정해 그려요 (12/9, 웹 sv 3 과 같음). 웹에는 획마다 fix 로 알려요
-    private var drawOpts: [String: Double] { shaped ? config.opts.merging(["_raw": 1]) { a, _ in a } : config.opts.merging(["_c": 2]) { a, _ in a } }
+    private var drawOpts: [String: Double] { shaped ? config.opts.merging(["_raw": 1]) { a, _ in a } : config.opts.merging(["_c": config.stabMode == "rope" ? 2 : 3]) { a, _ in a } }
     private func armHold(_ p: CGPoint) {
         holdAnchor = p
         holdTimer?.invalidate()
@@ -1990,7 +1992,7 @@ final class NoteInkView: UIView {
             let keys = ["ball", "fountain", "brush"]
             let style = LumenPenStyle(rawValue: keys.firstIndex(of: d.ps) ?? 0) ?? .ball
             var opts = d.po
-            if d.sh { opts["_raw"] = 1 } else if d.sv >= 4 { opts["_c"] = 2 } else if d.sv >= 3 { opts["_c"] = 1 } // 지나간 자리 고정 획 (12/9)
+            if d.sh { opts["_raw"] = 1 } else if d.sv == 4 { opts["_c"] = 2 } else if d.sv >= 5 { opts["_c"] = 3 } else if d.sv >= 3 { opts["_c"] = 1 } // 지나간 자리 고정 획 (12/9)
             let st = LumenStroke(tool: .pen, style: style, opts: opts, color: d.color, width: d.w * k, pts: flat)
             l.path = lumenPenPath(st, live: false)
             l.fillColor = color.cgColor; l.strokeColor = nil
