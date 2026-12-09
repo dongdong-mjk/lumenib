@@ -1269,6 +1269,20 @@ export class Paper {
     // 두 손가락 스크롤이 시작되면 손가락으로 쓰던 획은 버려요
     this._cancels.push(() => { if (cur && cur.touch && cur.kind !== 'erase') { const hl = cur.s?.tool === 'hl'; cur = null; if (hl) this.drawPage(page); else this.clearLive(page, false); } });
 
+    // 올가미 선택 중 손가락으로 종이를 톡 누르면 선택 해제 (12/9 민정님: 펜슬로만 풀렸어요). 선택 상자 안을 누르거나 끌어 스크롤하면 그대로
+    let fTap = null;
+    c.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') return; if (!e.isPrimary) { fTap = null; return; } if (this.selection) fTap = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId }; }, { passive: true });
+    c.addEventListener('pointerup', (e) => {
+      const f = fTap; fTap = null;
+      if (!f || e.pointerId !== f.id || !this.selection || this._pan || this._selOp) return;
+      if (Math.hypot(e.clientX - f.x, e.clientY - f.y) > 10 || e.timeStamp - f.t > 400) return; // 끌기·길게 누르기는 아니에요
+      if (e.target !== c && e.target.tagName !== 'CANVAS') return; // 종이 위 단추·메뉴는 그쪽이
+      const [x, y] = this.toLocal(page, e), sel = this.selection;
+      if (sel.page === page.i && (inBox(sel.box, x, y) || (sel.poly && pip(sel.poly, x, y)))) return;
+      this.clearSelection();
+    }, { passive: true });
+    c.addEventListener('pointercancel', () => { fTap = null; }, { passive: true });
+
     c.addEventListener('pointerdown', (e) => {
       if (!accept(e) || e.button > 0) return;
       if (e.target !== c && e.target.tagName !== 'CANVAS') return; // 종이 위 단추·메뉴는 그쪽이

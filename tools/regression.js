@@ -378,6 +378,29 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     tool('pen'); await settle();
     return true;
   });
+  await check('올가미 선택 중 손가락 톡으로 해제(12/9 민정님): 빈 곳 톡 = 해제 · 손가락 끌기·두 손가락·상자 안·메뉴는 그대로 · 손가락 톡으로 붙여넣기는 안 함', async () => {
+    const P = window.__lumenibPaper, c = base(0), r = c.getBoundingClientRect();
+    const T = (type, x, y, o = {}) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: o.id ?? 31, isPrimary: o.primary ?? true, clientX: r.left + x, clientY: r.top + y, pressure: 0.5 }));
+    const tap = (x, y) => { T('pointerdown', x, y); T('pointerup', x, y); };
+    tool('pen'); await settle(); stroke(line(80, 310, 300, 310)); await settle(); // 고를 글씨
+    tool('lasso'); await settle();
+    const sel = async () => { stroke(box(150, 280, 230, 340)); await settle(); return !!P.selection; };
+    if (!(await sel())) return '선택 안 됨';
+    T('pointerdown', 600, 900); T('pointermove', 600, 960); T('pointerup', 600, 960); await settle();
+    if (!P.selection) return '손가락으로 끌었는데(스크롤) 선택이 풀렸어요';
+    T('pointerdown', 600, 900); T('pointerdown', 650, 900, { id: 32, primary: false }); T('pointerup', 650, 900, { id: 32, primary: false }); T('pointerup', 600, 900); await settle();
+    if (!P.selection) return '두 손가락으로 눌렀는데 선택이 풀렸어요';
+    const b = P.selection.box, s = P.scale; tap(((b[0] + b[2]) / 2) * s, ((b[1] + b[3]) / 2) * s); await settle();
+    if (!P.selection) return '선택 상자 안을 톡 했는데 풀렸어요';
+    const mb = $('.lasso-menu button'); if (mb) { const mr = mb.getBoundingClientRect(); mb.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', pointerId: 31, isPrimary: true, clientX: mr.left + 2, clientY: mr.top + 2 })); }
+    if (!P.selection) return '메뉴를 눌렀는데 선택이 풀렸어요';
+    tap(600, 900); await settle();
+    if (P.selection || $('.lasso-menu:not([data-paste="1"])')) return '빈 곳을 손가락으로 톡 했는데 선택이 안 풀려요';
+    const n0 = P.note.pages[0].strokes.length; tap(600, 900); await settle();
+    if (P.note.pages[0].strokes.length !== n0) return '손가락 톡이 붙여넣기를 해요';
+    tool('pen'); await settle();
+    return true;
+  });
   await check('올가미 색상휠(12/7): 같은 종류에 색이 섞이면 미리보기가 색상휠 · 색을 고르면 그 종류 전부 그 색 · 한 색이면 휠 없음', async () => {
     const P = window.__lumenibPaper;
     const tap = (b) => b?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
