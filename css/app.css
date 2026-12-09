@@ -1380,6 +1380,11 @@ button.st-row:active { background: var(--bg-hover); }
 .bp-bar-btns { display: flex; gap: 8px; }
 .bp-bar-btns .btn { flex: 1; }
 .bp-bar-btns .bp-bar-cancel { flex: none; }
+/* 버튼 셋(12/9): 취소는 네모 아이콘 버튼 · 글자 버튼은 남은 폭을 나눠요(글자 길이만큼). 넘치면 짧은 이름으로 바꿔요(biblepanel) */
+.bp-bar-btns .bp-bar-x { width: 48px; padding: 0; display: grid; place-items: center; }
+.bp-bar-btns .bp-bar-x svg { width: 24px; height: 24px; }
+.bp-bar-btns .bp-bar-ok { min-width: 0; white-space: nowrap; overflow: hidden; }
+.bp-bar-btns:has(.bp-bar-x) .bp-bar-ok { flex: 1 1 auto; padding: 0 14px; }
 .bp-has-bar .bp-body { padding-bottom: 112px; } /* 막대에 마지막 절이 가리지 않게 */
 
 /* ---------- 인용 제목 누르면 성경으로 (12/3 피그마 T5.인용구 누르면 이동) ---------- */

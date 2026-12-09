@@ -2708,9 +2708,9 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       const ref = B.refText(sel, true);
       if (!main.passages.length) return [
         { label: '인용으로 넣기', kind: 'outline', onClick: (s) => insertCite(s) },
-        { label: `${ref} 본문으로 넣기`, onClick: (s) => setPassage(s) },
+        { label: `${ref} 본문으로 넣기`, short: '본문으로 넣기', onClick: (s) => setPassage(s) },
       ];
-      return [{ label: `${ref} 노트에 넣기`, onClick: (s) => insertCite(s) }];
+      return [{ label: `${ref} 노트에 넣기`, short: '노트에 넣기', onClick: (s) => insertCite(s) }];
     },
     backPill: (b, c) => {
       const p = main.passages[0];
@@ -3570,8 +3570,8 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     if (!pe) return null;
     const r = sel ? B.refText(sel, true) : '';
     return pe.mode === 'range'
-      ? { hint: '앞뒤 구절을 눌러 범위를 늘리거나 줄여요', label: sel ? `${r}${josaRo(r)} 바꾸기` : '구절을 골라주세요', disabled: !sel, onCancel: () => endPassageEdit(false), onOk: () => endPassageEdit(true) }
-      : { hint: '추가할 본문을 골라주세요.', label: sel ? `${r} 추가` : '본문 추가', disabled: !sel, onCancel: () => endPassageEdit(false), onOk: () => endPassageEdit(true) };
+      ? { hint: '앞뒤 구절을 눌러 범위를 늘리거나 줄여요', label: sel ? `${r}${josaRo(r)} 바꾸기` : '구절을 골라주세요', short: sel ? '바꾸기' : undefined, disabled: !sel, onCancel: () => endPassageEdit(false), onOk: () => endPassageEdit(true) }
+      : { hint: '추가할 본문을 골라주세요.', label: sel ? `${r} 추가` : '본문 추가', short: '본문 추가', disabled: !sel, onCancel: () => endPassageEdit(false), onOk: () => endPassageEdit(true) };
   }
   let peSeq = 0;
   async function drawPE() {

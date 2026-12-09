@@ -2919,6 +2919,41 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     if (!String(window.__lumenibInkCfg).includes('stabMode: stabMode()')) return '앱에 보정 방식이 안 넘어가요';
     return true;
   });
+  await check('성경 아래 막대 버튼 셋(12/9 민정님: 넘쳐요): 취소는 아이콘(✕, 이름 \'취소\') · 버튼이 막대 밖으로 안 나가고 글자도 안 잘림(긴 범위도) · 두 개면 글자 취소', async () => {
+    const S = await import('../js/store.js'), W = wait;
+    const nid = S.newNote({ date: '2026-12-09', title: '막대 점검', passages: [] }).id;
+    try {
+      window.__lumenibGo?.('note', { noteId: nid }); await W(1500);
+      const fits = (tag) => {
+        const box = $('.bp-bar-btns')?.getBoundingClientRect(), panel = $('.bp-bar')?.getBoundingClientRect();
+        if (!box) return tag + ': 아래 막대가 없어요';
+        for (const b of $$('.bp-bar-btns .btn')) { const r = b.getBoundingClientRect();
+          if (r.right > panel.right - 11 || r.left < panel.left + 11) return `${tag}: '${b.textContent || b.getAttribute('aria-label')}' 버튼이 막대 밖으로 나가요`;
+          if (b.scrollWidth > b.clientWidth + 1) return `${tag}: '${b.textContent}' 글자가 잘려요`; }
+        return '';
+      };
+      const vs = $$('.bible-panel .verse, .bp-body .verse'); if (vs.length < 20) return '성경 구절이 안 보여요';
+      vs[0].click(); await W(400);
+      const x = $('.bp-bar-x');
+      if (!x || x.getAttribute('aria-label') !== '취소' || !x.querySelector('svg') || x.textContent.trim()) return '버튼이 셋인데 취소가 아이콘이 아니에요';
+      const xr = x.getBoundingClientRect(), okr = $('.bp-bar-ok').getBoundingClientRect();
+      if (Math.round(xr.width) !== Math.round(xr.height) || Math.abs(xr.height - okr.height) > 0.5 || xr.width < 44) return '취소 아이콘 버튼이 옆 버튼과 같은 높이의 네모(44 이상)가 아니에요 ' + [xr.width, xr.height, okr.height];
+      if ($$('.bp-bar-ok').length !== 2) return '버튼이 셋이 아니에요';
+      let f = fits('창 1:1'); if (f) return f;
+      vs[vs.length - 1].click(); await W(400); // 긴 범위
+      f = fits('긴 범위'); if (f) return f;
+      // 가장 좁은 판 (iPad mini 가로 ≈ 360): 판 폭을 줄이고 다시 골라요
+      const pnl = $('.bible-panel'); pnl.style.setProperty('--bp-w', '340px'); await W(350);
+      try {
+        $('.bp-bar-x').click(); await W(300); vs[0].click(); await W(300); vs[vs.length - 1].click(); await W(400);
+        f = fits('좁은 판 340 · 긴 범위'); if (f) return f;
+      } finally { pnl.style.removeProperty('--bp-w'); }
+      await W(350);
+      $('.bp-bar-x').click(); await W(300);
+      if ($('.bp-bar-btns')) return '취소 아이콘을 눌러도 선택이 안 풀려요';
+      return true;
+    } finally { window.__lumenibGo?.('home'); await W(400); S.deleteNote(nid); }
+  });
   await check('온보딩: 5장(환영 · 필기 · 인용 끌어오기 · 예전 노트 · 보관) · 건너뛰기 · 동의해야 로그인 버튼', async () => {
     const W = wait;
     const ob0 = S.settings.onboarded;
