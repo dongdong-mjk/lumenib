@@ -164,6 +164,7 @@ button { font: inherit; letter-spacing: inherit; color: inherit; background: non
 input { font: inherit; letter-spacing: inherit; color: inherit; -webkit-user-select: text; user-select: text; }
 svg { display: block; }
 .num { font-variant-numeric: tabular-nums; letter-spacing: 0; } /* 12/8: 숫자도 원티드 산스 (Outfit은 홈 읽기 그래프 숫자만) */
+/* 12/9 민정님(홈 최근 노트 날짜만 숫자 모양이 달라요): 날짜는 .num(고정폭 숫자)을 안 써요. 고정폭 숫자는 원티드 산스에서 1·2 모양이 달라져서, 노트 탭 날짜처럼 보통 숫자로 */
 #app { height: 100%; }
 
 /* ---------- 스플래시 ---------- */

@@ -2919,6 +2919,18 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     if (!String(window.__lumenibInkCfg).includes('stabMode: stabMode()')) return '앱에 보정 방식이 안 넘어가요';
     return true;
   });
+  await check('홈 최근 노트 날짜 숫자(12/9 민정님): 카드의 다른 글자·노트 탭 날짜와 같은 글꼴 · 고정폭 숫자 아님', async () => {
+    window.__lumenibGo?.('home'); await wait(800);
+    const c = $('.recent-card'); if (!c) return true; // 노트가 없으면 볼 게 없어요
+    const d = [...c.querySelectorAll('.meta span')].find((e) => /\d/.test(e.textContent)), r = c.querySelector('.ref');
+    if (!d) return '최근 노트 카드에 날짜가 없어요';
+    const sd = getComputedStyle(d), sr = getComputedStyle(r);
+    if (sd.fontFamily !== sr.fontFamily) return '날짜 글꼴이 카드 다른 글자와 달라요: ' + sd.fontFamily;
+    if (/tabular/.test(sd.fontVariantNumeric)) return '날짜가 고정폭 숫자예요 (숫자 모양이 달라 보여요)';
+    const src = await (await fetch('js/app.js', { cache: 'reload' })).text();
+    if (/class="meta num"|<span class="num">\$\{fmtFull/.test(src)) return '다른 날짜(본문 고르기 예전 노트 · 설교 정보)도 고정폭 숫자예요';
+    return true;
+  });
   await check('성경 아래 막대 버튼 셋(12/9 민정님: 넘쳐요): 취소는 아이콘(✕, 이름 \'취소\') · 버튼이 막대 밖으로 안 나가고 글자도 안 잘림(긴 범위도) · 두 개면 글자 취소', async () => {
     const S = await import('../js/store.js'), W = wait;
     const nid = S.newNote({ date: '2026-12-09', title: '막대 점검', passages: [] }).id;

@@ -470,7 +470,7 @@ function Home({ highlight } = {}) {
         return `<button class="recent-card ${n.id === highlight ? 'new' : ''}" data-note="${n.id}">
           <span class="ref">${esc(refList(n))}</span>
           <span class="ttl">${esc(n.title || '제목 없음')}</span>
-          <span class="meta num">${catBadge(S.categoryOf(n))}<span>${mixedYears ? fmtShort(n.date) : fmtMD(n.date)}</span>${n.preacher ? `<i></i><span>${esc(n.preacher)}</span>` : ''}</span></button>`;
+          <span class="meta">${catBadge(S.categoryOf(n))}<span>${mixedYears ? fmtShort(n.date) : fmtMD(n.date)}</span>${n.preacher ? `<i></i><span>${esc(n.preacher)}</span>` : ''}</span></button>`;
       }).join('')}</div>
     </section>
   </div></div>`;
@@ -2318,7 +2318,7 @@ function Pick(arg = {}) {
           <div class="pick-verses">${g.map((p, k) => p.text.map((v, j) => `<div><span class="vn">${v.n}</span><span class="vt">${esc(v.t)}</span></div>`).join('')).join('')}</div>`; }).join('<div style="height:16px"></div>')}
         ${bp.selections.length ? `<div><button class="pick-addmore" data-act="addmore">${icon.plus.replace('width="24" height="24"', 'width="16" height="16"')}본문 추가</button></div>` : ''}
         ${others.length ? `<div class="pick-sub">이 본문이 포함된 노트 ${others.length}개</div>
-          <div class="note-cards">${others.map((n) => `<button class="note-card" data-old="${n.id}"><div class="meta num">${fmtShort(n.date)} · ${esc(refList(n))} · ${esc(n.preacher || '')}</div><div class="ttl">${esc(n.title || '제목 없음')} →</div></button>`).join('')}</div>` : ''}
+          <div class="note-cards">${others.map((n) => `<button class="note-card" data-old="${n.id}"><div class="meta">${fmtShort(n.date)} · ${esc(refList(n))} · ${esc(n.preacher || '')}</div><div class="ttl">${esc(n.title || '제목 없음')} →</div></button>`).join('')}</div>` : ''}
       </div>
       <div class="pick-foot">
         <button class="paper-select" data-act="paper"><span class="paper-thumb ${st.paper}"></span>${PAPERS.find((p) => p[0] === st.paper)[1]} <svg width="12" height="16" viewBox="0 0 12 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m3 6 3-3 3 3M3 10l3 3 3-3"/></svg></button>
@@ -2396,7 +2396,7 @@ function infoHTML(info, open, readonly = false) {
   return `<div class="info">
     <button class="info-head" data-act="info">${open ? '설교 정보' : summary}${open ? icon.chevUp : icon.chevDown}</button>
     ${open ? `<div class="info-fields">
-      <div class="field"><label>날짜</label><div class="date-show"><span class="num">${fmtFull(info.date)}</span>${icon.calendar.replace('width="24" height="24"', 'width="20" height="20"')}${readonly ? '' : `<input type="date" value="${info.date}" data-f="date">`}</div></div>
+      <div class="field"><label>날짜</label><div class="date-show"><span>${fmtFull(info.date)}</span>${icon.calendar.replace('width="24" height="24"', 'width="20" height="20"')}${readonly ? '' : `<input type="date" value="${info.date}" data-f="date">`}</div></div>
       <div class="field"><label>설교 제목</label><input data-f="title" placeholder="입력(선택)" value="${esc(info.title)}" ${readonly ? 'readonly' : ''}></div>
       <div class="field"><label>설교자</label><input data-f="preacher" placeholder="입력(선택)" value="${esc(info.preacher)}" ${readonly ? 'readonly' : ''}></div>
       <div class="field cat-field"><label>분류</label><div class="cat-row${readonly ? ' ro' : ''}">${catRowHTML(info, readonly)}</div></div>
