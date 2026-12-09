@@ -3798,8 +3798,16 @@ function appCan(feature) {
   return false;
 }
 let updateShown = false;
+// 새 빌드를 받을 수 있는 기기인지 (12/9: iPad 7처럼 iPadOS 27을 못 받는 기기는 132를 설치할 수 없어서 안내를 안 띄워요)
+// 앱 71부터는 iPadOS 27 이상에서만 설치돼요(최소 지원 버전) → 71 이상이면 이미 27 이상. 그보다 옛 앱은 앱이 알려 준 iPadOS 버전으로(없으면 모름 = 안 띄움)
+const APP_MIN_OS = 27, APP_OS_SINCE = 71;
+function canGetNewBuild() {
+  if (appBuild() >= APP_OS_SINCE) return true;
+  const m = /iPadOS (\d+)/.exec(window.__lumenibDevice || '');
+  return !!m && +m[1] >= APP_MIN_OS;
+}
 function checkMinBuild(min = MIN_APP_BUILD) {
-  if (updateShown || appBuild() >= min) return false;
+  if (updateShown || appBuild() >= min || !canGetNewBuild()) return false;
   updateShown = true; // 켤 때 한 번만
   setTimeout(updateNotice, 600); track('app_update_notice');
   return true;

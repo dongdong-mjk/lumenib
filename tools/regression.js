@@ -1654,6 +1654,16 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (U.appBuild() !== 132 || U.checkMinBuild()) return '132 앱에 지금 기준(132)으로 안내가 떠요';
       window.__lumenibVersion = '1.0 (116)'; U.reset();
       if (!U.checkMinBuild()) return '116 앱에 업데이트 안내가 안 떠요 (기준 132)';
+      // iPadOS 27을 못 받는 옛 기기(iPad 7 · 앱 49)는 132를 설치할 수 없어서 안내 안 함 · 옛 앱이라도 기기가 27 이상이면 안내
+      const d0 = window.__lumenibDevice;
+      try {
+        window.__lumenibVersion = '1.0 (49)'; window.__lumenibDevice = undefined; U.reset();
+        if (U.checkMinBuild()) return 'iPadOS를 모르는 옛 앱(49)에 업데이트 안내가 떠요 (iPad 7은 132를 못 받아요)';
+        window.__lumenibDevice = 'iPad7,11 · iPadOS 18.7'; U.reset();
+        if (U.checkMinBuild()) return 'iPadOS 18 기기에 업데이트 안내가 떠요';
+        window.__lumenibDevice = 'iPad13,16 · iPadOS 27.1'; U.reset();
+        if (!U.checkMinBuild()) return 'iPadOS 27 기기의 옛 앱(49)에 업데이트 안내가 안 떠요';
+      } finally { window.__lumenibDevice = d0; }
       window.__lumenibVersion = '1.0 (104)'; U.reset();
       if (!U.checkMinBuild(105)) return '104 앱에 기준 105면 안내가 떠야 해요';
       await wait(700);
