@@ -3,7 +3,7 @@
 import { icon, esc, toast, toastAction, copyText, firstCho, todayISO, fmtFull, fmtShort, fmtMD, fmtHomeTitle } from './util.js';
 import * as B from './bible.js';
 import * as S from './store.js';
-import { Paper, tool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE, MODERN_WEBKIT, PEN_TRIM, penTrim } from './ink.js';
+import { Paper, tool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE, MODERN_WEBKIT, PEN_TRIM, penTrim, STAB_MODES, stabMode } from './ink.js';
 import { BiblePanel, trBase, trCmp, trChipHTML, trMenuItems, pickTr, verseBodyHTML, nextVerseSel, absV, relV } from './biblepanel.js';
 // 역본 메뉴 (12/8): 웹 메뉴로 띄워요 (기본 역본 · 대조 역본 머리글과 부제가 있어서). 고르면 onDone()
 function openTrMenu(anchor, onDone) { openMenu(anchor, trMenuItems(), (id) => { if (pickTr(id)) { track('tr_' + id.replace(':', '_')); onDone(); } }); }
@@ -1427,6 +1427,7 @@ function SettingsScreen(arg = {}) {
           stRow({ act: 'go-licenses', title: '오픈소스 라이선스', chev: true }),
         ])
         + (IS_BETA ? betaGroup([
+          stRow({ act: 'stab-mode', title: '손떨림 보정 방식', sub: stabMode() === 'rope' ? '끈 당기기: 지나간 글씨는 안 움직이고, 세게 하면 선 끝이 펜을 살짝 늦게 따라와요. 눌러서 바꿔요.' : '예전 보정: 128 이전처럼 앞뒤 점을 섞어 다듬어요. 펜 끝 가까운 곳은 쓰는 동안 조금 움직여요. 눌러서 바꿔요.', value: STAB_MODES.find((x) => x[0] === stabMode())[1] }),
           stRow({ act: 'go-pentrim', title: '펜 끝 처리', value: PEN_TRIM.find((x) => x[0] === penTrim())[1], chev: true }),
           // 펜 입력 기록 (12/9): 실제 펜슬 점을 모아 파일로 보내면, 시뮬레이터에서 똑같이 다시 그려 원인을 재요 (앱 129~)
           ...(C.isNativeApp() && appBuild() >= 129 ? [
@@ -1523,6 +1524,7 @@ function SettingsScreen(arg = {}) {
     on('go-books', () => { st.pick.clear(); goPage('reading-books'); });
     on('go-pencil', () => goPage('pencil'));
     on('go-pentrim', () => goPage('pentrim'));
+    on('stab-mode', () => { S.settings.stabMode = stabMode() === 'rope' ? 'old' : 'rope'; S.saveSettings(); window.__lumenibInkCfg?.(); track('beta_stab_mode_' + S.settings.stabMode); render(); });
     ['terms', 'privacy', 'bible', 'licenses'].forEach((k) => on('go-' + k, () => goPage(k)));
     on('login', () => { closeFn(); openLogin(); });
     on('inquiry', () => openInquiryMail());
@@ -2313,7 +2315,7 @@ function Pick(arg = {}) {
         <button class="link-more" data-act="nopassage">본문 없이 먼저 쓰기 ${icon.arrowRight.replace('width="24" height="24"', 'width="18" height="18"')}</button>` : `
       <div class="pick-body">
         ${B.groupRefs(texts).map((g) => { const i0 = texts.indexOf(g[0]); return `<div class="pick-ref">${esc(B.groupText(g))} <button class="x-btn" data-rm="${i0}" data-rmn="${g.length}" aria-label="빼기">${icon.x.replace('width="24" height="24"', 'width="14" height="14"')}</button></div>
-          <div class="pick-verses">${g.map((p, k) => p.text.map((v, j) => `<div><span class="vn">${k && !j ? `${p.ch}:${v.n}` : v.n}</span><span class="vt">${esc(v.t)}</span></div>`).join('')).join('')}</div>`; }).join('<div style="height:16px"></div>')}
+          <div class="pick-verses">${g.map((p, k) => p.text.map((v, j) => `<div><span class="vn">${v.n}</span><span class="vt">${esc(v.t)}</span></div>`).join('')).join('')}</div>`; }).join('<div style="height:16px"></div>')}
         ${bp.selections.length ? `<div><button class="pick-addmore" data-act="addmore">${icon.plus.replace('width="24" height="24"', 'width="16" height="16"')}본문 추가</button></div>` : ''}
         ${others.length ? `<div class="pick-sub">이 본문이 포함된 노트 ${others.length}개</div>
           <div class="note-cards">${others.map((n) => `<button class="note-card" data-old="${n.id}"><div class="meta num">${fmtShort(n.date)} · ${esc(refList(n))} · ${esc(n.preacher || '')}</div><div class="ttl">${esc(n.title || '제목 없음')} →</div></button>`).join('')}</div>` : ''}
@@ -3158,6 +3160,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       hlAlpha: S.settings.hlAlpha, hlStab: S.settings.hlStab, scale: p?.scale || 1,
       penLog: !!S.settings.penLog, // 펜 입력 기록 (12/9 베타 점검, 앱 129~)
       penTrim: penTrim(), // 펜 끝 처리 (12/8 베타 점검): 앱도 웹과 같은 단계로 삐침을 빼요
+      stabMode: stabMode(), // 손떨림 보정 방식 (12/9 베타 비교): 앱이 쓰는 중에도 같은 방식으로 그려요 (앱 132~)
       eraserR: ERASER_SIZES[tool.eraserSize], eraserMode: tool.eraserMode,
       // 종이 위 버튼·메뉴 자리: 앱이 그리는 글씨가 그 위를 덮지 않게 비워요 (보이는 것만, 둥근 정도 포함)
       // 인용 아이콘(옮기기 · 빼기 · 너비 손잡이)은 버튼 전체가 아니라 아이콘 모양 자리만 비워요: 버튼 바탕이 없어서 그 둘레 글씨는 보여요 (11/26)

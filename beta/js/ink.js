@@ -602,7 +602,7 @@ export class Paper {
       if (c.w) { el.style.right = 'auto'; el.style.width = c.w + 'px'; } // 너비를 바꾼 인용 (세로는 내용만큼)
       if (c.x != null) el.style.left = c.x + 'px';
       citeEls.set(c, el);
-      el.innerHTML = `<h5>${esc(refText(c))}${trTag(c)}</h5>${(c.text || []).map((v) => `<div class="row"><span class="vn${String(v.n).includes(':') ? ' vn-ch' : ''}">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}`;
+      el.innerHTML = `<h5>${esc(refText(c))}${trTag(c)}</h5>${(c.text || []).map((v) => `<div class="row"><span class="vn">${String(v.n).split(':').pop()}</span><span>${esc(v.t)}</span></div>`).join('')}`;
       page.inner.appendChild(el);
       if (!this.readonly) this.addCiteHandle(page, c, el);
     });
@@ -1269,6 +1269,20 @@ export class Paper {
     // 두 손가락 스크롤이 시작되면 손가락으로 쓰던 획은 버려요
     this._cancels.push(() => { if (cur && cur.touch && cur.kind !== 'erase') { const hl = cur.s?.tool === 'hl'; cur = null; if (hl) this.drawPage(page); else this.clearLive(page, false); } });
 
+    // 올가미 선택 중 손가락으로 종이를 톡 누르면 선택 해제 (12/9 민정님: 펜슬로만 풀렸어요). 선택 상자 안을 누르거나 끌어 스크롤하면 그대로
+    let fTap = null;
+    c.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') return; if (!e.isPrimary) { fTap = null; return; } if (this.selection) fTap = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId }; }, { passive: true });
+    c.addEventListener('pointerup', (e) => {
+      const f = fTap; fTap = null;
+      if (!f || e.pointerId !== f.id || !this.selection || this._pan || this._selOp) return;
+      if (Math.hypot(e.clientX - f.x, e.clientY - f.y) > 10 || e.timeStamp - f.t > 400) return; // 끌기·길게 누르기는 아니에요
+      if (e.target !== c && e.target.tagName !== 'CANVAS') return; // 종이 위 단추·메뉴는 그쪽이
+      const [x, y] = this.toLocal(page, e), sel = this.selection;
+      if (sel.page === page.i && (inBox(sel.box, x, y) || (sel.poly && pip(sel.poly, x, y)))) return;
+      this.clearSelection();
+    }, { passive: true });
+    c.addEventListener('pointercancel', () => { fTap = null; }, { passive: true });
+
     c.addEventListener('pointerdown', (e) => {
       if (!accept(e) || e.button > 0) return;
       if (e.target !== c && e.target.tagName !== 'CANVAS') return; // 종이 위 단추·메뉴는 그쪽이
@@ -1312,7 +1326,7 @@ export class Paper {
       if (cur && e.pointerType === 'touch') return;
       if (t === 'pen' || t === 'hl') {
         const s = t === 'pen'
-          ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: 3, pts: [x, y, pr] }
+          ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: newPenSv(), pts: [x, y, pr] }
           : { tool: 'hl', color: HL_COLORS[tool.hlColor], w: HL_SIZES[tool.hlSize], a: settings.hlAlpha, st: settings.hlStab, pts: [x, y, 0.5] };
         cur = { kind: 'draw', s };
         this.drawLive(page, s);
@@ -2431,7 +2445,7 @@ export class Paper {
     const [x0, y0, p0] = loc(pts[0]);
     const shaped = !!opts?.shape;
     const s = tool.type === 'pen'
-      ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: opts?.fix ? 3 : 2, pts: [x0, y0, p0] }
+      ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: opts?.fix === 4 ? newPenSv() : opts?.fix ? 3 : 2, pts: [x0, y0, p0] }
       : { tool: 'hl', color: HL_COLORS[tool.hlColor], w: HL_SIZES[tool.hlSize], a: settings.hlAlpha, st: settings.hlStab, pts: [x0, y0, 0.5] };
     for (let i = 1; i < pts.length; i++) {
       const [x, y, pr] = loc(pts[i]);
@@ -2647,7 +2661,7 @@ function drawStroke(ctx, s, live = false) {
   if (s.sv) {
     // 만년필·붓펜(새 획): 굵기가 바뀌는 짧은 마디(두 원을 잇는 모양)를 겹쳐 하나로 칠해요.
     // 테두리를 한 줄로 따라가는 방식은 좁게 돌 때 꼬여서 떨렸어요. 쓰는 중과 뗀 뒤가 같은 계산이에요 (11/23, 앱 lumenCapsulePath 와 같음)
-    const path = capsulePath(getStrokePoints(pts, strokeOpts(o, live, true, s.sv >= 3)), o, k, s.sv >= 3);
+    const path = capsulePath(getStrokePoints(pts, strokeOpts(o, live, true, s.sv >= 3)), o, k, s.sv === 4 ? 2 : s.sv >= 3);
     if (key) _penPath.set(s, { key, path });
     ctx.fillStyle = s.color; ctx.fill(path);
     return;
@@ -2700,7 +2714,7 @@ function passagesHTML(items) {
     if (it.slot) return '<div class="pe-slot">왼쪽 성경에서 추가할 구절을 골라주세요</div>';
     const title = g.length > 1 ? groupText(g.map((i) => items[i].p)) : refText(it.p);
     return `<h4 data-pi="${g[0]}" data-pn="${g.length}"><span class="pb-t">${esc(title)}</span>${trTag(it.p)}</h4>
-        ${g.map((i, k) => `<div class="passage-verses${items[i].dash ? ' pe-dash' : ''}${k ? ' pv-join' : ''}">${(items[i].p.text || []).map((v, j) => `<div class="row">${k && !j ? `<span class="vn vn-ch">${items[i].p.ch}:${v.n}</span>` : `<span class="vn">${v.n}</span>`}<span>${esc(v.t)}</span></div>`).join('')}</div>`).join('')}`;
+        ${g.map((i, k) => `<div class="passage-verses${items[i].dash ? ' pe-dash' : ''}${k ? ' pv-join' : ''}">${(items[i].p.text || []).map((v, j) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}</div>`).join('')}`;
   }).join('<div style="height:14px"></div>');
 }
 const citeRs = new WeakMap();
@@ -3061,12 +3075,19 @@ function penPrep(s) {
   // 펜이 막 닿아 점이 하나뿐일 때 (12/9 민정님: 첫 점이 튐): 다듬기 계산은 점 하나면 오른쪽 아래로 (펜 굵기 쯤) 가짜 점을 붙여서
   // 첫 프레임에 늘 대각선 덩어리가 생겼다가 다음 점이 오면 사라졌어요. 새 획은 제자리 점으로 (앱 lumenPenPath 와 같음)
   if (s.sv >= 3 && pts.length === 1) pts.push([pts[0][0] + 0.001, pts[0][1], pts[0][2]]);
-  if (s.sv) pts = cleanPenEnd(pts, s.sv >= 3); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
+  if (s.sv) pts = cleanPenEnd(pts, s.sv >= 3, s.sv === 4); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
   if (st === 'ball') pts = pts.map((q) => [q[0], q[1], 0.5]); // 볼펜은 힘과 상관없이 같은 굵기 (끝 정리에는 실제 힘을 써요)
   if (s.po && !o.legacy && st !== 'ball' && !s.sh) startPressure(pts);
-  if (o.sigma && !s.sh) { gaussSmooth(pts, o.sigma, s.sv >= 3); smoothPressure(pts); }
+  if (s.sv === 4 && !s.sh) {
+    // 새 획(sv 4, 12/9 민정님: 보정 100%인데 안 매끄러움 · 보정 0인데 앞 글씨가 움직임): 끈 당기기 보정
+    // 그려지는 점은 펜이 '끈 길이' 넘게 멀어질 때만 펜 쪽으로 끌려와요(손떨림은 끈 안에서 흡수). 끝은 늘 지금 펜 자리.
+    // 이미 그린 점은 다시 계산하지 않아요: 지나간 자리는 절대 안 움직이고, 뗀 뒤도 쓰는 중과 같아요
+    const stab = Math.max(0, Math.min(100, s.po?.stab ?? 50)) / 100;
+    pts = ropeSmooth(pts, stab * ROPE_MAX * k);
+    if (o.sigma) { gaussSmooth(pts, Math.max(1, stab * 3), true, 0); smoothPressureCausal(pts); }
+  } else if (o.sigma && !s.sh) { gaussSmooth(pts, o.sigma, s.sv >= 3, s.sv === 5 ? 99 : FIX_AHEAD); smoothPressure(pts); } // sv 5 = 예전 보정(앞뒤 섞기) + 12/9 고친 것들
   if (o.flat) applyFlatNib(pts, o.flat);
-  return { st, o, k, pts };
+  return { st, o: s.sv === 4 ? { ...o, stream: 0 } : o, k, pts };
 }
 // 점검용: 새 획(sv 2·3) 가운데 선 (종이 단위). 쓰는 중 한 점씩 늘려 가며 지나간 자리가 움직이는지 재요 (12/9)
 export function penCenterForTest(s) {
@@ -3100,6 +3121,29 @@ function startPressure(pts) {
   let m = 0;
   for (let i = 0; i < K; i++) m = Math.max(m, pts[i][2]);
   for (let i = 0; i < K; i++) pts[i][2] = Math.max(pts[i][2], m);
+}
+// 끈 당기기 (sv 4): 끈 길이 L(REF 단위)보다 펜이 멀어질 때만 그리는 점이 펜 쪽으로 따라가요. 마지막은 지금 펜 자리
+export const ROPE_MAX = 6;
+// 손떨림 보정 방식 (12/9 베타 비교): old = 예전(128 이전처럼 앞뒤 점을 섞어 다듬음 · 펜 끝 가까운 점은 쓰는 동안 조금 움직임) = sv 5
+// rope = 끈 당기기(지나간 자리 절대 안 움직임) = sv 4. 새로 쓰는 획부터 바뀌어요. 앱은 inkConfig.stabMode 로 같은 방식으로 그려요
+export const STAB_MODES = [['old', '예전 보정'], ['rope', '끈 당기기']];
+export const stabMode = () => (settings.stabMode === 'rope' ? 'rope' : 'old');
+const newPenSv = () => (stabMode() === 'rope' ? 4 : 5); // 보정 100%일 때 끈 길이 (종이 단위 pt). 앱 LUMEN_ROPE_MAX 와 같아요
+function ropeSmooth(pts, L) {
+  if (!(L > 0) || pts.length < 3) return pts;
+  let c = pts[0];
+  const out = [c];
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i], dx = p[0] - c[0], dy = p[1] - c[1], d = Math.hypot(dx, dy);
+    if (d > L) { c = [p[0] - (dx * L) / d, p[1] - (dy * L) / d, p[2]]; out.push(c); }
+  }
+  const last = pts[pts.length - 1], z = out[out.length - 1];
+  if (Math.hypot(last[0] - z[0], last[1] - z[1]) > 0.01) out.push(last);
+  return out;
+}
+// 누르는 힘 다듬기 (sv 4): 지나온 점만 봐요 (앞 점을 보면 다음 점이 올 때 지나간 굵기가 바뀌어요)
+function smoothPressureCausal(pts) {
+  for (let i = pts.length - 1; i >= 1; i--) pts[i][2] = (pts[i - 1][2] + 3 * pts[i][2]) / 4;
 }
 // 누르는 힘이 한두 점만 뚝 떨어지면 선이 끊겨 보여서, 앞뒤 점과 살짝 섞어요
 function smoothPressure(pts) {
@@ -3173,8 +3217,9 @@ export const slipCuts = (s, mode = penTrim()) => {
   return s.pts.length / 3 - h - t >= 2 ? [h, t] : [0, 0];
 };
 const slipPts = (s) => { const [h, t] = slipCuts(s); return h || t ? s.pts.slice(h * 3, s.pts.length - t * 3) : s.pts; };
-function cleanPenEnd(pts, fixed = false) {
-  if (pts.length < 4) return pts;
+// v4 (sv 4, 12/9): 처음 몇 점도 늘 같은 규칙으로 솎아요. 예전엔 점이 4개가 될 때까지 안 솎다가 갑자기 솎아서 획 시작이 움직였어요
+function cleanPenEnd(pts, fixed = false, v4 = false) {
+  if (pts.length < (v4 ? 2 : 4)) return pts;
   const gap = REF_SIZE * 0.12, out = [pts[0]];
   for (let i = 1; i < pts.length; i++) {
     const l = out[out.length - 1], q = pts[i];
@@ -3182,6 +3227,7 @@ function cleanPenEnd(pts, fixed = false) {
     // 새 획(sv 3, 12/9): 펜 끝은 늘 지금 펜 자리까지. 빼면 굵은 펜에서 끝이 펜보다 늦게 따라오다 한 번에 튀었어요 (프레임마다 끝 모양이 바뀜)
     else if (i === pts.length - 1 && fixed && Math.hypot(q[0] - l[0], q[1] - l[1]) > 0.01) out.push(q);
   }
+  if (v4) return out; // 새 획은 끝을 자르지 않아요(아래는 fixed 면 어차피 안 잘라요)
   if (out.length < 4) return out.length >= 2 ? out : pts;
   // 끝 쪽 진행 방향: 끝에서 REF_SIZE*2 만큼 앞의 점 → 끝에서 REF_SIZE*0.8 앞의 점
   const n = out.length, len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -3209,11 +3255,15 @@ function cleanPenEnd(pts, fixed = false) {
 // 예전(sv 2)은 앞뒤 R(보정 50%면 6)점을 섞어서, 새 점이 올 때마다 펜 끝에서 6점 뒤까지 자리가 계속 바뀌었어요.
 // 새 획(sv 3)은 뒤쪽은 그대로 섞고 앞쪽은 2점까지만 봐요: 펜 끝 2점 뒤부터는 자리가 정해져 다시 안 움직여요 (앱 lumenGauss 와 같음)
 const FIX_AHEAD = 2;
-function gaussSmooth(pts, sigma, fixed = false) {
-  if (sigma < 0.5 || pts.length < 3) return;
+// sv 4 (12/9 민정님: 보정 0인데도 앞 글씨가 움직임): 앞쪽 점은 아예 안 봐요(ahead 0). 펜 끝 2점 뒤까지 펜 떨림만큼 흔들리던 게 없어져요
+// 새 획(sv 4)은 펜 끝 점도 같은 규칙(지나온 점만)으로 다듬어요: 끝점이 다음 점이 올 때 '그제야 다듬어져' 옮겨지지 않아요.
+// 보정이 셀수록 그려지는 끝이 펜을 조금 늦게 따라와요(끈 당기기처럼). 지나간 자리는 다시 계산되지 않아요 (12/9 민정님: 100%에도 안 매끄러움)
+function gaussSmooth(pts, sigma, fixed = false, ahead = FIX_AHEAD) {
+  const tipToo = fixed && ahead === 0;
+  if (sigma < 0.5 || pts.length < (tipToo ? 2 : 3)) return;
   const n = pts.length, R = Math.ceil(sigma * 2), src = pts.map((q) => [q[0], q[1]]);
-  for (let i = 1; i < n - 1; i++) {
-    const r = Math.min(R, i, n - 1 - i), a = fixed ? Math.min(R, i) : r, b = fixed ? Math.min(FIX_AHEAD, n - 1 - i) : r;
+  for (let i = 1; i < (tipToo ? n : n - 1); i++) {
+    const r = Math.min(R, i, n - 1 - i), a = fixed ? Math.min(R, i) : r, b = fixed ? Math.min(ahead, n - 1 - i) : r;
     let sx = 0, sy = 0, sw = 0;
     for (let j = -a; j <= b; j++) { const w = Math.exp(-(j * j) / (2 * sigma * sigma)); sx += src[i + j][0] * w; sy += src[i + j][1] * w; sw += w; }
     pts[i][0] = sx / sw; pts[i][1] = sy / sw;
@@ -3223,6 +3273,13 @@ function gaussSmooth(pts, sigma, fixed = false) {
 //  1) 앞뒤와 섞기 3번  2) 지나온 거리 1당 반지름이 0.25 넘게 바뀌지 않게 (앞·뒤 두 번)
 function smoothRadii(r, P, fixed = false) {
   const n = r.length;
+  if (fixed === 2) {
+    // sv 4: 지나온 점만 보고 다듬어요 (뒤로 줄이기 없음) — 지나간 굵기가 다시 안 바뀌어요
+    if (n < 2) return;
+    for (let pass = 0; pass < 3; pass++) for (let i = n - 1; i >= 1; i--) r[i] = (r[i - 1] + 3 * r[i]) / 4;
+    for (let i = 1; i < n; i++) r[i] = Math.min(r[i], r[i - 1] + 0.25 * Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    return;
+  }
   if (n < 3) return;
   for (let pass = 0; pass < 3; pass++) { const o = r.slice(); for (let i = 1; i < n - 1; i++) r[i] = (o[i - 1] + 2 * o[i] + o[i + 1]) / 4; }
   const d = (i) => Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);

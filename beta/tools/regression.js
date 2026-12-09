@@ -378,6 +378,29 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     tool('pen'); await settle();
     return true;
   });
+  await check('올가미 선택 중 손가락 톡으로 해제(12/9 민정님): 빈 곳 톡 = 해제 · 손가락 끌기·두 손가락·상자 안·메뉴는 그대로 · 손가락 톡으로 붙여넣기는 안 함', async () => {
+    const P = window.__lumenibPaper, c = base(0), r = c.getBoundingClientRect();
+    const T = (type, x, y, o = {}) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: o.id ?? 31, isPrimary: o.primary ?? true, clientX: r.left + x, clientY: r.top + y, pressure: 0.5 }));
+    const tap = (x, y) => { T('pointerdown', x, y); T('pointerup', x, y); };
+    tool('pen'); await settle(); stroke(line(80, 310, 300, 310)); await settle(); // 고를 글씨
+    tool('lasso'); await settle();
+    const sel = async () => { stroke(box(150, 280, 230, 340)); await settle(); return !!P.selection; };
+    if (!(await sel())) return '선택 안 됨';
+    T('pointerdown', 600, 900); T('pointermove', 600, 960); T('pointerup', 600, 960); await settle();
+    if (!P.selection) return '손가락으로 끌었는데(스크롤) 선택이 풀렸어요';
+    T('pointerdown', 600, 900); T('pointerdown', 650, 900, { id: 32, primary: false }); T('pointerup', 650, 900, { id: 32, primary: false }); T('pointerup', 600, 900); await settle();
+    if (!P.selection) return '두 손가락으로 눌렀는데 선택이 풀렸어요';
+    const b = P.selection.box, s = P.scale; tap(((b[0] + b[2]) / 2) * s, ((b[1] + b[3]) / 2) * s); await settle();
+    if (!P.selection) return '선택 상자 안을 톡 했는데 풀렸어요';
+    const mb = $('.lasso-menu button'); if (mb) { const mr = mb.getBoundingClientRect(); mb.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', pointerId: 31, isPrimary: true, clientX: mr.left + 2, clientY: mr.top + 2 })); }
+    if (!P.selection) return '메뉴를 눌렀는데 선택이 풀렸어요';
+    tap(600, 900); await settle();
+    if (P.selection || $('.lasso-menu:not([data-paste="1"])')) return '빈 곳을 손가락으로 톡 했는데 선택이 안 풀려요';
+    const n0 = P.note.pages[0].strokes.length; tap(600, 900); await settle();
+    if (P.note.pages[0].strokes.length !== n0) return '손가락 톡이 붙여넣기를 해요';
+    tool('pen'); await settle();
+    return true;
+  });
   await check('올가미 색상휠(12/7): 같은 종류에 색이 섞이면 미리보기가 색상휠 · 색을 고르면 그 종류 전부 그 색 · 한 색이면 휠 없음', async () => {
     const P = window.__lumenibPaper;
     const tap = (b) => b?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
@@ -937,7 +960,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
   });
 
   await check('지나간 자리 고정(12/9 굵은 볼펜): 새 획(sv 3)은 펜 끝 뒤로 지나간 선이 다시 안 움직임 · 펜 끝은 펜 자리를 바로 따라옴 · 막 닿은 점은 제자리 · 시작에서 펜 굵기만큼 곧은 막대로 돌지 않음 · 예전 획(sv 2)은 그때 모양 그대로 · 떼는 순간 끝이 안 바뀜 · 웹 펜은 sv 3 · 앱 획은 fix 표시가 있을 때만 sv 3', async () => {
-    const { penCenterForTest } = await import('../js/ink.js');
+    const { penCenterForTest, stabMode } = await import('../js/ink.js');
     const seg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy; let t = l ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
     const distTo = (p, L) => { let d = L.length === 1 ? Math.hypot(p[0] - L[0][0], p[1] - L[0][1]) : Infinity; for (let i = 1; i < L.length; i++) d = Math.min(d, seg(p, L[i - 1], L[i])); return d; };
     const dense = (L) => { const o = []; for (let i = 1; i < L.length; i++) { const a = L[i - 1], b = L[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.2)); for (let j = 0; j < n; j++) o.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); } o.push(L[L.length - 1]); return o; };
@@ -978,11 +1001,11 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     const ev = (type, x, y) => c.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * k, clientY: r.top + y * k, pointerType: 'pen', pointerId: 77, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: 0.4 }));
     ev('pointerdown', 300, 640); for (let y = 641; y <= 660; y++) ev('pointermove', 300, y); ev('pointerup', 300, 660); await settle();
     const ws = Pp.note.pages[0].strokes.at(-1).sv; undo(); await settle();
-    if (ws !== 3) return '웹 펜 획이 sv ' + ws;
+    if (ws !== (stabMode() === 'rope' ? 4 : 5)) return '웹 펜 획이 고른 보정 방식(예전 5 · 끈 4)이 아니에요: sv ' + ws; // 12/9 보정 방식 비교
     const pt = (x, y) => [r.left + x * k, r.top + y * k, 0.4], line = [pt(300, 640), pt(300, 650), pt(300, 660)];
     const svOf = (opts) => { if (!Pp.addExternalStroke(line, opts)) return 'x'; const v = Pp.note.pages[0].strokes.at(-1).sv; undo(); return v; };
-    const a1 = svOf({ fix: true }); await settle(); const a2 = svOf({}); await settle();
-    if (a1 !== 3 || a2 !== 2) return `앱 획 표시: fix ${a1} · 없음 ${a2}`;
+    const a1 = svOf({ fix: true }); await settle(); const a2 = svOf({}); await settle(); const a4 = svOf({ fix: 4 }); await settle();
+    if (a1 !== 3 || a2 !== 2 || a4 !== (stabMode() === 'rope' ? 4 : 5)) return `앱 획 표시: fix ${a1} · 없음 ${a2} · fix 4 ${a4}`;
     return true;
   });
 
@@ -2770,7 +2793,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (!/말라기 2:10-17/.test($('.pick-ref')?.textContent || '')) return '장 끝까지 고르고 다음 장으로 가니 선택이 풀려요';
       $('.verse[data-n="1"]')?.click(); await wait(400);
       if (!/말라기 2:10-3:1/.test($('.pick-ref')?.textContent || '')) return '다음 장 1절을 눌러도 이어 붙지 않아요: ' + $('.pick-ref')?.textContent;
-      if (!$$('.pick-verses .vn').some((v) => v.textContent === '3:1')) return '이어 붙은 절에 장 표시(3:1)가 없어요';
+      if ($$('.pick-verses .vn').some((v) => v.textContent.includes(':'))) return '이어 붙은 절에 장 표시(3:1)가 남아 있어요 (절 번호만)';
       $('.verse[data-n="3"]')?.click(); await wait(300);
       if (!/말라기 2:10-3:3/.test($('.pick-ref')?.textContent || '')) return '다음 장에서 3절을 누르면 3:3까지가 아니에요';
       // 노트에는 장마다 본문으로
@@ -2815,7 +2838,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (ps.length !== 2 || !ps[1].join || ps[0].to !== 17 || ps[1].ch !== 3) return '노트 본문이 장마다(뒤는 이어짐 표시) 안 들어갔어요: ' + JSON.stringify(ps.map((p) => [p.ch, p.from, p.to, !!p.join]));
       const hs = $$('.passage-block h4');
       if (hs.length !== 1 || !/말라기 2:10-3:1/.test(hs[0].textContent)) return '이어진 본문이 한 칸(제목 하나)이 아니에요: ' + hs.map((h) => h.textContent).join('|');
-      if ($$('.passage-block .passage-verses').length !== 2 || !$('.passage-block .pv-join') || !$$('.passage-block .vn').some((v) => v.textContent === '3:1')) return '한 칸 안에 이어진 장이 안 붙어요';
+      if ($$('.passage-block .passage-verses').length !== 2 || !$('.passage-block .pv-join') || $$('.passage-block .vn').some((v) => v.textContent.includes(':'))) return '한 칸 안에 이어진 장이 안 붙어요';
       if ($$('.pb-edit').length !== 1 || $$('.pb-trb').length !== 1) return '한 칸인데 본문 편집·역본 단추가 둘이에요';
       if (!/말라기 2:10-3:1/.test($('.pb-ref')?.textContent || '')) return '본문 제목 단추가 묶음이 아니에요';
       // 인용도 장을 넘겨 한 상자로
@@ -2829,7 +2852,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       const c = S.getNote(nid).citations.slice(-1)[0];
       if (!c || c.ch !== 2 || c.toCh !== 3 || c.to !== 2) return '장을 넘는 인용이 한 상자(toCh)로 안 들어갔어요';
       const cb = $$('.cite-block').slice(-1)[0];
-      if (!/말라기 2:16-3:2/.test(cb?.querySelector('h5')?.textContent || '') || !$$('.vn', cb).some((v) => v.textContent === '3:1')) return '인용 상자 제목·장 표시가 달라요';
+      if (!/말라기 2:16-3:2/.test(cb?.querySelector('h5')?.textContent || '') || $$('.vn', cb).some((v) => v.textContent.includes(':'))) return '인용 상자 제목·절 번호(장 빼고)가 달라요';
       // 예전에 따로 넣은 두 본문(이어짐 표시 없음)은 두 칸 그대로 (손글씨 자리가 안 바뀌게)
       const old = S.newNote({ date: '2026-12-09', title: '두 칸 점검', passages: [{ book: 39, ch: 2, from: 10, to: 17 }, { book: 39, ch: 3, from: 1, to: 1 }] }).id; ids.push(old);
       window.__lumenibGo?.('note', { noteId: old }); await W(1500);
@@ -2855,6 +2878,46 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       window.__lumenibGo?.('home'); await wait(400);
       ids.forEach((id) => S.deleteNote(id));
     }
+  });
+  await check('앞 글씨 안 움직임(12/9 민정님: 보정 0인데도 앞 글씨가 움직임): 새 획(sv 4)은 펜 끝 둥근 머리 밖의 이미 그린 가운데 선이 한 번도 안 움직임(획 시작도) · 앱이 fix 4로 넘기면 sv 4 · 예전 획(sv 3)은 그대로', async () => {
+    const I = await import('../js/ink.js');
+    let sd = 7; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+    const jit = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd()) * 0.4;
+    const P = [];
+    for (let i = 0; i < 120; i++) { const a = i / 120 * Math.PI * 1.6; P.push(100 + 14 * Math.cos(a) + jit(), 100 + 14 * Math.sin(a) + jit(), 0.45); }
+    const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy; let t = l ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+    const moved = (sv, w, stab) => {
+      let prev = null, m = 0;
+      for (let n = 4; n <= 120; n++) {
+        const c = I.penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab, pressure: 50, sharp: 0, flat: 0 }, sv, pts: P.slice(0, n * 3) });
+        const tip = c[c.length - 1]; // 펜 끝 둥근 머리(펜 굵기 0.6배) 안은 펜과 같이 움직이는 게 맞아요
+        if (prev) for (const q of prev) { if (Math.hypot(q[0] - tip[0], q[1] - tip[1]) < w * 0.6 + (sv >= 4 ? stab / 100 * I.ROPE_MAX : 0)) continue; /* 펜 끝 머리 + 끈(보정) */ let b = c.length === 1 ? Math.hypot(q[0] - c[0][0], q[1] - c[0][1]) : Infinity; for (let i = 1; i < c.length; i++) b = Math.min(b, segD(q, c[i - 1], c[i])); m = Math.max(m, b); } // 새 선(마디)에서 떨어진 거리
+        prev = c;
+      }
+      return m;
+    };
+    for (const [w, stab] of [[22, 0], [4, 0], [2, 0], [8, 50], [4, 100]]) {
+      const a = moved(4, w, stab), b = moved(3, w, stab);
+      if (a > 0.001) return `새 획(굵기 ${w} · 보정 ${stab}): 이미 그린 선이 ${a.toFixed(2)} 움직여요`;
+      if (w <= 8 && b < 0.05) return `예전 획(sv 3) 계산이 바뀐 것 같아요 (${b.toFixed(2)})`;
+    }
+    // 보정 방식 (12/9 베타 비교): 예전(sv 5)은 128 이전(sv 2)만큼 매끄럽고, 끈 당기기(sv 4)도 비슷하게 매끄러워요
+    const rough = (c) => { const r = [c[0]]; let carry = 0; for (let i = 1; i < c.length; i++) { const a = c[i - 1], b = c[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L) continue; let t = 1 - carry; while (t <= L) { r.push([a[0] + (b[0] - a[0]) * t / L, a[1] + (b[1] - a[1]) * t / L]); t += 1; } carry = L - (t - 1); }
+      let q = 0; for (let i = 1; i < r.length - 1; i++) q += Math.hypot(r[i + 1][0] - 2 * r[i][0] + r[i - 1][0], r[i + 1][1] - 2 * r[i][1] + r[i - 1][1]); return q / (r.length - 2); };
+    const Q = []; sd = 11; for (let i = 0; i < 200; i++) { const a = i / 200 * Math.PI * 1.2; Q.push(100 + 40 * Math.cos(a) + jit(), 100 + 40 * Math.sin(a) + jit(), 0.45); }
+    const R = (sv) => rough(I.penCenterForTest({ tool: 'pen', w: 4, ps: 'ball', po: { stab: 100 }, sv, pts: Q }));
+    const r2 = R(2), r5 = R(5), r4 = R(4);
+    if (r5 > r2 * 1.25) return `예전 보정(sv 5)이 128 이전(sv 2)보다 덜 매끄러워요 (${r5.toFixed(3)} · ${r2.toFixed(3)})`;
+    if (r4 > r2 * 1.5) return `끈 당기기(sv 4)가 너무 덜 매끄러워요 (${r4.toFixed(3)} · ${r2.toFixed(3)})`;
+    const St = (await import('../js/store.js')).settings, S0 = St.stabMode;
+    try {
+      St.stabMode = 'old'; if (I.stabMode() !== 'old') return '보정 방식 예전이 안 돼요';
+      St.stabMode = 'rope'; if (I.stabMode() !== 'rope') return '보정 방식 끈 당기기가 안 돼요';
+    } finally { St.stabMode = S0; }
+    const src = await (await fetch('js/ink.js', { cache: 'reload' })).text();
+    if (!src.includes('sv: opts?.fix === 4 ? newPenSv() : opts?.fix ? 3 : 2')) return '앱이 fix 4로 넘긴 획이 고른 보정 방식(sv 4·5)이 안 돼요';
+    if (!String(window.__lumenibInkCfg).includes('stabMode: stabMode()')) return '앱에 보정 방식이 안 넘어가요';
+    return true;
   });
   await check('온보딩: 5장(환영 · 필기 · 인용 끌어오기 · 예전 노트 · 보관) · 건너뛰기 · 동의해야 로그인 버튼', async () => {
     const W = wait;
