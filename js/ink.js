@@ -2647,7 +2647,7 @@ function drawStroke(ctx, s, live = false) {
   if (s.sv) {
     // 만년필·붓펜(새 획): 굵기가 바뀌는 짧은 마디(두 원을 잇는 모양)를 겹쳐 하나로 칠해요.
     // 테두리를 한 줄로 따라가는 방식은 좁게 돌 때 꼬여서 떨렸어요. 쓰는 중과 뗀 뒤가 같은 계산이에요 (11/23, 앱 lumenCapsulePath 와 같음)
-    const path = capsulePath(getStrokePoints(pts, strokeOpts(o, live, true, s.sv >= 3)), o, k, s.sv >= 3);
+    const path = capsulePath(getStrokePoints(pts, strokeOpts(o, live, true, s.sv >= 3)), o, k, s.sv >= 4 ? 2 : s.sv >= 3);
     if (key) _penPath.set(s, { key, path });
     ctx.fillStyle = s.color; ctx.fill(path);
     return;
@@ -3064,9 +3064,16 @@ function penPrep(s) {
   if (s.sv) pts = cleanPenEnd(pts, s.sv >= 3, s.sv >= 4); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
   if (st === 'ball') pts = pts.map((q) => [q[0], q[1], 0.5]); // 볼펜은 힘과 상관없이 같은 굵기 (끝 정리에는 실제 힘을 써요)
   if (s.po && !o.legacy && st !== 'ball' && !s.sh) startPressure(pts);
-  if (o.sigma && !s.sh) { gaussSmooth(pts, o.sigma, s.sv >= 3, s.sv >= 4 ? 0 : FIX_AHEAD); smoothPressure(pts); }
+  if (s.sv >= 4 && !s.sh) {
+    // 새 획(sv 4, 12/9 민정님: 보정 100%인데 안 매끄러움 · 보정 0인데 앞 글씨가 움직임): 끈 당기기 보정
+    // 그려지는 점은 펜이 '끈 길이' 넘게 멀어질 때만 펜 쪽으로 끌려와요(손떨림은 끈 안에서 흡수). 끝은 늘 지금 펜 자리.
+    // 이미 그린 점은 다시 계산하지 않아요: 지나간 자리는 절대 안 움직이고, 뗀 뒤도 쓰는 중과 같아요
+    const stab = Math.max(0, Math.min(100, s.po?.stab ?? 50)) / 100;
+    pts = ropeSmooth(pts, stab * ROPE_MAX * k);
+    if (o.sigma) { gaussSmooth(pts, Math.max(1, stab * 3), true, 0); smoothPressureCausal(pts); }
+  } else if (o.sigma && !s.sh) { gaussSmooth(pts, o.sigma, s.sv >= 3, FIX_AHEAD); smoothPressure(pts); }
   if (o.flat) applyFlatNib(pts, o.flat);
-  return { st, o, k, pts };
+  return { st, o: s.sv >= 4 ? { ...o, stream: 0 } : o, k, pts };
 }
 // 점검용: 새 획(sv 2·3) 가운데 선 (종이 단위). 쓰는 중 한 점씩 늘려 가며 지나간 자리가 움직이는지 재요 (12/9)
 export function penCenterForTest(s) {
@@ -3100,6 +3107,24 @@ function startPressure(pts) {
   let m = 0;
   for (let i = 0; i < K; i++) m = Math.max(m, pts[i][2]);
   for (let i = 0; i < K; i++) pts[i][2] = Math.max(pts[i][2], m);
+}
+// 끈 당기기 (sv 4): 끈 길이 L(REF 단위)보다 펜이 멀어질 때만 그리는 점이 펜 쪽으로 따라가요. 마지막은 지금 펜 자리
+export const ROPE_MAX = 6; // 보정 100%일 때 끈 길이 (종이 단위 pt). 앱 LUMEN_ROPE_MAX 와 같아요
+function ropeSmooth(pts, L) {
+  if (!(L > 0) || pts.length < 3) return pts;
+  let c = pts[0];
+  const out = [c];
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i], dx = p[0] - c[0], dy = p[1] - c[1], d = Math.hypot(dx, dy);
+    if (d > L) { c = [p[0] - (dx * L) / d, p[1] - (dy * L) / d, p[2]]; out.push(c); }
+  }
+  const last = pts[pts.length - 1], z = out[out.length - 1];
+  if (Math.hypot(last[0] - z[0], last[1] - z[1]) > 0.01) out.push(last);
+  return out;
+}
+// 누르는 힘 다듬기 (sv 4): 지나온 점만 봐요 (앞 점을 보면 다음 점이 올 때 지나간 굵기가 바뀌어요)
+function smoothPressureCausal(pts) {
+  for (let i = pts.length - 1; i >= 1; i--) pts[i][2] = (pts[i - 1][2] + 3 * pts[i][2]) / 4;
 }
 // 누르는 힘이 한두 점만 뚝 떨어지면 선이 끊겨 보여서, 앞뒤 점과 살짝 섞어요
 function smoothPressure(pts) {
@@ -3212,10 +3237,10 @@ function cleanPenEnd(pts, fixed = false, v4 = false) {
 // 새 획(sv 3)은 뒤쪽은 그대로 섞고 앞쪽은 2점까지만 봐요: 펜 끝 2점 뒤부터는 자리가 정해져 다시 안 움직여요 (앱 lumenGauss 와 같음)
 const FIX_AHEAD = 2;
 // sv 4 (12/9 민정님: 보정 0인데도 앞 글씨가 움직임): 앞쪽 점은 아예 안 봐요(ahead 0). 펜 끝 2점 뒤까지 펜 떨림만큼 흔들리던 게 없어져요
-// 보정이 약하면(sigma 1.5 이하 · 보정 25% 이하) 펜 끝 점도 같은 규칙으로 다듬어요: 그래야 끝점이 다음 점이 올 때 '그제야 다듬어져' 옮겨지지 않아요.
-// 보정이 세면 끝을 다듬으면 펜보다 늦게 따라와서, 끝은 펜 자리 그대로 둬요
+// 새 획(sv 4)은 펜 끝 점도 같은 규칙(지나온 점만)으로 다듬어요: 끝점이 다음 점이 올 때 '그제야 다듬어져' 옮겨지지 않아요.
+// 보정이 셀수록 그려지는 끝이 펜을 조금 늦게 따라와요(끈 당기기처럼). 지나간 자리는 다시 계산되지 않아요 (12/9 민정님: 100%에도 안 매끄러움)
 function gaussSmooth(pts, sigma, fixed = false, ahead = FIX_AHEAD) {
-  const tipToo = fixed && ahead === 0 && sigma <= 1.5;
+  const tipToo = fixed && ahead === 0;
   if (sigma < 0.5 || pts.length < (tipToo ? 2 : 3)) return;
   const n = pts.length, R = Math.ceil(sigma * 2), src = pts.map((q) => [q[0], q[1]]);
   for (let i = 1; i < (tipToo ? n : n - 1); i++) {
@@ -3229,6 +3254,13 @@ function gaussSmooth(pts, sigma, fixed = false, ahead = FIX_AHEAD) {
 //  1) 앞뒤와 섞기 3번  2) 지나온 거리 1당 반지름이 0.25 넘게 바뀌지 않게 (앞·뒤 두 번)
 function smoothRadii(r, P, fixed = false) {
   const n = r.length;
+  if (fixed === 2) {
+    // sv 4: 지나온 점만 보고 다듬어요 (뒤로 줄이기 없음) — 지나간 굵기가 다시 안 바뀌어요
+    if (n < 2) return;
+    for (let pass = 0; pass < 3; pass++) for (let i = n - 1; i >= 1; i--) r[i] = (r[i - 1] + 3 * r[i]) / 4;
+    for (let i = 1; i < n; i++) r[i] = Math.min(r[i], r[i - 1] + 0.25 * Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    return;
+  }
   if (n < 3) return;
   for (let pass = 0; pass < 3; pass++) { const o = r.slice(); for (let i = 1; i < n - 1; i++) r[i] = (o[i - 1] + 2 * o[i] + o[i + 1]) / 4; }
   const d = (i) => Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);

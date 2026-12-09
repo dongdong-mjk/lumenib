@@ -2868,12 +2868,12 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       for (let n = 4; n <= 120; n++) {
         const c = I.penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab, pressure: 50, sharp: 0, flat: 0 }, sv, pts: P.slice(0, n * 3) });
         const tip = c[c.length - 1]; // 펜 끝 둥근 머리(펜 굵기 0.6배) 안은 펜과 같이 움직이는 게 맞아요
-        if (prev) for (const q of prev) { if (Math.hypot(q[0] - tip[0], q[1] - tip[1]) < w * 0.6) continue; let b = c.length === 1 ? Math.hypot(q[0] - c[0][0], q[1] - c[0][1]) : Infinity; for (let i = 1; i < c.length; i++) b = Math.min(b, segD(q, c[i - 1], c[i])); m = Math.max(m, b); } // 새 선(마디)에서 떨어진 거리
+        if (prev) for (const q of prev) { if (Math.hypot(q[0] - tip[0], q[1] - tip[1]) < w * 0.6 + (sv >= 4 ? stab / 100 * I.ROPE_MAX : 0)) continue; /* 펜 끝 머리 + 끈(보정) */ let b = c.length === 1 ? Math.hypot(q[0] - c[0][0], q[1] - c[0][1]) : Infinity; for (let i = 1; i < c.length; i++) b = Math.min(b, segD(q, c[i - 1], c[i])); m = Math.max(m, b); } // 새 선(마디)에서 떨어진 거리
         prev = c;
       }
       return m;
     };
-    for (const [w, stab] of [[22, 0], [4, 0], [2, 0], [8, 50]]) {
+    for (const [w, stab] of [[22, 0], [4, 0], [2, 0], [8, 50], [4, 100]]) {
       const a = moved(4, w, stab), b = moved(3, w, stab);
       if (a > 0.001) return `새 획(굵기 ${w} · 보정 ${stab}): 이미 그린 선이 ${a.toFixed(2)} 움직여요`;
       if (w <= 8 && b < 0.05) return `예전 획(sv 3) 계산이 바뀐 것 같아요 (${b.toFixed(2)})`;

@@ -341,8 +341,15 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
         for i in 0..<K { m = max(m, pts[i].z) }
         for i in 0..<K { pts[i].z = max(pts[i].z, m) }
     }
-    let tipToo = (s.opts["_c"] ?? 0) >= 2 && o.sigma <= 1.5 // sv 4 + 보정 약함: 펜 끝 점도 같은 규칙으로 다듬어요 (웹 gaussSmooth tipToo 와 같음, 12/9)
-    if o.sigma >= 0.5, pts.count >= (tipToo ? 2 : 3) {
+    let v4 = (s.opts["_c"] ?? 0) >= 2
+    if v4, s.opts["_raw"] == nil {
+        // 새 획(sv 4, 12/9): 끈 당기기 보정 + 지나온 점만 보는 다듬기 (웹 penPrep sv 4 와 같음). 지나간 자리는 다시 계산하지 않아요
+        let stab = max(0, min(100, s.opts["stab"] ?? 50)) / 100
+        pts = lumenRopeSmooth(pts, stab * LUMEN_ROPE_MAX * k)
+        if o.sigma >= 0.5 { lumenGaussCausal(&pts, max(1, stab * 3)); for i in stride(from: pts.count - 1, through: 1, by: -1) { pts[i].z = (pts[i - 1].z + 3 * pts[i].z) / 4 } }
+    }
+    let tipToo = v4 // sv 4: 펜 끝 점도 같은 규칙으로 다듬어요 (웹 gaussSmooth tipToo 와 같음, 12/9)
+    if !v4, o.sigma >= 0.5, pts.count >= (tipToo ? 2 : 3) {
         // 지나온 점을 앞뒤로 고르게 다듬기 (웹 gaussSmooth 와 같음)
         // 새 획(_c, 12/9): 앞쪽은 2점까지만 섞어서 펜 끝 2점 뒤부터는 자리가 다시 안 움직여요 (웹 gaussSmooth fixed 와 같음)
         let n = pts.count, R = Int(ceil(o.sigma * 2)), src = pts, fixed = s.opts["_c"] != nil, ahead = (s.opts["_c"] ?? 0) >= 2 ? 0 : 2 // _c 2 = sv 4: 앞쪽 점은 안 봐요 (12/9 보정 0인데 앞 글씨가 움직임)
@@ -369,7 +376,7 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
     var opt = Freehand.Options()
     // 지나간 자리 고정 획(_c, 12/9): 시작에서 펜 굵기만큼 점을 건너뛰지 않아요 (웹 strokeOpts fixed 와 같음)
     opt.size = s.opts["_c"] != nil ? 1e-6 : REF_SIZE; opt.thinning = o.thinning; opt.smoothing = o.smooth
-    opt.streamline = o.stream // 쓰는 중에도 완성본과 같은 보정 (떼는 순간 선 모양이 바뀌던 것)
+    opt.streamline = v4 ? 0 : o.stream // 쓰는 중에도 완성본과 같은 보정 (떼는 순간 선 모양이 바뀌던 것) · sv 4는 끈 당기기로
     opt.easing = { sin($0 * Double.pi / 2) }
     // 쓰는 중과 뗀 뒤가 같게 (웹 strokeOpts sv 와 같음, 11/23): 끝 가늘어짐은 펜을 들며 약해지는 힘으로
     opt.taperStart = o.taper; opt.taperEnd = 0
@@ -387,7 +394,7 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
         return line.copy(strokingWithWidth: CGFloat(lw), lineCap: .round, lineJoin: .round, miterLimit: 10)
     }
     // 만년필·붓펜: 굵기가 바뀌는 마디를 겹쳐 하나로 (웹 capsulePath 와 같음, 11/23). 쓰는 중과 뗀 뒤가 같은 계산
-    return lumenCapsulePath(Freehand.strokePoints(pts, opt), thinning: o.thinning, taper: o.taper, k: k, fixed: s.opts["_c"] != nil)
+    return lumenCapsulePath(Freehand.strokePoints(pts, opt), thinning: o.thinning, taper: o.taper, k: k, fixed: s.opts["_c"] != nil, causal: v4)
     #if false
     let outline = Freehand.outline(Freehand.strokePoints(pts, opt), opt).map { $0 / k }
     let path = CGMutablePath()
@@ -402,9 +409,42 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
     #endif
 }
 
+/// 끈 당기기 (sv 4, 웹 ropeSmooth 와 같음): 펜이 끈 길이 L보다 멀어질 때만 그리는 점이 따라가요. 마지막은 지금 펜 자리
+let LUMEN_ROPE_MAX = 6.0
+func lumenRopeSmooth(_ pts: [SIMD3<Double>], _ L: Double) -> [SIMD3<Double>] {
+    if !(L > 0) || pts.count < 3 { return pts }
+    var c = pts[0]
+    var out = [c]
+    for i in 1..<pts.count {
+        let p = pts[i], dx = p.x - c.x, dy = p.y - c.y, d = hypot(dx, dy)
+        if d > L { c = SIMD3(p.x - dx * L / d, p.y - dy * L / d, p.z); out.append(c) }
+    }
+    let last = pts[pts.count - 1], z = out[out.count - 1]
+    if hypot(last.x - z.x, last.y - z.y) > 0.01 { out.append(last) }
+    return out
+}
+/// 지나온 점만 보고 다듬기 (sv 4, 웹 gaussSmooth(fixed, ahead 0) 와 같음): 펜 끝 점도 같은 규칙
+func lumenGaussCausal(_ pts: inout [SIMD3<Double>], _ sigma: Double) {
+    let n = pts.count
+    if sigma < 0.5 || n < 2 { return }
+    let R = Int(ceil(sigma * 2)), src = pts
+    for i in 1..<n {
+        let a = min(R, i)
+        var sx = 0.0, sy = 0.0, sw = 0.0
+        for j in -a...0 { let w = exp(-Double(j * j) / (2 * sigma * sigma)); sx += src[i + j].x * w; sy += src[i + j].y * w; sw += w }
+        pts[i].x = sx / sw; pts[i].y = sy / sw
+    }
+}
 /// 굵기가 갑자기 부풀지 않게 (웹 smoothRadii 와 같음)
-func lumenSmoothRadii(_ r: inout [Double], _ P: [CGPoint], fixed: Bool = false) {
+func lumenSmoothRadii(_ r: inout [Double], _ P: [CGPoint], fixed: Bool = false, causal: Bool = false) {
     let n = r.count
+    if causal {
+        // sv 4: 지나온 점만 보고 다듬어요 (웹 smoothRadii fixed 2 와 같음)
+        if n < 2 { return }
+        for _ in 0..<3 { for i in stride(from: n - 1, through: 1, by: -1) { r[i] = (r[i - 1] + 3 * r[i]) / 4 } }
+        for i in 1..<n { r[i] = min(r[i], r[i - 1] + 0.25 * hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y)) }
+        return
+    }
     if n < 3 { return }
     for _ in 0..<3 { let o = r; for i in 1..<(n - 1) { r[i] = (o[i - 1] + 2 * o[i] + o[i + 1]) / 4 } }
     func d(_ i: Int) -> Double { hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y) }
@@ -414,7 +454,7 @@ func lumenSmoothRadii(_ r: inout [Double], _ P: [CGPoint], fixed: Bool = false) 
     while i >= m { r[i] = min(r[i], r[i + 1] + 0.25 * d(i + 1)); i -= 1 }
 }
 
-func lumenCapsulePath(_ sp: [Freehand.Point], thinning: Double, taper: Double, k: Double, fixed: Bool = false) -> CGPath {
+func lumenCapsulePath(_ sp: [Freehand.Point], thinning: Double, taper: Double, k: Double, fixed: Bool = false, causal: Bool = false) -> CGPath {
     let path = CGMutablePath()
     guard !sp.isEmpty else { return path }
     let ease = { (t: Double) in sin(t * Double.pi / 2) }
@@ -424,7 +464,7 @@ func lumenCapsulePath(_ sp: [Freehand.Point], thinning: Double, taper: Double, k
         return max(0.01, m) / k
     }
     let P = sp.map { CGPoint(x: $0.point.x / k, y: $0.point.y / k) }
-    lumenSmoothRadii(&rad, P, fixed: fixed)
+    lumenSmoothRadii(&rad, P, fixed: fixed, causal: causal)
     func circle(_ c: CGPoint, _ r: Double) { path.move(to: CGPoint(x: c.x + r, y: c.y)); path.addArc(center: c, radius: r, startAngle: 0, endAngle: -2 * .pi, clockwise: true) }
     if P.count == 1 { circle(P[0], rad[0]); return path }
     for i in 1..<P.count {
