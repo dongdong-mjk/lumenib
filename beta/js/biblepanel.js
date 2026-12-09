@@ -288,7 +288,7 @@ export class BiblePanel {
       <div class="ch-notes ${this.chNotesOpen ? 'open' : ''}">
         <button class="ch-notes-head" data-act="chnotes">이 장에 쓴 노트 <span class="badge num">${chNotes.length}</span>${this.chNotesOpen ? icon.chevUp : icon.chevDown}</button>
         ${this.chNotesOpen ? '<div class="ch-notes-list">' + chNotes.map((n) => `<button class="ch-note-row" data-note="${n.id}"><div class="txt">
-          <div class="t1"><b>${esc(n.passages.map((p) => B.refText(p, true)).join(', '))}</b><i>·</i><em class="num">${esc(String(n.date || '').split('-').slice(1).map(Number).join('/'))}</em></div>
+          <div class="t1"><b>${esc(n.passages.map((p) => B.refText(p, true)).join(', '))}</b><i>·</i><em>${esc(String(n.date || '').split('-').slice(1).map(Number).join('/'))}</em></div>
           <div class="t2"><span>${esc(n.title || '제목 없음')}</span>${n.preacher ? `<i>·</i><em>${esc(n.preacher)}</em>` : ''}</div></div><i class="ch-chev" aria-hidden="true"></i></button>`).join('') + '</div>' : ''}
       </div>` : '';
     const last = B.chapterCount(this.book);
@@ -335,13 +335,17 @@ export class BiblePanel {
       const body = this.el.querySelector('.bp-body'); if (body) refreshScroller(body); // 아래 여백이 바뀌어 스크롤 길이도 바뀌어요
     }
     if (bar) {
-      const acts = bar.acts || [{ label: bar.label, disabled: bar.disabled, onClick: () => bar.onOk() }];
+      const acts = bar.acts || [{ label: bar.label, short: bar.short, disabled: bar.disabled, onClick: () => bar.onOk() }];
       const hint = bar.hintHTML ?? esc(bar.hint || '');
       f.innerHTML = `<div class="bp-bar">${hint ? `<p class="bp-bar-hint">${hint}</p>` : ''}<div class="bp-bar-btns">${acts.length
-        ? `<button class="btn btn-l btn-secondary bp-bar-cancel">취소</button>${acts.map((a, i) => `<button class="btn btn-l ${a.kind === 'outline' || a.kind === 'secondary' ? 'btn-secondary' : 'btn-primary'} bp-bar-ok" data-a="${i}"${a.disabled ? ' disabled' : ''}>${esc(a.label)}</button>`).join('')}`
+        ? `${acts.length >= 2 // 버튼이 셋이면 취소는 아이콘 (12/9 민정님: 버튼이 넘쳐요)
+          ? `<button class="btn btn-l btn-secondary bp-bar-cancel bp-bar-x" aria-label="취소" title="취소">${icon.x}</button>`
+          : `<button class="btn btn-l btn-secondary bp-bar-cancel">취소</button>`}${acts.map((a, i) => `<button class="btn btn-l ${a.kind === 'outline' || a.kind === 'secondary' ? 'btn-secondary' : 'btn-primary'} bp-bar-ok" data-a="${i}"${a.disabled ? ' disabled' : ''}>${esc(a.label)}</button>`).join('')}`
         : `<button class="btn btn-l btn-secondary bp-bar-clear">선택 해제</button>`}</div></div>`;
       f.querySelector('.bp-bar-cancel, .bp-bar-clear')?.addEventListener('click', () => bar.onCancel());
       f.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => { const a = acts[+b.dataset.a]; if (!a.disabled) a.onClick(sel); }));
+      // 그래도 글자가 넘치면(좁은 판 · 긴 범위 '말 2:10-3:1') 짧은 이름으로 (예: '본문으로 넣기'). 글자는 자르지 않아요
+      f.querySelectorAll('[data-a]').forEach((b) => { const a = acts[+b.dataset.a]; if (a.short && b.scrollWidth > b.clientWidth + 1) { b.textContent = a.short; b.setAttribute('aria-label', a.label); b.title = a.label; } }); // 읽어 주기·길게 누르기엔 전체 이름
       bar.bind?.(f);
       return;
     }
