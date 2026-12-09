@@ -1,0 +1,14 @@
+/*
+Noto Serif KR (Regular) — © 2017-2024 Adobe (http://www.adobe.com/).
+This Font Software is licensed under the SIL Open Font License, Version 1.1 (OFL.txt).
+루메닙용으로 성경(개역한글·KJV·WEB)에 나오는 글자 + 한글 2,350자 + 영문·기호만 남겼어요 (12/8, 7.7MB → 약 0.5MB).
+구글 글꼴 서버에서 124조각을 그때그때 받느라 성경이 고딕으로 먼저 보이거나 비어 보이던 것 → 우리 사이트에서 한 파일로 미리 받아 기기에 보관해요.
+글자 폭·줄 높이 값은 구글 것(보통 굵기)과 같아요.
+*/
+@font-face {
+  font-family: "Noto Serif KR";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("./NotoSerifKR-Lumenib.woff2") format("woff2");
+}

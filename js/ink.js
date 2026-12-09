@@ -1,7 +1,16 @@
 // 손글씨 노트 종이: 펜 · 형광펜 · 지우개 · 올가미
 // 좌표는 종이 기준 논리 단위(폭 726)로 저장하고, 화면 크기에 맞춰 늘리고 줄여요.
 import { esc, toast } from './util.js';
-import { refText } from './bible.js';
+import { refText, trName, trOf, continues, groupText } from './bible.js';
+// 본문 · 인용 제목 뒤 역본 (12/8 피그마 Passage Block: 12/16 Regular text/tertiary, 6 띄움, 늘 보여요)
+const trTag = (p) => `<span class="pb-tr">${esc(trName(trOf(p)))}</span>`;
+// 본문·인용 제목 옆 역본 단추 (12/8 피그마 '역본 버튼'): 글자는 종이에 그린 이름이 보이고, 단추는 그 위에 겹쳐 ⌄만 더해요
+// 화살표는 피그마 아이콘(chevronBottomThick · chevronRightThick 12) 그대로 (12/8 3차)
+const TR_CHEV = '<svg width="12" height="12" viewBox="0 0 12 12" fill="#6B6B6B" aria-hidden="true"><path d="M5.54 8.71c.25.25.67.25.92 0l4-4a.65.65 0 0 0-.92-.92L6 7.33 2.46 3.79a.65.65 0 0 0-.92.92l4 4Z"/></svg>';
+const CHEV_R12 = '<svg width="12" height="12" viewBox="0 0 12 12" fill="#6B6B6B" aria-hidden="true"><path d="M3.79 1.54a.65.65 0 0 1 .92 0l4 4c.25.25.25.67 0 .92l-4 4a.65.65 0 0 1-.92-.92L7.33 6 3.79 2.46a.65.65 0 0 1 0-.92Z"/></svg>';
+// 인용 상자 가장 좁은 폭 (12/8 3차): 제목 · 화살표 · 역본 단추 · 오른쪽 아이콘이 한 줄에 다 들어가는 만큼, 적어도 280
+const citeMinW = (el) => { const lab = el?.querySelector('h5 .pb-tr'); return Math.max(280, lab ? Math.ceil(lab.offsetLeft + lab.offsetWidth + 2 + 12 + 6 + 56 + 12 + 2) : 280); };
+const trBtnHTML = (p) => `<span class="pb-tr">${esc(trName(trOf(p)))}</span>${TR_CHEV}`;
 import { settings } from './store.js';
 import { getStroke, getStrokePoints } from './vendor/perfect-freehand.js';
 
@@ -64,7 +73,7 @@ export class Paper {
     this.readonly = !!opts.readonly;
     // 아이패드 앱: 글씨는 앱이 처음부터 끝까지 그려요 (쓸 때와 뗄 때 똑같게, 11/24). 웹은 저장·지우개·올가미 계산만
     // iPadOS 18 이하(웹 엔진이 옛것)에서는 앱 글씨 판에 획이 안 보이고 사라졌어요 (12/1 테스터 제보, 26·27은 정상). 그 기기는 예전처럼 웹이 그려요
-    this.nativeCanvas = !this.readonly && !!window.webkit?.messageHandlers?.lumenibCanvas && MODERN_WEBKIT; // 이 통로는 글씨 판을 가진 새 앱에만 있어요
+    this.nativeCanvas = this._nativeAtStart = !this.readonly && !!window.webkit?.messageHandlers?.lumenibCanvas && MODERN_WEBKIT; // 이 통로는 글씨 판을 가진 새 앱에만 있어요
     // 인용을 끌 때 같이 가는 글씨를 앱이 직접 옮기는 새 앱(11/25~). 옛 빌드는 웹이 따로 그린 판으로 옮겨요
     this.nativeSelX = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibSelXform; // 고른 글씨를 앱 판 안에서 옮겨요 (새 빌드)
     this.nativeLasso = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibLasso; // 올가미 메뉴를 앱이 글씨 판 위에 그려요 (새 빌드)
@@ -73,6 +82,7 @@ export class Paper {
     this.nativeZoom = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibPinch;
     this.onChange = opts.onChange || (() => {});
     this.onPassageEdit = opts.onPassageEdit; // 본문 편집 단추 (12/3 피그마 T4.노트 쓰기-본문 바꾸기)
+    this.onBlockTr = opts.onBlockTr; // 본문·인용 제목 옆 역본 단추 (12/8)
     this.onCiteOpen = opts.onCiteOpen; // 인용 제목을 누르면 왼쪽 성경을 그 구절로 (12/3 피그마 T5.인용구 누르면 이동)
     this.onHistory = opts.onHistory || (() => {});
     this.onLayout = opts.onLayout;
@@ -154,6 +164,7 @@ export class Paper {
       }
     };
     this._onScroll = () => {
+      this.bgWinCheck();
       if (this.pages?.[0]?.tiles?.some((q) => q.dirty)) this.flushPages(); // 아직 안 그린 조각이 보이면 바로 그려요
       cancelAnimationFrame(this._sbRaf); this._sbRaf = requestAnimationFrame(() => this.updateBars());
       if (this.lassoMenu) this.positionLassoMenu(); // 선택 메뉴는 스크롤과 같이 바로 (화면 밖으로 밀려나지 않게)
@@ -166,6 +177,7 @@ export class Paper {
   }
 
   destroy() {
+    this._bounceStop?.(); this._bounceDone = this._bounceStop = null;
     if (this.nativeCanvas) window.webkit.messageHandlers.lumenibCanvas.postMessage({ action: 'noteClear' });
     this._ro.disconnect();
     cancelAnimationFrame(this._flushRaf);
@@ -179,7 +191,17 @@ export class Paper {
 
   // ---------- 확대 · 축소 ----------
   // 손가락을 움직이는 동안은 CSS로만 키웠다가, 손을 떼면 그 배율로 다시 선명하게 그려요
+  // 최대 배율: 앱이 글씨를 그리면(벡터라 크게 키워도 선명) 6배, 웹만이면 3배 (웹 캔버스는 크게 키우면 흐려져요)
+  maxZoom() { return this._nativeAtStart ? 6 : 3; }
+  // 최대·최소를 넘겨 벌리면 끈끈하게 조금 더 커졌다가(고무줄), 손을 떼면 부드럽게 돌아와요 (12/9 굿노트처럼)
+  rubberZoom(Z) {
+    const M = this.maxZoom();
+    if (Z > M) return M * Math.pow(Z / M, 0.35);
+    if (Z < 1) return Math.pow(Z, 0.35);
+    return Z;
+  }
   startPinch(cx, cy, dist) {
+    this._bounceDone?.(); // 돌아오는 중에 다시 잡으면 그 자리에서 끝내고 새로 시작
     const r = this.scrollEl.getBoundingClientRect();
     this._pan = { cx, cy, dist, ox: cx - r.left, oy: cy - r.top, z: 1, sl: this.scrollEl.scrollLeft, st: this.scrollEl.scrollTop };
     if (this.nativeZoom) return; // 앱이 종이 칸째로 키워요
@@ -189,10 +211,13 @@ export class Paper {
   }
   movePinch(cx, cy, dist) {
     const p = this._pan;
-    const z = Math.min(3 / this.zoom, Math.max(1 / this.zoom, dist / p.dist));
+    p.lx = cx; p.ly = cy;
+    this.applyPinch(p, this.rubberZoom(this.zoom * dist / p.dist) / this.zoom);
+  }
+  applyPinch(p, z) {
+    const cx = p.lx ?? p.cx, cy = p.ly ?? p.cy;
     p.z = z;
     if (!this.nativeZoom) this.pagesEl.style.transform = `translate(${cx - p.cx}px, ${cy - p.cy}px) scale(${z})`;
-    p.lx = cx; p.ly = cy;
     if (this.nativeCanvas) {
       // 앱 글씨 판도 같은 변환으로 (기준점 = 종이 묶음 안 기준점, 종이 스크롤 안쪽 좌표)
       if (!p.org) { const pr = this.pagesEl.getBoundingClientRect(), sr = this.scrollEl.getBoundingClientRect(); p.org = [pr.left - sr.left + this.scrollEl.scrollLeft + (p.cx - pr.left), pr.top - sr.top + this.scrollEl.scrollTop + (p.cy - pr.top)]; }
@@ -201,10 +226,29 @@ export class Paper {
   }
   endPinch() {
     const p = this._pan; this._pan = null;
+    if (!p) return;
+    const z0 = this.zoom, want = Math.min(this.maxZoom(), Math.max(1, z0 * p.z)) / z0;
+    if (Math.abs(want - p.z) < 0.003) return this.finishPinch(p);
+    // 고무줄 구간이면 손 뗀 모습에서 한계 배율까지 짧게 줄어들며 돌아와요 (끝나면 그 배율로 다시 선명하게)
+    const from = p.z, t0 = performance.now(), dur = 240;
+    let raf = 0;
+    const done = () => { cancelAnimationFrame(raf); this._bounceDone = this._bounceStop = null; this.applyPinch(p, want); this.finishPinch(p); };
+    this._bounceDone = done; this._bounceStop = () => cancelAnimationFrame(raf);
+    const step = () => {
+      const k = Math.min(1, (performance.now() - t0) / dur);
+      if (k >= 1) return done();
+      const e = 1 - Math.pow(1 - k, 3);
+      this.applyPinch(p, from + (want - from) * e);
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    setTimeout(() => { if (this._bounceDone === done) done(); }, dur + 150); // 화면 그리기가 멈춰 있어도(가려진 창) 꼭 끝나게
+  }
+  finishPinch(p) {
     const el = this.scrollEl;
     this.pagesEl.style.transform = ''; this.pagesEl.style.transformOrigin = ''; this.pagesEl.style.willChange = '';
     this.nativePinch(null);
-    const z0 = this.zoom, z1 = Math.min(3, Math.max(1, z0 * p.z));
+    const z0 = this.zoom, z1 = Math.min(this.maxZoom(), Math.max(1, z0 * p.z));
     // 손가락 가운데 있던 종이 위치가 그대로 그 자리에 오게
     const offL = this.pagesEl.offsetLeft, offT = this.pagesEl.offsetTop;
     const contentX = (p.sl + p.ox - offL) / z0, contentY = (p.st + p.oy - offT) / z0;
@@ -349,19 +393,21 @@ export class Paper {
     const h = box.offsetHeight || 120;
     page.linesTop = Math.max(140.3 + PAPER_TOP - 11.2, PAPER_TOP + h + 9);
     // 본문마다 제목 줄: 제목(›)을 누르면 왼쪽 성경이 그 본문으로, 오른쪽 [본문 편집]은 메뉴 (12/4 피그마 A). 화면에서만 (종이 위 단추 층)
-    page.ui.querySelectorAll('.pb-edit, .pb-ref').forEach((e) => e.remove());
-    const hs = box.querySelectorAll('h4');
-    n.passages.forEach((p, i) => {
-      const h4 = hs[i]; if (!h4) return;
+    page.ui.querySelectorAll('.pb-edit, .pb-ref, .pb-trb').forEach((e) => e.remove());
+    box.querySelectorAll('h4[data-pi]').forEach((h4) => {
+      const i = +h4.dataset.pi, cnt = +h4.dataset.pn || 1, p = n.passages[i];
+      if (!p) return;
+      const all = n.passages.slice(i, i + cnt);
+      const ref = cnt > 1 ? groupText(all) : refText(p);
       const top = PAPER_TOP + h4.offsetTop; // 본문 칸은 종이 위에서 PAPER_TOP
       if (this.onPassageOpen) {
         const r = document.createElement('button');
         r.className = 'pb-ref';
-        r.setAttribute('aria-label', `${refText(p)} 성경에서 보기`);
-        r.innerHTML = `<span>${esc(refText(p))}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>`;
-        r.style.top = (top - 4) + 'px';
+        r.setAttribute('aria-label', `${ref} 성경에서 보기`);
+        r.innerHTML = `<span>${esc(ref)}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>`;
+        r.style.top = (top - 4) + 'px'; // 높이 32를 제목 줄(24) 가운데에
         r.addEventListener('pointerdown', (e) => e.stopPropagation());
-        r.addEventListener('click', () => this.onPassageOpen(p));
+        r.addEventListener('click', () => this.onPassageOpen(cnt > 1 ? { ...p, toCh: all[cnt - 1].ch, to: all[cnt - 1].to } : p));
         if (this.passageEditing) r.hidden = true;
         page.ui.appendChild(r);
       }
@@ -370,11 +416,25 @@ export class Paper {
         b.className = 'pb-edit';
         b.textContent = '본문 편집';
         b.dataset.i = i;
-        b.style.top = (top + 13 - 18) + 'px'; // 제목 줄 가운데에 (높이 36)
+        b.style.top = (top + 12 - 18) + 'px'; // 제목 줄(16/24) 가운데에 (높이 36)
         b.addEventListener('pointerdown', (e) => e.stopPropagation());
-        b.addEventListener('click', () => this.onPassageEdit(i, b));
+        b.addEventListener('click', () => this.onPassageEdit(i, b, cnt));
         if (this.passageEditing) b.hidden = true;
         page.ui.appendChild(b);
+      }
+      // 역본 단추 (12/8 민정님): 누르면 개역한글 · KJV · WEB 메뉴. 고른 역본으로 이 본문만 바꿔요
+      const lab = h4.querySelector('.pb-tr');
+      if (!this.readonly && this.onBlockTr && lab) {
+        const t = document.createElement('button');
+        t.className = 'pb-trb';
+        t.setAttribute('aria-label', `역본 ${trName(trOf(p))} 바꾸기`);
+        t.innerHTML = trBtnHTML(p);
+        t.style.left = (box.offsetLeft + lab.offsetLeft - 6) + 'px';
+        t.style.top = (top - 4) + 'px';
+        t.addEventListener('pointerdown', (e) => e.stopPropagation());
+        t.addEventListener('click', () => this.onBlockTr({ kind: 'passage', i, n: cnt }, t));
+        if (this.passageEditing) t.hidden = true;
+        page.ui.appendChild(t);
       }
     });
   }
@@ -395,7 +455,7 @@ export class Paper {
     const box = page.inner.querySelector('.passage-block');
     this.passageEditing = !!st;
     this.scrollEl.classList.toggle('pe-editing', !!st);
-    page.ui.querySelectorAll('.pb-edit, .pb-ref').forEach((e) => { e.hidden = !!st; });
+    page.ui.querySelectorAll('.pb-edit, .pb-ref, .pb-trb').forEach((e) => { e.hidden = !!st; });
     if (box) box.style.visibility = st ? 'hidden' : '';
     if (!st) { // 편집 끝: 노트를 편집 전 모양으로 (적용하면 이어서 setPassages가 새 본문 높이에 맞춰 옮겨요)
       const sh = this._peShift;
@@ -452,6 +512,13 @@ export class Paper {
     const el = this.scrollEl, sl = el.scrollLeft, st = el.scrollTop;
     this.render();
     el.scrollLeft = sl; el.scrollTop = st;
+    // 종이를 통째로 다시 깔면 웹킷이 종이 스크롤 층을 조금 뒤에 새로 만들어요. 그때 앱 글씨 판이 옛 층에 남아 글씨가 안 보였어요
+    // (12/8 민정님: 본문 편집 중 노트가 사라져 보임. 지워진 게 아니라 안 보였던 것). 새 층이 생긴 뒤에 한 번 더 붙여요
+    if (this.nativeCanvas) {
+      const again = () => { if (this.scrollEl.isConnected) this.nativeLayout(); };
+      requestAnimationFrame(() => requestAnimationFrame(again));
+      clearTimeout(this._reattachT); this._reattachT = setTimeout(again, 250);
+    }
   }
 
   // 연속 페이지 (12/4 민정님): 본문 높이가 d만큼 바뀌면, 본문 아래의 모든 내용(글씨·인용, 뒤 장까지)을 한 덩어리로 d만큼 옮겨요.
@@ -470,6 +537,48 @@ export class Paper {
       return { ...q, pts };
     }) };
     for (const c of cites) if (citeMoves(c)) c.y = Math.round(c.y + d);
+  }
+
+  // 블록 위에 쓴 글씨가 있나 (역본을 바꾸기 전에 확인, 12/8): 본문 i 칸 · 인용 상자와 겹치는 획
+  blockHasInk(t) {
+    const page = this.pages[0]; if (!page) return false;
+    let y0, y1, x0 = 18.7, x1 = PAGE_W - 18.7;
+    if (t.kind === 'cite') {
+      if (this.strokesInCite(0, t.c).size) return true;
+      const el = citeEls.get(t.c); if (!el) return false;
+      y0 = t.c.y; y1 = t.c.y + el.offsetHeight; x0 = citeX(t.c); x1 = x0 + citeW(t.c);
+    } else {
+      const box = page.inner.querySelector('.passage-block'), h = box?.querySelector(`h4[data-pi="${t.i}"]`), v = box?.querySelectorAll('.passage-verses')[t.i + (t.n || 1) - 1];
+      if (!h || !v) return false;
+      y0 = PAPER_TOP + h.offsetTop; y1 = PAPER_TOP + v.offsetTop + v.offsetHeight;
+    }
+    return (this.note.pages[0]?.strokes || []).some((q) => { const b = strokeBox(q); return b[0] < x1 && b[2] > x0 && b[1] < y1 && b[3] > y0; });
+  }
+  // 본문 하나의 역본만 바꿔요 (되돌리기 가능, 본문 높이가 바뀐 만큼 아래 내용이 같이 움직여요)
+  setPassageTr(i, tr, text) {
+    const list = this.note.passages.map((p) => ({ ...p }));
+    if (!list[i]) return;
+    list[i] = { ...list[i], tr, text };
+    this.setPassages(list);
+  }
+  // 묶음(장을 넘는 본문) 전체의 역본을 한 번에: texts[k] = i+k번째 본문의 구절
+  setPassagesTr(i, tr, texts) {
+    const list = this.note.passages.map((p) => ({ ...p }));
+    texts.forEach((text, k) => { if (list[i + k]) list[i + k] = { ...list[i + k], tr, text }; });
+    this.setPassages(list);
+  }
+  // 인용 하나의 역본만 바꿔요. 상자 높이가 바뀐 만큼 그 아래 글씨·인용이 같이 움직여요 (본문 바꾸기와 같은 방법)
+  setCiteTr(c, tr, text) {
+    this.pushHistory();
+    const h0 = citeEls.get(c)?.offsetHeight || 0;
+    c.tr = tr; c.text = text;
+    const page = this.pages[0];
+    this.renderCitations(page);
+    const d = (citeEls.get(c)?.offsetHeight || 0) - h0;
+    if (d) { this.shiftBelow(c.y + h0, d); this.rerenderKeepScroll(); }
+    else this.drawPage(page);
+    this.onChange({ structure: true });
+    this.onHistory();
   }
 
   // 본문 바꾸기 끝: 여러 본문을 한 번에 바꿔요 (되돌리기 가능, 아래 내용은 높이가 바뀐 만큼 한 덩어리로 같이 움직여요)
@@ -493,7 +602,7 @@ export class Paper {
       if (c.w) { el.style.right = 'auto'; el.style.width = c.w + 'px'; } // 너비를 바꾼 인용 (세로는 내용만큼)
       if (c.x != null) el.style.left = c.x + 'px';
       citeEls.set(c, el);
-      el.innerHTML = `<h5>${esc(refText(c))}</h5>${(c.text || []).map((v) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}`;
+      el.innerHTML = `<h5>${esc(refText(c))}${trTag(c)}</h5>${(c.text || []).map((v) => `<div class="row"><span class="vn">${String(v.n).split(':').pop()}</span><span>${esc(v.t)}</span></div>`).join('')}`;
       page.inner.appendChild(el);
       if (!this.readonly) this.addCiteHandle(page, c, el);
     });
@@ -572,11 +681,28 @@ export class Paper {
     citeUis.set(c, u);
     u.style.top = c.y + 'px';
     u.style.right = (PAGE_W - citeX(c) - citeW(c) + 5) + 'px';
-    u.innerHTML = `<button class="cite-ref" aria-label="${esc(refText(c))} 성경에서 보기"><span>${esc(refText(c))}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button><button class="cite-grip" aria-label="옮기기"><svg width="18" height="18" viewBox="0 0 24 24" fill="#555"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button><button class="cite-x" aria-label="빼기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
+    u.innerHTML = `<button class="cite-ref" aria-label="${esc(refText(c))} 성경에서 보기"><span>${esc(refText(c))}</span>${CHEV_R12}</button><button class="cite-grip" aria-label="옮기기"><svg width="18" height="18" viewBox="0 0 24 24" fill="#555"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button><button class="cite-x" aria-label="빼기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#555" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
     page.ui.appendChild(u);
     // 제목 단추는 상자 왼쪽 위(제목 글자 자리)에: 손잡이 묶음 기준으로 왼쪽으로 (12/3)
     const refBtn = u.querySelector('.cite-ref');
-    const placeRef = () => { refBtn.style.left = (74 - citeW(c)) + 'px'; }; // 인용 상자 왼쪽 + 5 (글자는 상자 안 14에서 시작)
+    // 역본 단추 (12/8): 제목 옆 역본 이름 위에 겹쳐요
+    let trBtn = null;
+    if (this.onBlockTr) {
+      trBtn = document.createElement('button');
+      trBtn.className = 'cite-tr';
+      trBtn.setAttribute('aria-label', `역본 ${trName(trOf(c))} 바꾸기`);
+      trBtn.innerHTML = trBtnHTML(c);
+      trBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      trBtn.addEventListener('click', () => this.onBlockTr({ kind: 'cite', c }, trBtn));
+      u.appendChild(trBtn);
+    }
+    // 상자 왼쪽 = 손잡이 묶음 왼쪽 + (69 - 너비). 제목 줄(높이 32)은 테두리 1 + 안쪽 여백 12 아래
+    const placeRef = () => {
+      const x0 = 69 - citeW(c), h5 = el.querySelector('h5'), top = 1 + (h5?.offsetTop ?? 12) + 9 - 16; // 높이 32 단추를 제목 줄(18) 가운데에
+      refBtn.style.left = (x0 + 5) + 'px'; refBtn.style.top = top + 'px'; // 글자는 상자 안 13에서 시작 (단추 왼쪽 여백 8)
+      const lab = h5?.querySelector('.pb-tr');
+      if (trBtn && lab) { trBtn.style.left = (x0 + 1 + lab.offsetLeft - 6) + 'px'; trBtn.style.top = top + 'px'; }
+    };
     placeRef();
     refBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
     refBtn.addEventListener('click', () => this.onCiteOpen?.(c));
@@ -598,7 +724,7 @@ export class Paper {
     });
     const rsApply = () => {
       rz.raf = 0;
-      const w = Math.round(Math.max(220, Math.min(PAGE_W - 20 - citeX(c), rz.w0 + (rz.cx - rz.x0) / this.scale)));
+      const w = Math.round(Math.max(citeMinW(el), Math.min(PAGE_W - 20 - citeX(c), rz.w0 + (rz.cx - rz.x0) / this.scale)));
       c.w = w >= PAGE_W - 41 && citeX(c) <= 20 ? undefined : w; // 끝까지 늘리면 원래대로(가로 전체)
       el.style.right = c.w ? 'auto' : ''; el.style.width = c.w ? c.w + 'px' : '';
       u.style.right = (PAGE_W - citeX(c) - citeW(c) + 5) + 'px';
@@ -823,7 +949,7 @@ export class Paper {
     this.pagesEl.style.width = w + 'px';
     for (const p of this.pages) {
       if (!p) continue;
-      p._w = w; p.dpr = dpr;
+      p._w = w; p.dpr = dpr; p._bgWin = null;
       p.el.style.width = w + 'px';
       p.inner.style.transform = p.ui.style.transform = `scale(${this.scale})`;
       this.sizeSheet(p);
@@ -862,9 +988,9 @@ export class Paper {
     });
   }
   // 장의 캔버스에 실제 화소를 잡아요 (보이기 직전에)
+  // 종이 줄 캔버스(bg)는 drawBackground가 크기를 잡아요. 앱이 글씨를 그리면 글씨 캔버스(base·ink)는 화소를 안 잡아요 (안 쓰니까, 크게 확대해도 메모리 아끼게)
   allocTile(t) {
-    if (!t.released) return;
-    for (const c of [t.bg, t.base, t.ink]) { if (c.width !== t.pw) c.width = t.pw; if (c.height !== t.ph) c.height = t.ph; }
+    if (!this.nativeCanvas) for (const c of [t.base, t.ink]) { if (c.width !== t.pw) c.width = t.pw; if (c.height !== t.ph) c.height = t.ph; }
     t.released = false;
   }
   releaseTile(t) {
@@ -897,17 +1023,48 @@ export class Paper {
     return ctx;
   }
 
+  // 종이 줄을 선명하게 그릴 창 (종이 안 좌표): 보이는 곳에서 사방으로 반 화면씩 더
+  bgWin(page) {
+    if (page._bgWin) return page._bgWin;
+    const r = this.scrollEl.getBoundingClientRect(), pr = page.el.getBoundingClientRect();
+    const x0 = r.left - pr.left, y0 = r.top - pr.top;
+    return (page._bgWin = [x0 - r.width * 0.5, y0 - r.height * 0.5, x0 + r.width * 1.5, y0 + r.height * 1.5]);
+  }
+  // 스크롤로 창 끝에 가까워지면 창을 옮겨 다시 그려요
+  bgWinCheck() {
+    const page = this.pages?.[0], w = page?._bgWin;
+    if (!w || this._pan) return;
+    const r = this.scrollEl.getBoundingClientRect(), pr = page.el.getBoundingClientRect();
+    const x0 = r.left - pr.left, y0 = r.top - pr.top, mx = r.width * 0.15, my = r.height * 0.15;
+    if (x0 - mx >= w[0] && y0 - my >= w[1] && x0 + r.width + mx <= w[2] && y0 + r.height + my <= w[3]) return;
+    page._bgWin = null;
+    for (const t of page.tiles) if (!t.released) this.drawBackground(page, t);
+  }
   // 종이 줄 · 모눈 · 점: 화면 픽셀에 딱 맞춰 그려서 간격이 고르게
   drawBackground(page, t) {
     if (!t) { for (const q of page.tiles) this.drawBackground(page, q); return; }
     if (t.released) { t.dirty = true; return; }
-    const c = t.bg, ctx = c.getContext('2d');
+    const c = t.bg;
+    // 크게 확대하면 조각 전체를 화면 선명도로 잡기엔 너무 커요: 화면 둘레(창)만 선명하게 그리고, 스크롤로 창을 벗어나면 다시 그려요 (12/9 최대 6배)
+    let ox = 0, oy = t.off, cw = page._w, ch = t.hc, d = page.dpr;
+    const D = Math.min(window.devicePixelRatio || 1, 2);
+    if (this.nativeCanvas && cw * ch * D * D > BG_WIN_PX) {
+      const win = this.bgWin(page);
+      const x0 = Math.max(0, win[0]), x1 = Math.min(page._w, win[2]), y0 = Math.max(t.off, win[1]), y1 = Math.min(t.off + t.hc, win[3]);
+      if (x1 - x0 < 1 || y1 - y0 < 1) { c.width = 1; c.height = 1; c.style.width = '0px'; c.style.height = '0px'; return; }
+      ox = Math.floor(x0); oy = Math.floor(y0); cw = Math.ceil(x1) - ox; ch = Math.ceil(y1) - oy; d = D;
+    }
+    const W = Math.round(cw * d), H = Math.round(ch * d);
+    if (c.width !== W) c.width = W;
+    if (c.height !== H) c.height = H;
+    c.style.left = ox + 'px'; c.style.top = oy + 'px'; c.style.width = cw + 'px'; c.style.height = ch + 'px';
+    const ctx = c.getContext('2d');
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, c.width, c.height);
-    const d = page.dpr, k = d * this.scale;
+    const k = d * this.scale;
     const type = this.note.paper || 'lined';
-    const px = (v) => Math.round(v * k);
-    const py = (v) => Math.round((v * this.scale - t.off) * d);
+    const px = (v) => Math.round(v * k - ox * d);
+    const py = (v) => Math.round((v * this.scale - oy) * d);
     // 줄·모눈은 긴 종이 한 장 기준 자리에 그려요 (조각 경계에서 끊기지 않게)
     const firstAt = (y0, step) => (t.y0 <= y0 ? y0 : y0 + Math.ceil((t.y0 - y0) / step) * step);
     const last = t === page.tiles[page.tiles.length - 1];
@@ -948,6 +1105,7 @@ export class Paper {
   }
   drawTile(page, t, rect = null) {
     if (t.released) { this.allocTile(t); t.dirty = true; }
+    else if (!this.nativeCanvas && t.ink.width !== t.pw) { this.allocTile(t); t.dirty = true; } // PDF처럼 웹이 잠깐 직접 그릴 때
     if (t.dirty) { t.dirty = false; this.drawBackground(page, t); rect = null; }
     if (this.nativeCanvas) return; // 글씨는 앱이 그려요
     const ctx = this.tctx(page, t, t.base), ictx = this.tctx(page, t, t.ink);
@@ -1024,7 +1182,9 @@ export class Paper {
     this.nativeCanvas = true;
     for (const pg of this.pages || []) {
       if (!pg) continue;
-      for (const t of pg.tiles) for (const cv of [t.base, t.ink]) { const c = cv?.getContext('2d'); if (c) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); c.restore(); } }
+      for (const t of pg.tiles) for (const cv of [t.base, t.ink]) { cv.width = 1; cv.height = 1; } // 비우고 화소도 돌려줘요
+      pg._bgWin = null;
+      for (const t of pg.tiles) if (!t.released) this.drawBackground(pg, t);
       this.nativeSync(pg);
     }
   }
@@ -1109,6 +1269,20 @@ export class Paper {
     // 두 손가락 스크롤이 시작되면 손가락으로 쓰던 획은 버려요
     this._cancels.push(() => { if (cur && cur.touch && cur.kind !== 'erase') { const hl = cur.s?.tool === 'hl'; cur = null; if (hl) this.drawPage(page); else this.clearLive(page, false); } });
 
+    // 올가미 선택 중 손가락으로 종이를 톡 누르면 선택 해제 (12/9 민정님: 펜슬로만 풀렸어요). 선택 상자 안을 누르거나 끌어 스크롤하면 그대로
+    let fTap = null;
+    c.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') return; if (!e.isPrimary) { fTap = null; return; } if (this.selection) fTap = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId }; }, { passive: true });
+    c.addEventListener('pointerup', (e) => {
+      const f = fTap; fTap = null;
+      if (!f || e.pointerId !== f.id || !this.selection || this._pan || this._selOp) return;
+      if (Math.hypot(e.clientX - f.x, e.clientY - f.y) > 10 || e.timeStamp - f.t > 400) return; // 끌기·길게 누르기는 아니에요
+      if (e.target !== c && e.target.tagName !== 'CANVAS') return; // 종이 위 단추·메뉴는 그쪽이
+      const [x, y] = this.toLocal(page, e), sel = this.selection;
+      if (sel.page === page.i && (inBox(sel.box, x, y) || (sel.poly && pip(sel.poly, x, y)))) return;
+      this.clearSelection();
+    }, { passive: true });
+    c.addEventListener('pointercancel', () => { fTap = null; }, { passive: true });
+
     c.addEventListener('pointerdown', (e) => {
       if (!accept(e) || e.button > 0) return;
       if (e.target !== c && e.target.tagName !== 'CANVAS') return; // 종이 위 단추·메뉴는 그쪽이
@@ -1152,7 +1326,7 @@ export class Paper {
       if (cur && e.pointerType === 'touch') return;
       if (t === 'pen' || t === 'hl') {
         const s = t === 'pen'
-          ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: 2, pts: [x, y, pr] }
+          ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: newPenSv(), pts: [x, y, pr] }
           : { tool: 'hl', color: HL_COLORS[tool.hlColor], w: HL_SIZES[tool.hlSize], a: settings.hlAlpha, st: settings.hlStab, pts: [x, y, 0.5] };
         cur = { kind: 'draw', s };
         this.drawLive(page, s);
@@ -1245,6 +1419,7 @@ export class Paper {
       if (k.raf) cancelAnimationFrame(k.raf);
       if (k.ghost) { k.ghost.remove(); for (const c of this.selection?.cites || []) for (const el of [citeEls.get(c), citeUis.get(c), citeRs.get(c)]) if (el) el.style.visibility = ''; }
       if (k.kind === 'draw') {
+        if (!k.snapped) k.s.pts = slipPts(k.s); // 쓰는 중에 안 그린 미끄러진 머리·꼬리는 저장도 안 해요
         if (k.s.pts.length === 3) k.s.pts.push(k.s.pts[0] + 0.3, k.s.pts[1] + 0.3, k.s.pts[2]);
         this.pagePush(page.i);
         k.s.t = Date.now(); // 쓴 시각: 인용보다 나중에 쓴 글씨만 인용과 같이 움직여요
@@ -1323,7 +1498,8 @@ export class Paper {
     const p = s.pts, m = (s.w || 2) * 2 + 4;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0; i < p.length; i += 3) { if (p[i] < x0) x0 = p[i]; if (p[i] > x1) x1 = p[i]; if (p[i + 1] < y0) y0 = p[i + 1]; if (p[i + 1] > y1) y1 = p[i + 1]; }
-    this.liveDraw(page, (ctx) => drawStroke(ctx, s, true), [x0 - m, y0 - m, x1 + m, y1 + m]);
+    const sp = slipPts(s), sd = sp !== s.pts ? { ...s, pts: sp } : s; // 닿으며·떼며 미끄러진 머리·꼬리는 쓰는 중에도 안 그려요
+    this.liveDraw(page, (ctx) => drawStroke(ctx, sd, true), [x0 - m, y0 - m, x1 + m, y1 + m]);
   }
 
   // 형광펜 쓰는 중: 완성본처럼 본문·펜 글씨 밑(곱하기)에 깔리는 전용 캔버스에, 새로 그은 부분만 이어 그려요.
@@ -1747,7 +1923,9 @@ export class Paper {
   selOpBegin(page, k) {
     const sel = this.selection;
     if (!this.nativeCanvas || !sel) return;
-    if (this.nativeSelX) { k.xids = [...sel.set].map(nativeId); return; }
+    // 인용이 같이 골라졌으면 글씨도 웹이 찍은 한 장으로 같이 옮겨요 (12/8 민정님: 인용은 웹, 글씨는 앱이 따로 옮기니
+    // 끄는 동안 인용 상자가 제자리에 멈춰 있다가 손을 떼야 따라왔어요 · 인용 이동 단추와 같은 방식)
+    if (this.nativeSelX && !(k.kind === 'move' && sel.cites?.size)) { k.xids = [...sel.set].map(nativeId); return; }
     sel.ex = true; k.opEx = true;
     this.drawSelection(page); // 웹이 먼저 그리고
     this.nativeSync(page); // 앱 판에서는 그 뒤에 빠져요
@@ -2267,7 +2445,7 @@ export class Paper {
     const [x0, y0, p0] = loc(pts[0]);
     const shaped = !!opts?.shape;
     const s = tool.type === 'pen'
-      ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: 2, pts: [x0, y0, p0] }
+      ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: opts?.fix === 4 ? newPenSv() : opts?.fix ? 3 : 2, pts: [x0, y0, p0] }
       : { tool: 'hl', color: HL_COLORS[tool.hlColor], w: HL_SIZES[tool.hlSize], a: settings.hlAlpha, st: settings.hlStab, pts: [x0, y0, 0.5] };
     for (let i = 1; i < pts.length; i++) {
       const [x, y, pr] = loc(pts[i]);
@@ -2465,18 +2643,10 @@ function drawStroke(ctx, s, live = false) {
       return;
     }
   }
-  const st = penStyleOf(s), o = styleOpts(st, s.po, !s.sv);
-  const size = s.w * 1.25 * o.scale, k = REF_SIZE / size;
-  let pts = [];
-  for (let i = 0; i < p.length; i += 3) pts.push([p[i] * k, p[i + 1] * k, p[i + 2]]);
-  if (s.sv) pts = cleanPenEnd(pts); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
-  if (st === 'ball') pts = pts.map((q) => [q[0], q[1], 0.5]); // 볼펜은 힘과 상관없이 같은 굵기 (끝 정리에는 실제 힘을 써요)
-  if (s.po && !o.legacy && st !== 'ball' && !s.sh) startPressure(pts);
-  if (o.sigma && !s.sh) { gaussSmooth(pts, o.sigma); smoothPressure(pts); }
-  if (o.flat) applyFlatNib(pts, o.flat);
+  const { st, o, k, pts } = penPrep(s);
   if (s.sv && st === 'ball') {
     // 볼펜(굵기 일정): 가운데 선을 둥근 끝으로 한 번에 그어요. 굵은 선으로 작은 원을 그려도 테두리가 떨리지 않아요 (11/23)
-    const sp = getStrokePoints(pts, strokeOpts(o, live, true));
+    const sp = getStrokePoints(pts, strokeOpts(o, live, true, s.sv >= 3));
     const path = new Path2D();
     const P0 = sp[0].point;
     path.moveTo(P0[0] / k, P0[1] / k);
@@ -2491,7 +2661,7 @@ function drawStroke(ctx, s, live = false) {
   if (s.sv) {
     // 만년필·붓펜(새 획): 굵기가 바뀌는 짧은 마디(두 원을 잇는 모양)를 겹쳐 하나로 칠해요.
     // 테두리를 한 줄로 따라가는 방식은 좁게 돌 때 꼬여서 떨렸어요. 쓰는 중과 뗀 뒤가 같은 계산이에요 (11/23, 앱 lumenCapsulePath 와 같음)
-    const path = capsulePath(getStrokePoints(pts, strokeOpts(o, live, true)), o, k);
+    const path = capsulePath(getStrokePoints(pts, strokeOpts(o, live, true, s.sv >= 3)), o, k, s.sv === 4 ? 2 : s.sv >= 3);
     if (key) _penPath.set(s, { key, path });
     ctx.fillStyle = s.color; ctx.fill(path);
     return;
@@ -2531,11 +2701,21 @@ const _nsig = new WeakMap(); // 앱에 보낸 획의 모양 요약
 const _ntok = new WeakMap();
 const nativeId = (s) => { let id = _nid.get(s); if (!id) { id = ++_nidSeq; _nid.set(s, id); } return id; };
 // 종이 위 본문 칸 (본문 칸 · 편집 미리 보기 같은 모양). items: [{ p, dash } | { slot: true }]
+// 장을 넘겨 이어 고른 본문(12/9 민정님: 말라기 2:10-3:1)은 데이터는 장마다지만 한 칸으로: 제목 하나 · 사이 간격 없음 · 뒤 장 첫 절은 '3:1'
+// passage-verses는 본문마다 하나씩이라(i번째 = i번째 본문) 다른 코드가 그대로 써요. h4는 묶음마다 하나 (data-pi = 묶음 첫 본문 번호)
+function passageGroups(items) {
+  const out = [];
+  items.forEach((it, i) => { const g = out[out.length - 1], prev = items[i - 1]; if (g && !it.slot && prev && !prev.slot && !!prev.dash === !!it.dash && continues(prev.p, it.p)) g.push(i); else out.push([i]); });
+  return out;
+}
 function passagesHTML(items) {
-  return items.map((it) => it.slot
-    ? '<div class="pe-slot">왼쪽 성경에서 추가할 구절을 골라주세요</div>'
-    : `<h4><span class="pb-t">${esc(refText(it.p))}</span></h4>
-        <div class="passage-verses${it.dash ? ' pe-dash' : ''}">${(it.p.text || []).map((v) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}</div>`).join('<div style="height:14px"></div>');
+  return passageGroups(items).map((g) => {
+    const it = items[g[0]];
+    if (it.slot) return '<div class="pe-slot">왼쪽 성경에서 추가할 구절을 골라주세요</div>';
+    const title = g.length > 1 ? groupText(g.map((i) => items[i].p)) : refText(it.p);
+    return `<h4 data-pi="${g[0]}" data-pn="${g.length}"><span class="pb-t">${esc(title)}</span>${trTag(it.p)}</h4>
+        ${g.map((i, k) => `<div class="passage-verses${items[i].dash ? ' pe-dash' : ''}${k ? ' pv-join' : ''}">${(items[i].p.text || []).map((v, j) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}</div>`).join('')}`;
+  }).join('<div style="height:14px"></div>');
 }
 const citeRs = new WeakMap();
 const citeW = (c) => c.w || PAGE_W - 40; // 인용 상자 너비 (종이 단위, 기본은 가로 전체)
@@ -2886,6 +3066,34 @@ export function snapForNative(flat, scale) {
 // 예전 획: np(필압 끔) → 볼펜, 표시 없음 → 만년필(그때 기본이 필압 켜짐)
 const penStyleOf = (s) => s.ps || (s.np ? 'ball' : 'fountain');
 // 펜 종류 + 세부 설정 → 그리는 방식. po가 없는 예전 획은 그때 모양 그대로.
+// 펜 점 준비 (그리기와 점검이 같은 계산을 써요): 종이 단위 → 기준 굵기 단위로 키우고, 끝 정리 · 다듬기
+function penPrep(s) {
+  const p = s.pts, st = penStyleOf(s), o = styleOpts(st, s.po, !s.sv);
+  const size = s.w * 1.25 * o.scale, k = REF_SIZE / size;
+  let pts = [];
+  for (let i = 0; i < p.length; i += 3) pts.push([p[i] * k, p[i + 1] * k, p[i + 2]]);
+  // 펜이 막 닿아 점이 하나뿐일 때 (12/9 민정님: 첫 점이 튐): 다듬기 계산은 점 하나면 오른쪽 아래로 (펜 굵기 쯤) 가짜 점을 붙여서
+  // 첫 프레임에 늘 대각선 덩어리가 생겼다가 다음 점이 오면 사라졌어요. 새 획은 제자리 점으로 (앱 lumenPenPath 와 같음)
+  if (s.sv >= 3 && pts.length === 1) pts.push([pts[0][0] + 0.001, pts[0][1], pts[0][2]]);
+  if (s.sv) pts = cleanPenEnd(pts, s.sv >= 3, s.sv === 4); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
+  if (st === 'ball') pts = pts.map((q) => [q[0], q[1], 0.5]); // 볼펜은 힘과 상관없이 같은 굵기 (끝 정리에는 실제 힘을 써요)
+  if (s.po && !o.legacy && st !== 'ball' && !s.sh) startPressure(pts);
+  if (s.sv === 4 && !s.sh) {
+    // 새 획(sv 4, 12/9 민정님: 보정 100%인데 안 매끄러움 · 보정 0인데 앞 글씨가 움직임): 끈 당기기 보정
+    // 그려지는 점은 펜이 '끈 길이' 넘게 멀어질 때만 펜 쪽으로 끌려와요(손떨림은 끈 안에서 흡수). 끝은 늘 지금 펜 자리.
+    // 이미 그린 점은 다시 계산하지 않아요: 지나간 자리는 절대 안 움직이고, 뗀 뒤도 쓰는 중과 같아요
+    const stab = Math.max(0, Math.min(100, s.po?.stab ?? 50)) / 100;
+    pts = ropeSmooth(pts, stab * ROPE_MAX * k);
+    if (o.sigma) { gaussSmooth(pts, Math.max(1, stab * 3), true, 0); smoothPressureCausal(pts); }
+  } else if (o.sigma && !s.sh) { gaussSmooth(pts, o.sigma, s.sv >= 3, s.sv === 5 ? 99 : FIX_AHEAD); smoothPressure(pts); } // sv 5 = 예전 보정(앞뒤 섞기) + 12/9 고친 것들
+  if (o.flat) applyFlatNib(pts, o.flat);
+  return { st, o: s.sv === 4 ? { ...o, stream: 0 } : o, k, pts };
+}
+// 점검용: 새 획(sv 2·3) 가운데 선 (종이 단위). 쓰는 중 한 점씩 늘려 가며 지나간 자리가 움직이는지 재요 (12/9)
+export function penCenterForTest(s) {
+  const { o, k, pts } = penPrep(s);
+  return getStrokePoints(pts, strokeOpts(o, true, true, s.sv >= 3)).map((q) => [q.point[0] / k, q.point[1] / k]);
+}
 function styleOpts(st, po, legacy = false) {
   if (!po) return { ball: { scale: 1, thinning: 0, taper: 0, stream: 0.5 }, fountain: { scale: 1, thinning: 0.6, taper: 0, stream: 0.5 }, brush: { scale: 1.4, thinning: 0.75, taper: 14, stream: 0.5 } }[st];
   // 손떨림 보정 (11/22, 굿노트처럼): 선 끝은 펜촉에 바로 붙어 따라오고(stream 작게), 지나온 부분을 앞뒤 점과 고르게 다듬어요(sigma).
@@ -2914,6 +3122,29 @@ function startPressure(pts) {
   for (let i = 0; i < K; i++) m = Math.max(m, pts[i][2]);
   for (let i = 0; i < K; i++) pts[i][2] = Math.max(pts[i][2], m);
 }
+// 끈 당기기 (sv 4): 끈 길이 L(REF 단위)보다 펜이 멀어질 때만 그리는 점이 펜 쪽으로 따라가요. 마지막은 지금 펜 자리
+export const ROPE_MAX = 6;
+// 손떨림 보정 방식 (12/9 베타 비교): old = 예전(128 이전처럼 앞뒤 점을 섞어 다듬음 · 펜 끝 가까운 점은 쓰는 동안 조금 움직임) = sv 5
+// rope = 끈 당기기(지나간 자리 절대 안 움직임) = sv 4. 새로 쓰는 획부터 바뀌어요. 앱은 inkConfig.stabMode 로 같은 방식으로 그려요
+export const STAB_MODES = [['old', '예전 보정'], ['rope', '끈 당기기']];
+export const stabMode = () => (settings.stabMode === 'rope' ? 'rope' : 'old');
+const newPenSv = () => (stabMode() === 'rope' ? 4 : 5); // 보정 100%일 때 끈 길이 (종이 단위 pt). 앱 LUMEN_ROPE_MAX 와 같아요
+function ropeSmooth(pts, L) {
+  if (!(L > 0) || pts.length < 3) return pts;
+  let c = pts[0];
+  const out = [c];
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i], dx = p[0] - c[0], dy = p[1] - c[1], d = Math.hypot(dx, dy);
+    if (d > L) { c = [p[0] - (dx * L) / d, p[1] - (dy * L) / d, p[2]]; out.push(c); }
+  }
+  const last = pts[pts.length - 1], z = out[out.length - 1];
+  if (Math.hypot(last[0] - z[0], last[1] - z[1]) > 0.01) out.push(last);
+  return out;
+}
+// 누르는 힘 다듬기 (sv 4): 지나온 점만 봐요 (앞 점을 보면 다음 점이 올 때 지나간 굵기가 바뀌어요)
+function smoothPressureCausal(pts) {
+  for (let i = pts.length - 1; i >= 1; i--) pts[i][2] = (pts[i - 1][2] + 3 * pts[i][2]) / 4;
+}
 // 누르는 힘이 한두 점만 뚝 떨어지면 선이 끊겨 보여서, 앞뒤 점과 살짝 섞어요
 function smoothPressure(pts) {
   if (pts.length < 3) return;
@@ -2925,14 +3156,78 @@ function smoothPressure(pts) {
 //  1) 거의 같은 자리에 몰린 점은 하나로 (멈추며 뗄 때 끝에 점이 몰려 방향이 흔들렸어요)
 //  2) 끝에서 진행 방향과 크게 꺾이거나 되돌아온 짧은 점은 빼요 (그 자리에서 선이 잘록해졌다 뭉쳐 보였어요)
 export const cleanPenEndForTest = (pts) => cleanPenEnd(pts); // 점검용
-function cleanPenEnd(pts) {
-  if (pts.length < 4) return pts;
+// 펜을 떼며 미끄러진 끝 (12/7 볼펜 끝 삐침, 앱 lumenSlipTail 과 같음): 쓰는 중에 바로 알아보고 그리지도, 저장하지도 않아요 (쓰는 중 = 뗀 뒤).
+// 끝의 짧은 꼬리(펜 굵기 w 이하)가 ① 앞 구간 최대 힘의 60% 아래로 힘이 빠지고 ② 쓰던 방향에서 30° 넘게 비껴가면 미끄러짐.
+// 힘을 준 채 꺾는 획(ㄱ)·작은 원은 그대로. 그리는 방식은 그대로라 예전 글씨는 안 바뀌어요. 돌려주는 값 = 끝에서 뺄 점 수
+export function slipTail(p, w) {
+  const n = p.length / 3;
+  if (n < 5 || !(w > 0)) return 0;
+  const X = (i) => p[i * 3], Y = (i) => p[i * 3 + 1], Z = (i) => p[i * 3 + 2], dist = (i, j) => Math.hypot(X(j) - X(i), Y(j) - Y(i));
+  let best = 0, tl = 0;
+  for (let k = 1; k <= Math.min(10, n - 3); k++) {
+    const a = n - 1 - k;
+    tl += dist(a, a + 1);
+    if (tl > w) break;
+    let b = a, d = 0, pRef = Z(a);
+    while (b > 0 && d < w * 0.8) { d += dist(b - 1, b); b--; pRef = Math.max(pRef, Z(b)); }
+    if (d < w * 0.8) break; // 너무 짧은 획은 판단 안 해요
+    let low = true;
+    for (let m = a + 1; m < n; m++) if (Z(m) >= pRef * 0.6) { low = false; break; }
+    if (!low) continue;
+    const rx = X(a) - X(b), ry = Y(a) - Y(b), rl = Math.hypot(rx, ry), tx = X(n - 1) - X(a), ty = Y(n - 1) - Y(a), tlen = Math.hypot(tx, ty);
+    const cos = tlen < 1e-6 || rl < 1e-6 ? -1 : (rx * tx + ry * ty) / (rl * tlen);
+    if (cos < 0.866) best = k;
+  }
+  return best;
+}
+// 펜이 닿으며 미끄러진 시작 (12/7 민정님: 끝을 고치니 시작 삐침이 거슬림): 끝과 같은 규칙을 거꾸로 (앱 lumenSlipHead 와 같음)
+export function slipHead(p, w) {
+  const r = [];
+  for (let i = p.length - 3; i >= 0; i -= 3) r.push(p[i], p[i + 1], p[i + 2]);
+  return slipTail(r, w);
+}
+// 끝만(약하게) (12/8 민정님: 삐침 수정 뒤 원이 안 닫히고 시작·끝이 사라짐): 아주 짧은 꼬리(펜 굵기 절반 이하)가
+// 90° 넘게 꺾였을 때만 빼요. 시작점 근처로 돌아오는 획(원·ㅇ)은 아예 안 건드려요. 앱 lumenSlipTailWeak 와 같음
+export function slipTailWeak(p, w) {
+  const n = p.length / 3;
+  if (n < 5 || !(w > 0)) return 0;
+  const X = (i) => p[i * 3], Y = (i) => p[i * 3 + 1];
+  let x0 = X(0), x1 = x0, y0 = Y(0), y1 = y0;
+  for (let i = 1; i < n; i++) { x0 = Math.min(x0, X(i)); x1 = Math.max(x1, X(i)); y0 = Math.min(y0, Y(i)); y1 = Math.max(y1, Y(i)); }
+  if (Math.hypot(X(n - 1) - X(0), Y(n - 1) - Y(0)) < Math.max(w * 3, Math.hypot(x1 - x0, y1 - y0) * 0.35)) return 0; // 돌아오는 획
+  const t = slipTail(p, w * 0.5);
+  if (!t) return 0;
+  const a = n - 1 - t, dist = (i, j) => Math.hypot(X(j) - X(i), Y(j) - Y(i));
+  let b = a, d = 0;
+  while (b > 0 && d < w * 0.8) { d += dist(b - 1, b); b--; }
+  const rx = X(a) - X(b), ry = Y(a) - Y(b), tx = X(n - 1) - X(a), ty = Y(n - 1) - Y(a), rl = Math.hypot(rx, ry), tl = Math.hypot(tx, ty);
+  return rl > 1e-6 && tl > 1e-6 && (rx * tx + ry * ty) / (rl * tl) <= 0 ? t : 0; // 90° 이상만
+}
+const slipW = (s) => (s.w || 2) * 1.25; // 펜 굵기(종이 단위, 그릴 때 size 와 같음)
+// 펜 끝 처리 (12/8 베타 점검 · 비교용): off = 삐침 수정 전과 같음(기본) · tail = 끝만 · both = 시작+끝 · weak = 끝만(약하게)
+export const PEN_TRIM = [['off', '끔'], ['weak', '끝만(약하게)'], ['tail', '끝만'], ['both', '시작+끝']];
+export const penTrim = () => (PEN_TRIM.some((x) => x[0] === settings.penTrim) ? settings.penTrim : 'off');
+// 펜 획에서 뺄 점 수 [앞, 뒤]: 닿으며·떼며 미끄러진 머리와 꼬리. 남는 점이 2개 아래면 안 빼요
+const BG_WIN_PX = 8e6; // 종이 줄 캔버스 한 장이 이보다 크면 화면 둘레만 그려요
+export const slipCuts = (s, mode = penTrim()) => {
+  if (mode === 'off' || s.tool !== 'pen' || s.sh) return [0, 0];
+  const w = slipW(s);
+  if (mode === 'weak') { const t = slipTailWeak(s.pts, w); return s.pts.length / 3 - t >= 2 ? [0, t] : [0, 0]; }
+  const t = slipTail(s.pts, w), h = mode === 'both' ? slipHead(t ? s.pts.slice(0, s.pts.length - t * 3) : s.pts, w) : 0;
+  return s.pts.length / 3 - h - t >= 2 ? [h, t] : [0, 0];
+};
+const slipPts = (s) => { const [h, t] = slipCuts(s); return h || t ? s.pts.slice(h * 3, s.pts.length - t * 3) : s.pts; };
+// v4 (sv 4, 12/9): 처음 몇 점도 늘 같은 규칙으로 솎아요. 예전엔 점이 4개가 될 때까지 안 솎다가 갑자기 솎아서 획 시작이 움직였어요
+function cleanPenEnd(pts, fixed = false, v4 = false) {
+  if (pts.length < (v4 ? 2 : 4)) return pts;
   const gap = REF_SIZE * 0.12, out = [pts[0]];
   for (let i = 1; i < pts.length; i++) {
     const l = out[out.length - 1], q = pts[i];
     if (Math.hypot(q[0] - l[0], q[1] - l[1]) >= gap) out.push(q);
-    else if (i === pts.length - 1 && out.length > 1) { /* 마지막 점이 바로 앞과 거의 같으면 앞 점으로 충분해요 */ }
+    // 새 획(sv 3, 12/9): 펜 끝은 늘 지금 펜 자리까지. 빼면 굵은 펜에서 끝이 펜보다 늦게 따라오다 한 번에 튀었어요 (프레임마다 끝 모양이 바뀜)
+    else if (i === pts.length - 1 && fixed && Math.hypot(q[0] - l[0], q[1] - l[1]) > 0.01) out.push(q);
   }
+  if (v4) return out; // 새 획은 끝을 자르지 않아요(아래는 fixed 면 어차피 안 잘라요)
   if (out.length < 4) return out.length >= 2 ? out : pts;
   // 끝 쪽 진행 방향: 끝에서 REF_SIZE*2 만큼 앞의 점 → 끝에서 REF_SIZE*0.8 앞의 점
   const n = out.length, len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -2944,7 +3239,9 @@ function cleanPenEnd(pts) {
   if (dl < 1e-6) return out;
   // 펜을 들면서 힘이 빠진 곳만 잔떨림으로 봐요. 힘을 준 채 작게 도는 원은 그대로 둬요 (11/24: 작은 원에서 끝이 잘려 버벅이며 따라오던 것)
   let pRef = 0; for (let m = i0; m <= j; m++) pRef = Math.max(pRef, out[m][2] ?? 0.5);
-  const lifting = (out[n - 1][2] ?? 0.5) < pRef * 0.6; // 마지막 점에서 힘이 많이 빠졌으면 = 펜을 드는 중
+  // 새 획(sv 3, 12/9 민정님: 끝 처리 '끔'인데도 끝이 가끔 튐): 펜을 떼는 순간에만 힘이 빠진 끝점이 들어와 그때서야 끝을 잘랐어요.
+  // 쓰는 중에 보인 모양 그대로 두려고 새 획은 자르지 않아요 (끝 다듬기는 '펜 끝 처리' 설정에서만)
+  const lifting = !fixed && (out[n - 1][2] ?? 0.5) < pRef * 0.6; // 마지막 점에서 힘이 많이 빠졌으면 = 펜을 드는 중
   let cut = n, back = 0;
   for (let m = n - 1; m > j; m--) {
     const sx = out[m][0] - out[m - 1][0], sy = out[m][1] - out[m - 1][1];
@@ -2954,28 +3251,44 @@ function cleanPenEnd(pts) {
   }
   return back > 0 && back < REF_SIZE * 0.8 && cut > 2 ? out.slice(0, cut) : out;
 }
-function gaussSmooth(pts, sigma) {
-  if (sigma < 0.5 || pts.length < 3) return;
+// 펜이 지나간 자리는 다시 안 움직이게 (12/9 민정님: 굵은 볼펜으로 쓰면 지나간 획이 뒤늦게 움직임, 굿노트는 그대로).
+// 예전(sv 2)은 앞뒤 R(보정 50%면 6)점을 섞어서, 새 점이 올 때마다 펜 끝에서 6점 뒤까지 자리가 계속 바뀌었어요.
+// 새 획(sv 3)은 뒤쪽은 그대로 섞고 앞쪽은 2점까지만 봐요: 펜 끝 2점 뒤부터는 자리가 정해져 다시 안 움직여요 (앱 lumenGauss 와 같음)
+const FIX_AHEAD = 2;
+// sv 4 (12/9 민정님: 보정 0인데도 앞 글씨가 움직임): 앞쪽 점은 아예 안 봐요(ahead 0). 펜 끝 2점 뒤까지 펜 떨림만큼 흔들리던 게 없어져요
+// 새 획(sv 4)은 펜 끝 점도 같은 규칙(지나온 점만)으로 다듬어요: 끝점이 다음 점이 올 때 '그제야 다듬어져' 옮겨지지 않아요.
+// 보정이 셀수록 그려지는 끝이 펜을 조금 늦게 따라와요(끈 당기기처럼). 지나간 자리는 다시 계산되지 않아요 (12/9 민정님: 100%에도 안 매끄러움)
+function gaussSmooth(pts, sigma, fixed = false, ahead = FIX_AHEAD) {
+  const tipToo = fixed && ahead === 0;
+  if (sigma < 0.5 || pts.length < (tipToo ? 2 : 3)) return;
   const n = pts.length, R = Math.ceil(sigma * 2), src = pts.map((q) => [q[0], q[1]]);
-  for (let i = 1; i < n - 1; i++) {
-    const r = Math.min(R, i, n - 1 - i);
+  for (let i = 1; i < (tipToo ? n : n - 1); i++) {
+    const r = Math.min(R, i, n - 1 - i), a = fixed ? Math.min(R, i) : r, b = fixed ? Math.min(ahead, n - 1 - i) : r;
     let sx = 0, sy = 0, sw = 0;
-    for (let j = -r; j <= r; j++) { const w = Math.exp(-(j * j) / (2 * sigma * sigma)); sx += src[i + j][0] * w; sy += src[i + j][1] * w; sw += w; }
+    for (let j = -a; j <= b; j++) { const w = Math.exp(-(j * j) / (2 * sigma * sigma)); sx += src[i + j][0] * w; sy += src[i + j][1] * w; sw += w; }
     pts[i][0] = sx / sw; pts[i][1] = sy / sw;
   }
 }
 // 굵기가 갑자기 부풀지 않게 (앱 lumenSmoothRadii 와 같음, 11/23): 작은 원을 그릴 때 방향이 바뀌는 곳마다 누르는 힘이 튀어 혹이 생겼어요
 //  1) 앞뒤와 섞기 3번  2) 지나온 거리 1당 반지름이 0.25 넘게 바뀌지 않게 (앞·뒤 두 번)
-function smoothRadii(r, P) {
+function smoothRadii(r, P, fixed = false) {
   const n = r.length;
+  if (fixed === 2) {
+    // sv 4: 지나온 점만 보고 다듬어요 (뒤로 줄이기 없음) — 지나간 굵기가 다시 안 바뀌어요
+    if (n < 2) return;
+    for (let pass = 0; pass < 3; pass++) for (let i = n - 1; i >= 1; i--) r[i] = (r[i - 1] + 3 * r[i]) / 4;
+    for (let i = 1; i < n; i++) r[i] = Math.min(r[i], r[i - 1] + 0.25 * Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    return;
+  }
   if (n < 3) return;
   for (let pass = 0; pass < 3; pass++) { const o = r.slice(); for (let i = 1; i < n - 1; i++) r[i] = (o[i - 1] + 2 * o[i] + o[i + 1]) / 4; }
   const d = (i) => Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
   for (let i = 1; i < n; i++) r[i] = Math.min(r[i], r[i - 1] + 0.25 * d(i));
-  for (let i = n - 2; i >= 0; i--) r[i] = Math.min(r[i], r[i + 1] + 0.25 * d(i + 1));
+  // 새 획(sv 3): 뒤로 줄이기는 펜 끝 몇 점 안에서만 (끝에서 힘이 빠지면 한참 지나간 굵기까지 가늘어지며 움직였어요)
+  for (let i = n - 2, m = fixed ? Math.max(0, n - 1 - 4) : 0; i >= m; i--) r[i] = Math.min(r[i], r[i + 1] + 0.25 * d(i + 1));
 }
 // 펜 점(다듬은 가운데 선 + 누르는 힘) → 굵기가 바뀌는 마디들의 합. 좌표는 REF 단위, k로 나눠 종이 단위로
-export function capsulePath(sp, o, k) {
+export function capsulePath(sp, o, k, fixed = false) {
   const path = new Path2D();
   if (!sp.length) return path;
   const ease = (t) => Math.sin((t * Math.PI) / 2), g = o.taper || 0;
@@ -2985,7 +3298,7 @@ export function capsulePath(sp, o, k) {
     return Math.max(0.01, m) / k;
   });
   const P = sp.map((q) => [q.point[0] / k, q.point[1] / k]);
-  smoothRadii(rad, P);
+  smoothRadii(rad, P, fixed);
   const circle = (c, r) => { path.moveTo(c[0] + r, c[1]); path.arc(c[0], c[1], r, 0, -Math.PI * 2, true); };
   if (P.length === 1) { circle(P[0], rad[0]); return path; }
   for (let i = 1; i < P.length; i++) {
@@ -3003,10 +3316,12 @@ export function capsulePath(sp, o, k) {
   }
   return path;
 }
-function strokeOpts(o, live, sv = false) {
+function strokeOpts(o, live, sv = false, fixed = false) {
   // 새 획(sv): 쓰는 중과 뗀 뒤가 같게 끝은 늘 같은 방식 (끝 가늘어짐은 펜을 들며 약해지는 힘으로). 예전 획은 그때 방식 그대로 (11/23)
+  // 지나간 자리 고정 획(sv 3, 12/9): 시작에서 펜 굵기만큼 점을 건너뛰지 않아요. 건너뛰면 그 길이를 쓰는 동안 시작점→펜 끝 곧은 막대가
+  // 펜을 따라 돌다가 지나간 뒤에야 제 모양이 됐어요 (굵은 펜일수록 길어서, 작은 ㅇ은 거의 다 막대로 돌았어요)
   return {
-    size: REF_SIZE, thinning: o.thinning, smoothing: o.smooth ?? 0.6, streamline: o.stream, // 쓰는 중과 완성본이 같은 보정
+    size: fixed ? 1e-6 : REF_SIZE, thinning: o.thinning, smoothing: o.smooth ?? 0.6, streamline: o.stream, // 쓰는 중과 완성본이 같은 보정
     simulatePressure: false, last: sv ? false : !live, // 새 획: 끝점도 쓰는 중처럼 다듬은 자리로 (true면 쓰는 중 끝이 매번 튀어 덜덜 떨렸어요)
     easing: (t) => Math.sin((t * Math.PI) / 2),
     start: { taper: o.taper, cap: true }, end: { taper: sv ? 0 : live ? 0 : o.taper, cap: true },

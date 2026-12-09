@@ -217,14 +217,75 @@ private func lumenParamsBody(_ st: LumenPenStyle, _ v: (LumenPenOption) -> Doubl
 }
 
 /// 펜 획 → 종이 단위 외곽선 경로 (웹의 drawStroke 와 같은 계산)
-func lumenCleanPenEnd(_ pts: [SIMD3<Double>]) -> [SIMD3<Double>] {
-    if pts.count < 4 { return pts }
+/// 펜을 떼며 미끄러진 끝 (12/7 볼펜 끝 삐침): 쓰는 중에 바로 알아보고 그리지도, 저장하지도 않아요 (쓰는 중 = 뗀 뒤).
+/// 끝의 짧은 꼬리(펜 굵기 w 이하)가 ① 앞 구간 최대 힘의 60% 아래로 힘이 빠지고 ② 쓰던 방향에서 30° 넘게 비껴가면 미끄러짐으로 봐요.
+/// 힘을 준 채 꺾는 획(ㄱ)·작은 원은 그대로예요. 그리는 방식은 그대로라 예전 글씨는 안 바뀌어요. 웹 slipTail 과 같음
+func lumenSlipTail(_ p: [SIMD3<Double>], w: Double) -> Int {
+    let n = p.count
+    if n < 5 || w <= 0 { return 0 }
+    func dist(_ i: Int, _ j: Int) -> Double { hypot(p[j].x - p[i].x, p[j].y - p[i].y) }
+    var best = 0, tl = 0.0
+    var k = 1
+    while k <= min(10, n - 3) {
+        let a = n - 1 - k
+        tl += dist(a, a + 1)
+        if tl > w { break }
+        var b = a, d = 0.0, pRef = p[a].z
+        while b > 0 && d < w * 0.8 { d += dist(b - 1, b); b -= 1; pRef = max(pRef, p[b].z) }
+        if d < w * 0.8 { break } // 너무 짧은 획은 판단 안 해요
+        var low = true
+        for m in (a + 1)..<n where p[m].z >= pRef * 0.6 { low = false; break }
+        if low {
+            let rx = p[a].x - p[b].x, ry = p[a].y - p[b].y, rl = hypot(rx, ry)
+            let tx = p[n - 1].x - p[a].x, ty = p[n - 1].y - p[a].y, tlen = hypot(tx, ty)
+            let cos = tlen < 1e-6 || rl < 1e-6 ? -1 : (rx * tx + ry * ty) / (rl * tlen)
+            if cos < 0.866 { best = k }
+        }
+        k += 1
+    }
+    return best
+}
+
+/// 펜이 닿으며 미끄러진 시작 (12/7): 끝과 같은 규칙을 거꾸로 (웹 slipHead 와 같음)
+func lumenSlipHead(_ p: [SIMD3<Double>], w: Double) -> Int { lumenSlipTail(Array(p.reversed()), w: w) }
+/// 끝만(약하게) (12/8): 아주 짧은 꼬리(펜 굵기 절반 이하)가 90° 넘게 꺾였을 때만 빼요. 시작점 근처로 돌아오는 획(원)은 안 건드려요 (웹 slipTailWeak 와 같음)
+func lumenSlipTailWeak(_ p: [SIMD3<Double>], w: Double) -> Int {
+    let n = p.count
+    if n < 5 || w <= 0 { return 0 }
+    var x0 = p[0].x, x1 = x0, y0 = p[0].y, y1 = y0
+    for q in p { x0 = min(x0, q.x); x1 = max(x1, q.x); y0 = min(y0, q.y); y1 = max(y1, q.y) }
+    if hypot(p[n - 1].x - p[0].x, p[n - 1].y - p[0].y) < max(w * 3, hypot(x1 - x0, y1 - y0) * 0.35) { return 0 } // 돌아오는 획
+    let t = lumenSlipTail(p, w: w * 0.5)
+    if t == 0 { return 0 }
+    let a = n - 1 - t
+    var b = a, d = 0.0
+    while b > 0 && d < w * 0.8 { d += hypot(p[b].x - p[b - 1].x, p[b].y - p[b - 1].y); b -= 1 }
+    let rx = p[a].x - p[b].x, ry = p[a].y - p[b].y, tx = p[n - 1].x - p[a].x, ty = p[n - 1].y - p[a].y
+    let rl = hypot(rx, ry), tl = hypot(tx, ty)
+    return rl > 1e-6 && tl > 1e-6 && (rx * tx + ry * ty) / (rl * tl) <= 0 ? t : 0 // 90° 이상만
+}
+/// 펜 획에서 남길 점: 닿으며·떼며 미끄러진 머리와 꼬리를 빼요. 남는 점이 2개 아래면 안 빼요 (웹 slipPts 와 같음)
+/// mode (12/8 베타 점검 펜 끝 처리): off 그대로 · weak 끝만(약하게) · tail 끝만 · both 시작+끝
+func lumenSlipKept(_ p: [SIMD3<Double>], w: Double, mode: String = "both") -> [SIMD3<Double>] {
+    if mode == "off" { return p }
+    if mode == "weak" { let t = lumenSlipTailWeak(p, w: w); return t > 0 && p.count - t >= 2 ? Array(p.dropLast(t)) : p }
+    let t = lumenSlipTail(p, w: w)
+    let body = t > 0 ? Array(p.dropLast(t)) : p
+    let h = mode == "both" ? lumenSlipHead(body, w: w) : 0
+    if p.count - h - t < 2 { return p }
+    return h > 0 ? Array(body.dropFirst(h)) : body
+}
+
+func lumenCleanPenEnd(_ pts: [SIMD3<Double>], fixed: Bool = false, v4: Bool = false) -> [SIMD3<Double>] {
+    if pts.count < (v4 ? 2 : 4) { return pts } // v4 (sv 4): 처음 몇 점도 늘 같은 규칙으로 (웹 cleanPenEnd v4 와 같음, 12/9)
     let gap = REF_SIZE * 0.12
     var out = [pts[0]]
     for i in 1..<pts.count {
-        let l = out[out.count - 1], q = pts[i]
-        if hypot(q.x - l.x, q.y - l.y) >= gap { out.append(q) }
+        let l = out[out.count - 1], q = pts[i], d = hypot(q.x - l.x, q.y - l.y)
+        if d >= gap { out.append(q) }
+        else if i == pts.count - 1 && fixed && d > 0.01 { out.append(q) } // 새 획: 펜 끝은 늘 지금 펜 자리까지 (웹 cleanPenEnd fixed 와 같음, 12/9)
     }
+    if v4 { return out }
     if out.count < 4 { return out.count >= 2 ? out : pts }
     let n = out.count
     func len(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double { hypot(b.x - a.x, b.y - a.y) }
@@ -236,7 +297,8 @@ func lumenCleanPenEnd(_ pts: [SIMD3<Double>]) -> [SIMD3<Double>] {
     if dl < 1e-6 { return out }
     var pRef = 0.0
     for q in out[i0...j] { pRef = max(pRef, q.z) }
-    let lifting = out[n - 1].z < pRef * 0.6 // 마지막 점에서 힘이 많이 빠짐 = 펜을 드는 중 (웹과 같음)
+    // 새 획(fixed, 12/9): 떼는 순간에만 끝을 자르면 쓰는 중 모양과 달라져 튀어 보였어요. 자르지 않아요 (웹과 같음)
+    let lifting = !fixed && out[n - 1].z < pRef * 0.6 // 마지막 점에서 힘이 많이 빠짐 = 펜을 드는 중 (웹과 같음)
     var cut = n, back = 0.0
     var m = n - 1
     while m > j {
@@ -267,7 +329,10 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
         pts.append(SIMD3(s.pts[i] * k, s.pts[i + 1] * k, s.pts[i + 2]))
         i += 3
     }
-    pts = lumenCleanPenEnd(pts) // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (웹 cleanPenEnd 와 같음, 11/23)
+    // 펜이 막 닿아 점이 하나뿐일 때 (12/9 민정님: 첫 점이 튐): 다듬기 계산은 점 하나면 오른쪽 아래로 (펜 굵기 쯤) 가짜 점을 붙여서
+    // 첫 프레임에 늘 대각선 덩어리가 생겼다가 다음 점이 오면 사라졌어요. 새 획은 제자리 점으로 (웹 penPrep 과 같음)
+    if s.opts["_c"] != nil, pts.count == 1 { pts.append(SIMD3(pts[0].x + 0.001, pts[0].y, pts[0].z)) }
+    pts = lumenCleanPenEnd(pts, fixed: s.opts["_c"] != nil, v4: s.opts["_c"] == 2) // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (웹 cleanPenEnd 와 같음, 11/23)
     if s.style == .ball { for j in pts.indices { pts[j].z = 0.5 } } // 볼펜은 같은 굵기 (끝 정리에는 실제 힘을 써요)
     if s.style != .ball, !pts.isEmpty, s.opts["_raw"] == nil {
         // 시작 힘 보정 (웹 startPressure 와 같음): 누르는 순간부터 제 굵기로
@@ -276,13 +341,22 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
         for i in 0..<K { m = max(m, pts[i].z) }
         for i in 0..<K { pts[i].z = max(pts[i].z, m) }
     }
-    if o.sigma >= 0.5, pts.count >= 3 {
+    let v4 = s.opts["_c"] == 2 // _c: 1 = sv 3 · 2 = sv 4 끈 당기기 · 3 = sv 5 예전 보정(앞뒤 섞기)
+    if v4, s.opts["_raw"] == nil {
+        // 새 획(sv 4, 12/9): 끈 당기기 보정 + 지나온 점만 보는 다듬기 (웹 penPrep sv 4 와 같음). 지나간 자리는 다시 계산하지 않아요
+        let stab = max(0, min(100, s.opts["stab"] ?? 50)) / 100
+        pts = lumenRopeSmooth(pts, stab * LUMEN_ROPE_MAX * k)
+        if o.sigma >= 0.5 { lumenGaussCausal(&pts, max(1, stab * 3)); for i in stride(from: pts.count - 1, through: 1, by: -1) { pts[i].z = (pts[i - 1].z + 3 * pts[i].z) / 4 } }
+    }
+    let tipToo = v4 // sv 4: 펜 끝 점도 같은 규칙으로 다듬어요 (웹 gaussSmooth tipToo 와 같음, 12/9)
+    if !v4, o.sigma >= 0.5, pts.count >= (tipToo ? 2 : 3) {
         // 지나온 점을 앞뒤로 고르게 다듬기 (웹 gaussSmooth 와 같음)
-        let n = pts.count, R = Int(ceil(o.sigma * 2)), src = pts
-        for i in 1..<(n - 1) {
-            let r = min(R, i, n - 1 - i)
+        // 새 획(_c, 12/9): 앞쪽은 2점까지만 섞어서 펜 끝 2점 뒤부터는 자리가 다시 안 움직여요 (웹 gaussSmooth fixed 와 같음)
+        let n = pts.count, R = Int(ceil(o.sigma * 2)), src = pts, fixed = s.opts["_c"] != nil, ahead = s.opts["_c"] == 3 ? R : 2 // _c 2 = sv 4: 앞쪽 점은 안 봐요 (12/9 보정 0인데 앞 글씨가 움직임)
+        for i in 1..<(tipToo ? n : n - 1) {
+            let r = min(R, i, n - 1 - i), a = fixed ? min(R, i) : r, b = fixed ? min(ahead, n - 1 - i) : r
             var sx = 0.0, sy = 0.0, sw = 0.0
-            for j in -r...r { let w = exp(-Double(j * j) / (2 * o.sigma * o.sigma)); sx += src[i + j].x * w; sy += src[i + j].y * w; sw += w }
+            for j in -a...b { let w = exp(-Double(j * j) / (2 * o.sigma * o.sigma)); sx += src[i + j].x * w; sy += src[i + j].y * w; sw += w }
             pts[i].x = sx / sw; pts[i].y = sy / sw
         }
         // 누르는 힘도 앞뒤와 살짝 섞어요 (웹 smoothPressure 와 같음)
@@ -300,8 +374,9 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
         for j in 0..<n { pts[j].z = pts[j].z * (1 - o.flat) + f[j] * o.flat }
     }
     var opt = Freehand.Options()
-    opt.size = REF_SIZE; opt.thinning = o.thinning; opt.smoothing = o.smooth
-    opt.streamline = o.stream // 쓰는 중에도 완성본과 같은 보정 (떼는 순간 선 모양이 바뀌던 것)
+    // 지나간 자리 고정 획(_c, 12/9): 시작에서 펜 굵기만큼 점을 건너뛰지 않아요 (웹 strokeOpts fixed 와 같음)
+    opt.size = s.opts["_c"] != nil ? 1e-6 : REF_SIZE; opt.thinning = o.thinning; opt.smoothing = o.smooth
+    opt.streamline = v4 ? 0 : o.stream // 쓰는 중에도 완성본과 같은 보정 (떼는 순간 선 모양이 바뀌던 것) · sv 4는 끈 당기기로
     opt.easing = { sin($0 * Double.pi / 2) }
     // 쓰는 중과 뗀 뒤가 같게 (웹 strokeOpts sv 와 같음, 11/23): 끝 가늘어짐은 펜을 들며 약해지는 힘으로
     opt.taperStart = o.taper; opt.taperEnd = 0
@@ -319,7 +394,7 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
         return line.copy(strokingWithWidth: CGFloat(lw), lineCap: .round, lineJoin: .round, miterLimit: 10)
     }
     // 만년필·붓펜: 굵기가 바뀌는 마디를 겹쳐 하나로 (웹 capsulePath 와 같음, 11/23). 쓰는 중과 뗀 뒤가 같은 계산
-    return lumenCapsulePath(Freehand.strokePoints(pts, opt), thinning: o.thinning, taper: o.taper, k: k)
+    return lumenCapsulePath(Freehand.strokePoints(pts, opt), thinning: o.thinning, taper: o.taper, k: k, fixed: s.opts["_c"] != nil, causal: v4)
     #if false
     let outline = Freehand.outline(Freehand.strokePoints(pts, opt), opt).map { $0 / k }
     let path = CGMutablePath()
@@ -334,18 +409,52 @@ func lumenPenPath(_ s: LumenStroke, live: Bool) -> CGPath {
     #endif
 }
 
+/// 끈 당기기 (sv 4, 웹 ropeSmooth 와 같음): 펜이 끈 길이 L보다 멀어질 때만 그리는 점이 따라가요. 마지막은 지금 펜 자리
+let LUMEN_ROPE_MAX = 6.0
+func lumenRopeSmooth(_ pts: [SIMD3<Double>], _ L: Double) -> [SIMD3<Double>] {
+    if !(L > 0) || pts.count < 3 { return pts }
+    var c = pts[0]
+    var out = [c]
+    for i in 1..<pts.count {
+        let p = pts[i], dx = p.x - c.x, dy = p.y - c.y, d = hypot(dx, dy)
+        if d > L { c = SIMD3(p.x - dx * L / d, p.y - dy * L / d, p.z); out.append(c) }
+    }
+    let last = pts[pts.count - 1], z = out[out.count - 1]
+    if hypot(last.x - z.x, last.y - z.y) > 0.01 { out.append(last) }
+    return out
+}
+/// 지나온 점만 보고 다듬기 (sv 4, 웹 gaussSmooth(fixed, ahead 0) 와 같음): 펜 끝 점도 같은 규칙
+func lumenGaussCausal(_ pts: inout [SIMD3<Double>], _ sigma: Double) {
+    let n = pts.count
+    if sigma < 0.5 || n < 2 { return }
+    let R = Int(ceil(sigma * 2)), src = pts
+    for i in 1..<n {
+        let a = min(R, i)
+        var sx = 0.0, sy = 0.0, sw = 0.0
+        for j in -a...0 { let w = exp(-Double(j * j) / (2 * sigma * sigma)); sx += src[i + j].x * w; sy += src[i + j].y * w; sw += w }
+        pts[i].x = sx / sw; pts[i].y = sy / sw
+    }
+}
 /// 굵기가 갑자기 부풀지 않게 (웹 smoothRadii 와 같음)
-func lumenSmoothRadii(_ r: inout [Double], _ P: [CGPoint]) {
+func lumenSmoothRadii(_ r: inout [Double], _ P: [CGPoint], fixed: Bool = false, causal: Bool = false) {
     let n = r.count
+    if causal {
+        // sv 4: 지나온 점만 보고 다듬어요 (웹 smoothRadii fixed 2 와 같음)
+        if n < 2 { return }
+        for _ in 0..<3 { for i in stride(from: n - 1, through: 1, by: -1) { r[i] = (r[i - 1] + 3 * r[i]) / 4 } }
+        for i in 1..<n { r[i] = min(r[i], r[i - 1] + 0.25 * hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y)) }
+        return
+    }
     if n < 3 { return }
     for _ in 0..<3 { let o = r; for i in 1..<(n - 1) { r[i] = (o[i - 1] + 2 * o[i] + o[i + 1]) / 4 } }
     func d(_ i: Int) -> Double { hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y) }
     for i in 1..<n { r[i] = min(r[i], r[i - 1] + 0.25 * d(i)) }
     var i = n - 2
-    while i >= 0 { r[i] = min(r[i], r[i + 1] + 0.25 * d(i + 1)); i -= 1 }
+    let m = fixed ? max(0, n - 1 - 4) : 0 // 새 획: 뒤로 줄이기는 펜 끝 몇 점 안에서만 (웹 smoothRadii 와 같음)
+    while i >= m { r[i] = min(r[i], r[i + 1] + 0.25 * d(i + 1)); i -= 1 }
 }
 
-func lumenCapsulePath(_ sp: [Freehand.Point], thinning: Double, taper: Double, k: Double) -> CGPath {
+func lumenCapsulePath(_ sp: [Freehand.Point], thinning: Double, taper: Double, k: Double, fixed: Bool = false, causal: Bool = false) -> CGPath {
     let path = CGMutablePath()
     guard !sp.isEmpty else { return path }
     let ease = { (t: Double) in sin(t * Double.pi / 2) }
@@ -355,7 +464,7 @@ func lumenCapsulePath(_ sp: [Freehand.Point], thinning: Double, taper: Double, k
         return max(0.01, m) / k
     }
     let P = sp.map { CGPoint(x: $0.point.x / k, y: $0.point.y / k) }
-    lumenSmoothRadii(&rad, P)
+    lumenSmoothRadii(&rad, P, fixed: fixed, causal: causal)
     func circle(_ c: CGPoint, _ r: Double) { path.move(to: CGPoint(x: c.x + r, y: c.y)); path.addArc(center: c, radius: r, startAngle: 0, endAngle: -2 * .pi, clockwise: true) }
     if P.count == 1 { circle(P[0], rad[0]); return path }
     for i in 1..<P.count {
@@ -861,6 +970,9 @@ struct WebInkConfig {
     var opts: [String: Double] = [:]
     var hlAlpha: CGFloat = 0.42
     var hlStab: Double = 60    // 형광펜 손떨림 보정 (웹 settings.hlStab)
+    var penLog = false         // 펜 입력 기록 (12/9 베타 점검)
+    var stabMode = "old"     // 손떨림 보정 방식 (12/9 베타 비교): old = 예전(sv 5) · rope = 끈 당기기(sv 4)
+    var penTrim = "both"       // 펜 끝 처리 (12/8 베타 점검): off · weak · tail · both. 이 값을 안 보내는 옛 웹(실제 사이트)은 그 웹처럼 both
     var scale: CGFloat = 1     // 웹 종이 배율 (종이 단위 → 화면)
     var area: CGRect = .zero   // 필기할 수 있는 곳 (웹 화면 좌표)
     var exclude: [CGRect] = [] // 툴바처럼 필기하면 안 되는 곳
@@ -877,6 +989,9 @@ struct WebInkConfig {
         eraserWhole = (b["eraserMode"] as? String ?? "stroke") != "partial"
         relay = t == "eraser" || t == "lasso" // 형광펜은 다시 앱이 바로 그려요 (펜처럼 매끄럽게, 11/23). 곱하기로 글씨 밑에 깔리는 모습은 같게
         hlStab = b["hlStab"] as? Double ?? 60
+        penTrim = b["penTrim"] as? String ?? "both"
+        stabMode = b["stabMode"] as? String ?? "old"
+        penLog = b["penLog"] as? Bool ?? false
         color = b["color"] as? String ?? color
         width = b["width"] as? Double ?? width
         style = LumenPenStyle.allCases.first { ["ball", "fountain", "brush"][$0.rawValue] == (b["style"] as? String) } ?? .ball
@@ -907,6 +1022,49 @@ struct WebInkConfig {
     func allows(_ p: CGPoint) -> Bool { enabled && area.contains(p) && !exclude.contains { $0.contains(p) } }
 }
 
+/// 펜 입력 기록 (12/9 베타 점검): 실제 펜슬 점을 그대로 모아 두었다가 파일로 보내요. 시뮬레이터에서 똑같이 다시 그려 원인을 재요.
+/// 한 점 = [ms, x, y, 힘(0~1), 고도각, 이벤트 번호, 종류, 추정 갱신 번호, 갱신 기다리는 속성]
+/// 종류: 0 닿음 · 1 이동(합친 점) · 2 예측 점 · 3 뗌 · 4 추정값 갱신 · 5 취소
+final class LumenPenLog {
+    static let shared = LumenPenLog()
+    var on = false
+    private(set) var strokes: [[String: Any]] = []
+    private var cur: [[Double]] = []
+    private var t0: TimeInterval = 0
+    private var ev = 0
+    private var meta: [String: Any] = [:]
+    private func row(_ t: UITouch, _ v: UIView?, _ kind: Int) -> [Double] {
+        let p = t.preciseLocation(in: v), f = t.maximumPossibleForce > 0 ? Double(t.force / t.maximumPossibleForce) : -1
+        return [((t.timestamp - t0) * 1000 * 10).rounded() / 10, Double(p.x), Double(p.y), (f * 1000).rounded() / 1000, (Double(t.altitudeAngle) * 1000).rounded() / 1000,
+                Double(ev), Double(kind), t.estimationUpdateIndex?.doubleValue ?? -1, Double(t.estimatedPropertiesExpectingUpdates.rawValue)]
+    }
+    func begin(_ t: UITouch, _ v: UIView?, _ c: WebInkConfig) {
+        guard on else { return }
+        t0 = t.timestamp; ev = 0; cur = [row(t, v, 0)]
+        meta = ["tool": c.tool == .highlighter ? "hl" : "pen", "style": ["ball", "fountain", "brush"][c.style.rawValue], "width": c.width, "scale": Double(c.scale), "opts": c.opts, "trim": c.penTrim]
+    }
+    func move(_ ts: [UITouch], _ pred: [UITouch], _ v: UIView?) {
+        guard on, !cur.isEmpty else { return }
+        ev += 1
+        for t in ts { cur.append(row(t, v, 1)) }
+        for t in pred { cur.append(row(t, v, 2)) }
+    }
+    func update(_ ts: Set<UITouch>, _ v: UIView?) { guard on, !cur.isEmpty else { return }; for t in ts { cur.append(row(t, v, 4)) } }
+    func end(_ t: UITouch, _ v: UIView?, cancelled: Bool = false) {
+        guard on, !cur.isEmpty else { return }
+        ev += 1; cur.append(row(t, v, cancelled ? 5 : 3))
+        var m = meta; m["at"] = Date().timeIntervalSince1970; m["pts"] = cur
+        strokes.append(m); if strokes.count > 60 { strokes.removeFirst(strokes.count - 60) }
+        cur = []
+    }
+    func clear() { strokes = []; cur = [] }
+    func json(build: String, screen: CGSize) -> Data? {
+        let d: [String: Any] = ["kind": "lumenib-pen-log", "v": 1, "build": build, "device": UIDevice.current.model, "os": UIDevice.current.systemVersion,
+                                "screen": [screen.width, screen.height], "cols": ["ms", "x", "y", "force", "altitude", "event", "kind", "estIndex", "estExpect"], "strokes": strokes]
+        return try? JSONSerialization.data(withJSONObject: d)
+    }
+}
+
 /// 애플펜슬 터치만 받는 제스처. 펜·형광펜일 때 종이 위에서 시작한 획을 가져가고(웹에는 안 보냄), 아니면 바로 포기해서 웹이 받게 해요.
 final class PencilInkGestureRecognizer: UIGestureRecognizer {
     var config = WebInkConfig()
@@ -930,8 +1088,9 @@ final class PencilInkGestureRecognizer: UIGestureRecognizer {
     }
 
     var moves = 0
+    private var lastZ: Double?
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        moves = 0
+        moves = 0; lastZ = nil
         if let t = touches.first { print("[ink] touchesBegan type=\(t.type.rawValue) at=\(t.location(in: view)) allows=\(config.allows(t.location(in: view)))") }
         guard touch == nil, let t = touches.first, config.allows(t.location(in: view)) else {
             if touch == nil { state = .failed }
@@ -939,29 +1098,40 @@ final class PencilInkGestureRecognizer: UIGestureRecognizer {
         }
         touch = t
         state = .began
-        onBegin?(point(t))
+        LumenPenLog.shared.begin(t, view, config)
+        let b0 = point(t); lastZ = b0.z
+        onBegin?(b0)
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touch, touches.contains(t) else { return }
         moves += 1
-        let pts = (event.coalescedTouches(for: t) ?? [t]).map(point)
-        let pred = (event.predictedTouches(for: t) ?? []).map(point)
+        let ct = event.coalescedTouches(for: t) ?? [t], pt = event.predictedTouches(for: t) ?? []
+        LumenPenLog.shared.move(ct, pt, view)
+        let pts = ct.map(point)
+        let pred = pt.map(point)
+        if let l = pts.last { lastZ = l.z }
         onMove?(pts, pred)
         state = .changed
     }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touch, touches.contains(t) else { return }
         print("[ink] ended moves=\(moves) state=\(state.rawValue)")
-        onMove?([point(t)], [])
+        LumenPenLog.shared.end(t, view)
+        // 떼는 순간 점은 자리만 써요: 힘은 0에 가깝게 들어와서 끝 굵기·끝 정리가 그때서야 바뀌었어요 (12/9)
+        var e = point(t)
+        if let z = lastZ { e.z = z }
+        onMove?([e], [])
         onEnd?()
         state = .ended
     }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touch, touches.contains(t) else { return }
         print("[ink] cancelled moves=\(moves)")
+        LumenPenLog.shared.end(t, view, cancelled: true)
         onCancel?()
         state = .cancelled
     }
+    override func touchesEstimatedPropertiesUpdated(_ touches: Set<UITouch>) { LumenPenLog.shared.update(touches, view) }
     override func reset() { if touch != nil { print("[ink] reset moves=\(moves) state=\(state.rawValue)") }; super.reset(); touch = nil }
     // 웹뷰의 스크롤·제스처와 함께 인식 (손가락 스크롤은 그대로)
     override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
@@ -1006,6 +1176,11 @@ final class WebInkOverlay: UIView {
     private let hlClip = CALayer()
     var config = WebInkConfig()
     private(set) var pts: [SIMD3<Double>] = []
+    /// 그리고 넘겨줄 점: 펜은 떼며 미끄러진 끝을 빼요 (쓰는 중에도 똑같이 빼서, 뗄 때 모양이 안 바뀌어요)
+    var keptPts: [SIMD3<Double>] {
+        if config.tool == .highlighter || shaped { return pts }
+        return lumenSlipKept(pts, w: config.width * Double(config.scale) * 1.25, mode: config.penTrim) // 닿으며·떼며 미끄러진 머리·꼬리
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1024,7 +1199,8 @@ final class WebInkOverlay: UIView {
     private(set) var shaped = false
     private var shapeLine = false, shapeBase: [SIMD3<Double>] = [], shapeC = CGPoint.zero, shapeRef = CGPoint.zero
     private var shapeOpen: [CGPoint]? = nil, shapeMerge: Double = 14, shapeRot: Double = 0, shapeJoined = false
-    private var drawOpts: [String: Double] { shaped ? config.opts.merging(["_raw": 1]) { a, _ in a } : config.opts }
+    // _c: 펜이 지나간 자리를 고정해 그려요 (12/9, 웹 sv 3 과 같음). 웹에는 획마다 fix 로 알려요
+    private var drawOpts: [String: Double] { shaped ? config.opts.merging(["_raw": 1]) { a, _ in a } : config.opts.merging(["_c": config.stabMode == "rope" ? 2 : 3]) { a, _ in a } }
     private func armHold(_ p: CGPoint) {
         holdAnchor = p
         holdTimer?.invalidate()
@@ -1136,7 +1312,7 @@ final class WebInkOverlay: UIView {
         if config.tool != .highlighter, !pts.isEmpty {
             // 펜을 뗀 뒤 모양(끝 가늘어짐 포함)으로 바꿔 둬요. 웹이 그린 선과 똑같아서 넘어갈 때 달라 보이지 않아요
             var flat: [Double] = []
-            for p in pts { flat += [p.x, p.y, p.z] }
+            for p in keptPts { flat += [p.x, p.y, p.z] }
             let st = LumenStroke(tool: config.tool, style: config.style, opts: drawOpts, color: config.color,
                                  width: config.width * Double(config.scale), pts: flat)
             l.path = lumenPenPath(st, live: false)
@@ -1234,7 +1410,7 @@ final class WebInkOverlay: UIView {
     private func redraw(predicted: [SIMD3<Double>]) {
         // 화면 좌표 그대로 그려요: 굵기만 종이 배율을 곱하면 웹에서 그린 것과 같은 모양
         var flat: [Double] = []
-        for p in pts + predicted { flat += [p.x, p.y, config.tool == .highlighter ? 0.5 : p.z] }
+        for p in keptPts + predicted { flat += [p.x, p.y, config.tool == .highlighter ? 0.5 : p.z] }
         let s = LumenStroke(tool: config.tool, style: config.style, opts: drawOpts, color: config.color,
                             width: config.width * Double(config.scale), pts: flat)
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -1335,7 +1511,7 @@ final class LayoutNotifyingView: UIView {
 // 웹 노트의 종이 스크롤(WKChildScrollView) 안에 붙어서 종이와 같이 스크롤돼요. 웹은 획 목록(번호·새 획 내용)과 종이 자리만 알려 줘요.
 
 final class NoteInkView: UIView {
-    private struct StrokeData { let tool: String; let color: String; let w: Double; let a: Double; let st: Double?; let sh: Bool; let ps: String; let po: [String: Double]; let sv: Bool; let pts: [Double] }
+    private struct StrokeData { let tool: String; let color: String; let w: Double; let a: Double; let st: Double?; let sh: Bool; let ps: String; let po: [String: Double]; let sv: Int; let pts: [Double] }
     private var data: [Int: StrokeData] = [:]           // 번호 → 획
     private var layers: [Int: CAShapeLayer] = [:]       // 번호 → 그린 층 (지금 배율로)
     private var pageLayer: [Int: CALayer] = [:]         // 장 → 그 장의 층 (자리 = 종이 자리, 넘치면 잘라요)
@@ -1794,7 +1970,7 @@ final class NoteInkView: UIView {
         let po = (d["po"] as? [String: Any])?.compactMapValues { ($0 as? NSNumber)?.doubleValue } ?? [:]
         return StrokeData(tool: d["tool"] as? String ?? "pen", color: d["color"] as? String ?? "#111111", w: (d["w"] as? NSNumber)?.doubleValue ?? 2.6,
                           a: (d["a"] as? NSNumber)?.doubleValue ?? 0.42, st: (d["st"] as? NSNumber)?.doubleValue, sh: ((d["sh"] as? NSNumber)?.intValue ?? 0) != 0,
-                          ps: d["ps"] as? String ?? "ball", po: po, sv: d["sv"] != nil && !(d["sv"] is NSNull), pts: pts)
+                          ps: d["ps"] as? String ?? "ball", po: po, sv: (d["sv"] as? NSNumber)?.intValue ?? 0, pts: pts)
     }
 
     /// 쓰는 중(WebInkOverlay)과 같은 계산으로 그려요. 좌표는 종이 단위 × 배율
@@ -1816,7 +1992,7 @@ final class NoteInkView: UIView {
             let keys = ["ball", "fountain", "brush"]
             let style = LumenPenStyle(rawValue: keys.firstIndex(of: d.ps) ?? 0) ?? .ball
             var opts = d.po
-            if d.sh { opts["_raw"] = 1 }
+            if d.sh { opts["_raw"] = 1 } else if d.sv == 4 { opts["_c"] = 2 } else if d.sv >= 5 { opts["_c"] = 3 } else if d.sv >= 3 { opts["_c"] = 1 } // 지나간 자리 고정 획 (12/9)
             let st = LumenStroke(tool: .pen, style: style, opts: opts, color: d.color, width: d.w * k, pts: flat)
             l.path = lumenPenPath(st, live: false)
             l.fillColor = color.cgColor; l.strokeColor = nil

@@ -5,6 +5,7 @@
 // 점검용 노트를 새로 만들고, 끝나면 지워요.
 
 const wait = (t) => new Promise((r) => setTimeout(r, t));
+const closeSettingsSheetForTest = () => { const ok = document.querySelector('.st-sheet [data-ok]'); if (ok) ok.click(); };
 // 툴바는 손을 뗀 뒤 다음 화면 갱신 때 다시 그려져요. 창이 숨겨져 있으면 갱신이 느려서 넉넉히 기다려요
 const settle = () => wait(700);
 const $ = (s, el = document) => el.querySelector(s);
@@ -59,9 +60,10 @@ function withWebMenus(fn) {
     try { return await fn(); } finally { if (mm) { h.lumenibMenu = mm; window.__lumenibGo?.('notes'); } }
   };
 }
-export async function run() {
+export async function run(only) { // only: 이름에 이 글자가 든 점검만 (고친 곳만 빨리 다시 볼 때)
   const out = [];
   const check = async (name, fn) => {
+    if (only && !name.includes(only) && !name.startsWith('본문 고르기 화면')) return; // 첫 점검은 노트 화면을 여는 길이라 늘
     try { sessionStorage.setItem('regression.now', out.length + 1 + ' ' + name); } catch {}
     try { const r = await fn(); out.push({ 점검: name, 결과: r === true ? '통과' : '실패', 내용: r === true ? '' : String(r) }); }
     catch (e) { out.push({ 점검: name, 결과: '오류', 내용: e.message }); }
@@ -81,8 +83,8 @@ export async function run() {
     $$('button').find((b) => b.textContent.trim() === '창세기')?.click(); await wait(400);
     $$('button').find((b) => b.textContent.trim() === '1장')?.click(); await wait(600);
     $('.verse[data-n="2"]')?.click(); await wait(300);
-    if (!$('.bp-cancel')) return '× 버튼 없음';
-    $('.bp-cancel').click(); await wait(300);
+    if (!$('.bp-bar-cancel, .bp-bar-clear')) return '취소·선택 해제 버튼 없음';
+    $('.bp-bar-cancel, .bp-bar-clear').click(); await wait(300);
     return !$('.verse.sel') || '선택이 안 풀림';
   });
   $$('button').find((b) => b.textContent.includes('본문 없이 먼저'))?.click(); await wait(1500);
@@ -366,13 +368,36 @@ export async function run() {
       const m1 = msgs.filter((m) => m.action === 'notePage').pop();
       if (!m1 || m1.ids.length !== total) return '고른 글씨가 앱 판에서 빠져요 (웹이 따로 그리면 형광펜 겹친 곳 색이 달라져요) ' + (m1 && m1.ids.length) + '/' + total;
       sel.ex = true; msgs.length = 0;
-      P.nativeSync(pg); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))));
+      P.nativeSync(pg); await new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))); setTimeout(r, 400); }); // 숨은 창은 rAF가 멈춰요
       const m2 = msgs.filter((m) => m.action === 'notePage').pop();
       if (!m2 || m2.ids.length !== total - sel.set.size) return '옛 앱에서 옮길 때 고른 글씨를 판에서 안 빼요';
       sel.ex = false;
     } finally { window.webkit = had; P.nativeCanvas = nc; }
     P.clearSelection(); await settle();
     undo(); await settle(); undo(); await settle();
+    tool('pen'); await settle();
+    return true;
+  });
+  await check('올가미 선택 중 손가락 톡으로 해제(12/9 민정님): 빈 곳 톡 = 해제 · 손가락 끌기·두 손가락·상자 안·메뉴는 그대로 · 손가락 톡으로 붙여넣기는 안 함', async () => {
+    const P = window.__lumenibPaper, c = base(0), r = c.getBoundingClientRect();
+    const T = (type, x, y, o = {}) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: o.id ?? 31, isPrimary: o.primary ?? true, clientX: r.left + x, clientY: r.top + y, pressure: 0.5 }));
+    const tap = (x, y) => { T('pointerdown', x, y); T('pointerup', x, y); };
+    tool('pen'); await settle(); stroke(line(80, 310, 300, 310)); await settle(); // 고를 글씨
+    tool('lasso'); await settle();
+    const sel = async () => { stroke(box(150, 280, 230, 340)); await settle(); return !!P.selection; };
+    if (!(await sel())) return '선택 안 됨';
+    T('pointerdown', 600, 900); T('pointermove', 600, 960); T('pointerup', 600, 960); await settle();
+    if (!P.selection) return '손가락으로 끌었는데(스크롤) 선택이 풀렸어요';
+    T('pointerdown', 600, 900); T('pointerdown', 650, 900, { id: 32, primary: false }); T('pointerup', 650, 900, { id: 32, primary: false }); T('pointerup', 600, 900); await settle();
+    if (!P.selection) return '두 손가락으로 눌렀는데 선택이 풀렸어요';
+    const b = P.selection.box, s = P.scale; tap(((b[0] + b[2]) / 2) * s, ((b[1] + b[3]) / 2) * s); await settle();
+    if (!P.selection) return '선택 상자 안을 톡 했는데 풀렸어요';
+    const mb = $('.lasso-menu button'); if (mb) { const mr = mb.getBoundingClientRect(); mb.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', pointerId: 31, isPrimary: true, clientX: mr.left + 2, clientY: mr.top + 2 })); }
+    if (!P.selection) return '메뉴를 눌렀는데 선택이 풀렸어요';
+    tap(600, 900); await settle();
+    if (P.selection || $('.lasso-menu:not([data-paste="1"])')) return '빈 곳을 손가락으로 톡 했는데 선택이 안 풀려요';
+    const n0 = P.note.pages[0].strokes.length; tap(600, 900); await settle();
+    if (P.note.pages[0].strokes.length !== n0) return '손가락 톡이 붙여넣기를 해요';
     tool('pen'); await settle();
     return true;
   });
@@ -552,11 +577,35 @@ export async function run() {
     for (let i = 1; i <= 8; i++) { ev('pointermove', r.left + 40, r.top + 10 - i * 15); await wait(16); }
     ev('pointerup', r.left + 40, r.top - 110); await wait(500);
     if (body.scrollTop === st0) return '세로 스크롤 안 됨';
-    return !!$('.bp-cancel') || '× 버튼 없음';
+    return !!$('.bp-bar-cancel, .bp-bar-clear') || '취소·선택 해제 버튼 없음';
   });
   await check('인용 넣기', async () => {
-    $$('.bp-action button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await wait(800);
+    $$('.bp-bar button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await wait(800);
     return $$('.cite-block').length === 1 || '인용 개수 ' + $$('.cite-block').length;
+  });
+  await check('인용 제목 줄(12/8 3차 피그마 인용구): 제목 줄 18 한 줄 · 가운데가 손잡이·✕ 아이콘과 맞음 · 화살표 칸 20 · 4 · 역본 단추 · 가장 좁게 줄여도 역본 이름이 안 꺾임', async () => {
+    const cb = $('.cite-block'), h5 = cb.querySelector('h5'), k = $$('.page')[0].getBoundingClientRect().width / 726;
+    const mid = (r) => (r.top + r.bottom) / 2;
+    if (Math.abs(h5.getBoundingClientRect().height - 18 * k) > 1) return '제목 줄 높이가 18이 아니에요: ' + h5.getBoundingClientRect().height / k;
+    const g = $('.cite-grip').getBoundingClientRect(), x = $('.cite-x').getBoundingClientRect(), rf = $('.cite-ui .cite-ref').getBoundingClientRect();
+    const hm = mid(h5.getBoundingClientRect());
+    if (Math.abs(hm - mid(g)) > 1.5 * k || Math.abs(hm - mid(x)) > 1.5 * k) return `제목 줄 가운데(${hm.toFixed(1)})가 아이콘 가운데(${mid(g).toFixed(1)})와 안 맞아요`;
+    if (Math.abs(mid(rf) - hm) > 0.6 * k) return '화살표 단추가 제목 줄 가운데에 있지 않아요';
+    const chev = $('.cite-ui .cite-ref svg').getBoundingClientRect(), tEnd = $('.cite-ui .cite-ref span').getBoundingClientRect().right;
+    if (Math.abs((chev.left - tEnd) / k - 4) > 1 || Math.abs(chev.width / k - 12) > 0.5) return `화살표가 제목 뒤 4에 12로 있지 않아요: ${((chev.left - tEnd) / k).toFixed(1)} / ${(chev.width / k).toFixed(1)}`;
+    const lab = h5.querySelector('.pb-tr')?.getBoundingClientRect();
+    if (lab && Math.abs((lab.left - tEnd) / k - 30) > 1.5) return '역본 이름이 제목 뒤 30(화살표 칸 20 · 4 · 안쪽 6)에 있지 않아요: ' + ((lab.left - tEnd) / k).toFixed(1);
+    // 가장 좁게: 손잡이를 왼쪽 끝까지 끌어도 제목 줄이 한 줄
+    const rs = cb.parentElement.parentElement.querySelector('.cite-rs') || $('.cite-rs'), r = rs.getBoundingClientRect();
+    pe(rs, 'pointerdown', r.left + 10, r.top + 10, 931); pe(rs, 'pointermove', r.left - 2000, r.top + 10, 931); await wait(80); pe(rs, 'pointerup', r.left - 2000, r.top + 10, 931); await wait(300);
+    const c = window.__lumenibPaper.note.citations[0], w = c.w;
+    const one = Math.abs(cb.querySelector('h5').getBoundingClientRect().height - 18 * k) <= 1;
+    const tr = cb.querySelector('h5 .pb-tr')?.getBoundingClientRect(), gl = $('.cite-grip').getBoundingClientRect().left;
+    undo(); await settle();
+    if (!w || w < 280) return '가장 좁은 폭이 280보다 좁아요: ' + w;
+    if (!one) return '가장 좁게 하면 제목 줄이 꺾여요';
+    if (tr && tr.right + 12 * k > gl) return '가장 좁게 하면 역본 단추가 손잡이에 겹쳐요';
+    return true;
   });
   await check('인용 위에 쓴 글씨만 손잡이로 같이 움직임', async () => {
     const cb = $('.cite-block'), pr = $$('.page')[0].getBoundingClientRect(), k = pr.width / 726;
@@ -604,6 +653,27 @@ export async function run() {
     window.__lumenibPaper.clearSelection(); await settle();
     undo(); await settle();
     return ok || '인용이 안 골라짐';
+  });
+  await check('올가미로 인용+글씨 옮기기(12/8): 새 앱에서도 인용이 섞이면 글씨를 앱 판에서 빼고 웹이 찍은 한 장으로 같이 끌어요 · 글씨만이면 앱 판에서 그대로', async () => {
+    const P = window.__lumenibPaper, pg = P.pages[0], sel0 = P.selection;
+    const had = window.webkit, nc = P.nativeCanvas, nx = P.nativeSelX, msgs = [];
+    const s1 = { tool: 'pen', pts: [10, 10, 0.5, 20, 10, 0.5], c: '#000', w: 2, t: 1 };
+    window.webkit = { messageHandlers: { lumenibCanvas: { postMessage: (m) => msgs.push(m) }, lumenibSelXform: { postMessage: (m) => msgs.push(m) } } };
+    try {
+      P.nativeCanvas = true; P.nativeSelX = true;
+      const c = P.note.citations[0];
+      if (!c) return '인용이 없어요';
+      P.selection = { page: 0, set: new Set([s1]), cites: new Set([c]), box: [10, 10, 300, 200], poly: null, hit: new Set(), full: null, ex: false };
+      const k1 = { kind: 'move', x0: 0, y0: 0, dx: 0, dy: 0 };
+      P.selOpBegin(pg, k1);
+      if (k1.xids || !P.selection.ex) return '인용이 섞였는데 글씨를 앱 판에서 따로 옮겨요 (끄는 동안 인용과 어긋나요)';
+      P.selection = { page: 0, set: new Set([s1]), cites: new Set(), box: [10, 10, 20, 10], poly: null, hit: new Set(), full: null, ex: false };
+      const k2 = { kind: 'move', x0: 0, y0: 0, dx: 0, dy: 0 };
+      P.selOpBegin(pg, k2);
+      if (!k2.xids || P.selection.ex) return '글씨만 고르면 앱 판 안에서 옮겨야 해요 (형광펜 색)';
+    } finally { window.webkit = had; P.nativeCanvas = nc; P.nativeSelX = nx; P.selection = sel0; }
+    P.clearSelection(); await settle();
+    return true;
   });
 
   await check("올가미로 인용 위 글씨를 고른 뒤 '글씨만' → 글씨만 옮겨지고 인용은 그대로 · '인용 포함'으로 되돌리기", async () => {
@@ -668,7 +738,7 @@ export async function run() {
   await check('올가미로 인용 두 개 옮기기 · 되돌리기 (가볍게) · 크기 조절 손잡이도 같이', async () => {
     se.scrollTop = 0; await wait(100);
     $('.verse[data-n="20"]')?.click(); await wait(300);
-    $$('.bp-action button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await settle();
+    $$('.bp-bar button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await settle();
     const blocks = $$('.page')[0].querySelectorAll('.cite-block');
     if (blocks.length < 2) return '인용이 2개가 아님 ' + blocks.length;
     const [b1, b2] = [...blocks].map((b) => b.getBoundingClientRect());
@@ -779,6 +849,166 @@ export async function run() {
     return Math.hypot(lc[0] - ec[0], lc[1] - ec[1]) < 0.5 || '작은 원의 끝이 잘려요';
   });
 
+  await check('볼펜 끝 삐침(12/7): 펜을 떼며 힘이 빠지고 옆으로 비껴간 끝(펜 굵기 이하)은 쓰는 중에도 안 그리고 저장도 안 함 · 힘 준 삐침·ㄱ·작은 원은 그대로 · 예전 글씨 모양은 그대로', async () => {
+    const { slipTail } = await import('../js/ink.js');
+    const w = 2.5, F = (a) => a.flat();
+    const vert = (tail) => { const p = []; for (let y = 0; y <= 30; y++) p.push([100, y, 0.4]); return F(p.concat(tail)); };
+    if (slipTail(vert([[100.6, 30.5, 0.15], [101.5, 30.8, 0.08]]), w) !== 2) return '힘 빠지며 옆으로 비껴간 끝을 못 알아봐요';
+    if (slipTail(vert([[100.9, 30.4, 0.05]]), w) !== 1) return '떼는 순간 비껴간 점을 못 알아봐요';
+    if (slipTail(vert([[100, 31, 0.15], [100, 32, 0.05]]), w)) return '곧게 떼는 끝까지 빼요';
+    if (slipTail(vert([[100.8, 30.6, 0.38], [101.8, 31, 0.36]]), w)) return '힘 준 채 튕긴 삐침까지 빼요';
+    { const p = []; for (let x = 0; x <= 20; x++) p.push([x, 0, 0.4]); for (let y = 1; y <= 15; y++) p.push([20, y, 0.4]); p.push([20, 16, 0.1]); if (slipTail(F(p), w)) return 'ㄱ 끝을 빼요'; }
+    { const p = [], r = 6, N = Math.round(2.2 * Math.PI * r / 0.5); for (let i = 0; i <= N; i++) { const a = i / N * Math.PI * 2.2; p.push([50 + r * Math.cos(a), 50 + r * Math.sin(a), i > N - 3 ? 0.1 : 0.4]); } if (slipTail(F(p), w)) return '작은 원 끝을 빼요'; }
+    if (slipTail(vert([[100.6, 30.5, 0.5], [101.5, 30.8, 0.5]]).map((v, i) => (i % 3 === 2 ? 0.5 : v)), w)) return '힘 정보 없는(마우스) 끝까지 빼요';
+    // 웹에서 실제로 쓰기: 펜(힘 있음)으로 세로획 + 끝 미끄러짐 → 저장된 획에 꼬리가 없어요
+    const P = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect(), k = P.scale;
+    tool('lasso'); await settle(); tool('pen'); await settle();
+    const n0 = P.note.pages[0].strokes.length;
+    const ev = (type, x, y, pr) => c.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * k, clientY: r.top + y * k, pointerType: 'pen', pointerId: 77, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: pr }));
+    const W = (P.note.pages[0].strokes.at(-1)?.w ?? 2) * 1.25;
+    const ST = (await import('../js/store.js')).settings, pt0 = ST.penTrim; ST.penTrim = 'tail'; // 12/8부터 기본은 끔: 끝 빼기 단계로 확인
+    ev('pointerdown', 300, 640, 0.4);
+    for (let y = 641; y <= 680; y++) ev('pointermove', 300, y, 0.4);
+    ev('pointermove', 300 + 1.6, 681, 0.12); ev('pointermove', 300 + 2.4, 681.4, 0.06);
+    ev('pointerup', 300 + 2.4, 681.4, 0);
+    await settle(); ST.penTrim = pt0;
+    const s = P.note.pages[0].strokes.at(-1);
+    if (P.note.pages[0].strokes.length !== n0 + 1 || s.tool !== 'pen') return '획이 안 생겼어요';
+    const lx = s.pts.at(-3);
+    undo(); await settle();
+    if (Math.abs(lx - 300) > 0.3) return '저장된 획에 미끄러진 꼬리가 남아 있어요 ' + (lx - 300).toFixed(2) + ' (펜 굵기 ' + W.toFixed(1) + ')';
+    return true;
+  });
+
+  await check('종이 줄은 늘 글씨 밑(12/7 iPad 7·iPadOS 18): 줄 0 < 본문 1 < 글씨 캔버스 2 < 단추 3, 음수 z-index 없음 · 줄 위를 지나는 펜 글씨 픽셀이 까매요', async () => {
+    const pg = document.querySelector('.page'), z = (el) => getComputedStyle(el).zIndex;
+    const bg = pg.querySelector('canvas.bg'), ink = pg.querySelector('canvas.ink'), inner = pg.querySelector('.page-inner'), ui = pg.querySelector('.page-ui');
+    if (!bg || !ink) return '캔버스를 못 찾았어요';
+    const zs = [z(bg), z(inner), z(ink), z(ui)].map(Number);
+    if (!(zs[0] >= 0 && zs[0] < zs[1] && zs[1] < zs[2] && zs[2] < zs[3])) return '쌓는 순서가 달라요 ' + zs.join(',');
+    for (const c of pg.querySelectorAll('canvas')) if (+z(c) < 0) return '음수 z-index 캔버스가 있어요';
+    return true;
+  });
+
+  await check('볼펜 시작 삐침(12/7): 펜이 닿으며 힘이 약하게 옆에서 미끄러져 들어온 머리(펜 굵기 이하)는 안 그리고 저장도 안 함 · 힘 준 갈고리·ㄱ·작은 원은 그대로', async () => {
+    const { slipHead } = await import('../js/ink.js');
+    const w = 2.5, F = (a) => a.flat();
+    const vert = (head) => { const p = []; for (let y = 0; y <= 30; y++) p.push([100, y, 0.4]); return F(head.concat(p)); };
+    if (slipHead(vert([[101.5, -0.8, 0.08], [100.6, -0.5, 0.15]]), w) !== 2) return '힘 약하게 옆에서 들어온 머리를 못 알아봐요';
+    if (slipHead(vert([[100, -2, 0.05], [100, -1, 0.15]]), w)) return '곧게 시작한 머리까지 빼요';
+    if (slipHead(vert([[101.8, -1, 0.38], [100.8, -0.6, 0.38]]), w)) return '힘 준 채 시작한 갈고리까지 빼요';
+    { const p = [[0, 0, 0.1]]; for (let x = 1; x <= 20; x++) p.push([x, 0, 0.4]); for (let y = 1; y <= 15; y++) p.push([20, y, 0.4]); if (slipHead(F(p), w)) return 'ㄱ 시작을 빼요'; }
+    { const p = [], r = 6, N = Math.round(2.2 * Math.PI * r / 0.5); for (let i = 0; i <= N; i++) { const a = i / N * Math.PI * 2.2; p.push([50 + r * Math.cos(a), 50 + r * Math.sin(a), i < 3 ? 0.1 : 0.4]); } if (slipHead(F(p), w)) return '작은 원 시작을 빼요'; }
+    if (slipHead(vert([[101.5, -0.8, 0.5], [100.6, -0.5, 0.5]]).map((v, i) => (i % 3 === 2 ? 0.5 : v)), w)) return '힘 정보 없는(마우스) 시작까지 빼요';
+    const P = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect(), k = P.scale;
+    tool('lasso'); await settle(); tool('pen'); await settle();
+    const n0 = P.note.pages[0].strokes.length;
+    const ev = (type, x, y, pr) => c.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * k, clientY: r.top + y * k, pointerType: 'pen', pointerId: 77, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: pr }));
+    const ST = (await import('../js/store.js')).settings, pt0 = ST.penTrim; ST.penTrim = 'both'; // 12/8부터 기본은 끔: 시작+끝 단계로 확인
+    ev('pointerdown', 302.4, 639.4, 0.06); ev('pointermove', 301.6, 639.7, 0.12);
+    for (let y = 640; y <= 680; y++) ev('pointermove', 300, y, 0.4);
+    ev('pointerup', 300, 680, 0.4);
+    await settle(); ST.penTrim = pt0;
+    const s = P.note.pages[0].strokes.at(-1);
+    if (P.note.pages[0].strokes.length !== n0 + 1 || s.tool !== 'pen') return '획이 안 생겼어요';
+    const fx = s.pts[0];
+    undo(); await settle();
+    if (Math.abs(fx - 300) > 0.3) return '저장된 획에 미끄러진 머리가 남아 있어요 ' + (fx - 300).toFixed(2);
+    return true;
+  });
+
+  await check('펜 끝 처리(12/8 베타 점검): 기본 끔(삐침 수정 전과 같이 쓴 그대로) · 끝만(약하게)은 90° 넘게 꺾인 아주 짧은 꼬리만, 원처럼 돌아오는 획은 안 건드림 · 끝만은 머리 그대로 · 앱에 단계가 넘어감 · 저장된 글씨는 그대로', async () => {
+    const { slipCuts, PEN_TRIM } = await import('../js/ink.js');
+    const ST = (await import('../js/store.js')).settings, pt0 = ST.penTrim;
+    const F = (a) => a.flat(), pen = (p) => ({ tool: 'pen', w: 2.6, pts: F(p) });
+    if (PEN_TRIM.map((x) => x[0]).join() !== 'off,weak,tail,both') return '단계가 달라요';
+    // 작은 원(ㅇ): 양 끝 힘이 자연스럽게 빠지는 획. 시작+끝에서는 잘렸던 것 (원이 안 닫힘)
+    const ring = []; { const r = 3, N = 60; for (let i = 0; i <= N; i++) { const a = i / N * Math.PI * 1.9, e = Math.min(i, N - i) * 0.3; ring.push([50 + r * Math.cos(a), 50 + r * Math.sin(a), Math.min(0.5, 0.1 + 0.2 * e)]); } }
+    if (slipCuts(pen(ring), 'both').join() === '0,0') return '비교 기준(시작+끝)에서 작은 원이 안 잘려요: 원인 재현 실패';
+    for (const m of ['off', 'weak']) if (slipCuts(pen(ring), m).join() !== '0,0') return m + ' 에서 작은 원이 잘려요';
+    const vert = (tail, head = []) => { const p = []; for (let y = 0; y <= 30; y++) p.push([100, y, 0.4]); return pen(head.concat(p, tail)); };
+    const hook = [[99.6, 30.2, 0.1], [99.1, 29.9, 0.05]]; // 끝에서 위로 되돌아간 아주 짧은 꼬리 (90° 넘음)
+    const side = [[100.6, 30.5, 0.15], [101.5, 30.8, 0.08]]; // 옆으로 비껴간 꼬리 (90° 아래)
+    const head = [[101.5, -0.8, 0.08], [100.6, -0.5, 0.15]];
+    if (slipCuts(vert(side), 'off').join() !== '0,0') return '끔인데 빼요';
+    if (slipCuts(vert(hook), 'weak')[1] < 1) return '끝만(약하게)가 되돌아간 짧은 꼬리를 못 빼요';
+    if (slipCuts(vert(side), 'weak')[1]) return '끝만(약하게)가 90° 아래 꼬리까지 빼요';
+    if (slipCuts(vert(side), 'tail')[1] !== 2) return '끝만이 비껴간 꼬리를 못 빼요';
+    if (slipCuts(vert([], head), 'tail')[0] || slipCuts(vert([], head), 'weak')[0]) return '끝만인데 머리를 빼요';
+    if (slipCuts(vert([], head), 'both')[0] !== 2) return '시작+끝이 머리를 못 빼요';
+    // 기본(설정 없음) = 끔: 웹에서 쓴 획에 꼬리가 그대로 남아요
+    const P = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect(), k = P.scale;
+    tool('lasso'); await settle(); tool('pen'); await settle();
+    try {
+      delete ST.penTrim;
+      const ev = (type, x, y, pr) => c.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * k, clientY: r.top + y * k, pointerType: 'pen', pointerId: 77, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: pr }));
+      ev('pointerdown', 300, 640, 0.4); for (let y = 641; y <= 680; y++) ev('pointermove', 300, y, 0.4);
+      ev('pointermove', 301.6, 681, 0.12); ev('pointermove', 302.4, 681.4, 0.06); ev('pointerup', 302.4, 681.4, 0);
+      await settle();
+      const sv = P.note.pages[0].strokes.at(-1), lx = sv.pts.at(-3), before = JSON.stringify(sv.pts);
+      // 저장된 글씨: 단계를 바꾸고 다시 그려도 점이 그대로 (그릴 때는 안 빼요)
+      ST.penTrim = 'both'; P.markDirty(); P.flushPages(); await settle();
+      const same = JSON.stringify(sv.pts) === before;
+      undo(); await settle();
+      if (Math.abs(lx - 302.4) > 0.3) return '끔인데 꼬리가 빠졌어요 ' + (lx - 300).toFixed(2);
+      if (!same) return '단계를 바꾸니 저장된 글씨 점이 바뀌어요';
+    } finally { if (pt0 === undefined) delete ST.penTrim; else ST.penTrim = pt0; }
+    // 앱에 넘기는 설정에 단계가 같이 가요 (설정에서 바꾸면 바로 다시 알려요)
+    if (!window.__lumenibInkCfg) return '앱에 다시 알리는 통로가 없어요';
+    if (!String(window.__lumenibInkCfg).includes('penTrim: penTrim()')) return '앱에 단계가 안 넘어가요';
+    return true;
+  });
+
+  await check('지나간 자리 고정(12/9 굵은 볼펜): 새 획(sv 3)은 펜 끝 뒤로 지나간 선이 다시 안 움직임 · 펜 끝은 펜 자리를 바로 따라옴 · 막 닿은 점은 제자리 · 시작에서 펜 굵기만큼 곧은 막대로 돌지 않음 · 예전 획(sv 2)은 그때 모양 그대로 · 떼는 순간 끝이 안 바뀜 · 웹 펜은 sv 3 · 앱 획은 fix 표시가 있을 때만 sv 3', async () => {
+    const { penCenterForTest, stabMode } = await import('../js/ink.js');
+    const seg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy; let t = l ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+    const distTo = (p, L) => { let d = L.length === 1 ? Math.hypot(p[0] - L[0][0], p[1] - L[0][1]) : Infinity; for (let i = 1; i < L.length; i++) d = Math.min(d, seg(p, L[i - 1], L[i])); return d; };
+    const dense = (L) => { const o = []; for (let i = 1; i < L.length; i++) { const a = L[i - 1], b = L[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.2)); for (let j = 0; j < n; j++) o.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); } o.push(L[L.length - 1]); return o; };
+    // 쓰는 중 매 점마다 그린 선 중 펜 끝에서 펜 굵기 0.6배 넘게 뒤인 곳이, 다 쓴 선에서 얼마나 떨어져 있나
+    const moved = (P, w, sv) => {
+      const mk = (n) => ({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv, pts: P.slice(0, n).flat() }), F = penCenterForTest(mk(P.length));
+      let worst = 0;
+      for (let n = 2; n < P.length; n++) { const C = penCenterForTest(mk(n)), tip = C[C.length - 1]; for (const q of dense(C)) if (Math.hypot(q[0] - tip[0], q[1] - tip[1]) >= w * 0.6) worst = Math.max(worst, distTo(q, F)); }
+      return worst;
+    };
+    const w = 8, ring = [], hook = [];
+    for (let i = 0; i <= 64; i++) { const a = -Math.PI / 2 + i / 64 * Math.PI * 2.1; ring.push([100 + w * Math.cos(a), 100 + w * Math.sin(a), 0.45]); }
+    for (let x = 0; x <= 20; x += 0.8) hook.push([100 + x, 100, 0.45]); for (let y = 0.8; y <= 20; y += 0.8) hook.push([120, 100 + y, 0.45]);
+    for (const [nm, P] of [['ㅇ', ring], ['ㄱ', hook]]) {
+      const a = moved(P, w, 3), b = moved(P, w, 2);
+      if (a > 0.05) return `새 획 ${nm}: 지나간 자리가 ${a.toFixed(2)} 움직여요`;
+      if (b < 0.2) return `예전 획 ${nm} 계산이 바뀐 것 같아요 (${b.toFixed(2)})`;
+    }
+    // 시작: 펜 굵기 안쪽을 쓰는 동안에도 쓴 점이 선에 들어가요 (곧은 막대 아님)
+    { const P = ring.slice(0, 8), n = (sv) => penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv, pts: P.flat() }).length; if (n(3) < 3 || n(3) <= n(2)) return `시작 부분 점을 건너뛰어요 (새 ${n(3)} · 예전 ${n(2)})`; }
+    // 막 닿은 순간(점 하나): 제자리 점. 예전엔 오른쪽 아래로 가짜 점을 붙여 첫 프레임에 대각선 덩어리가 생겼어요 (12/9 첫 점 튐)
+    { const one = (sv) => penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv, pts: [100, 100, 0.3] }).reduce((d, q) => Math.max(d, Math.hypot(q[0] - 100, q[1] - 100)), 0);
+      if (one(3) > 0.05) return '막 닿은 점이 ' + one(3).toFixed(2) + ' 비껴 그려져요'; if (one(2) < 1) return '예전 획 첫 점 계산이 바뀐 것 같아요'; }
+    // 펜 끝: 굵은 펜에서도 지금 펜 자리 가까이 따라와요 (늦게 따라오다 한 번에 튀며 끝 모양이 프레임마다 바뀌던 것, 12/9)
+    { const P = []; for (let y = 0; y <= 16; y += 0.5) P.push([100, 100 + y, 0.45]); for (let x = 0.5; x <= 14; x += 0.5) P.push([100 + x, 116, 0.45]);
+      let lag = 0; for (let n = 6; n <= P.length; n++) { const C = penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv: 3, pts: P.slice(0, n).flat() }), t = C[C.length - 1]; lag = Math.max(lag, Math.hypot(P[n - 1][0] - t[0], P[n - 1][1] - t[1])); }
+      if (lag > 0.8) return '굵은 펜 끝이 펜보다 ' + lag.toFixed(2) + ' 늦게 따라와요'; }
+    // 떼는 순간(12/9 끝 처리 '끔'인데 끝이 튐): 힘 빠진 끝점이 마지막에 들어와도 새 획은 쓰는 중 모양 그대로 (끝을 그때서야 자르지 않아요)
+    { const P = []; for (let x = 0; x <= 30; x += 0.8) P.push([100 + x, 100, 0.7]); for (let y = 0.8; y <= 4; y += 0.8) P.push([130.4, 100 + y, 0.5]);
+      const up = [130.4, 106, 0.05];
+      const fin = (sv) => penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab: 50 }, sv, pts: [...P, up].flat() });
+      const gap = (sv) => { const C = fin(sv), e = C[C.length - 1]; return Math.hypot(e[0] - up[0], e[1] - up[1]); };
+      if (gap(3) > 0.8) return '새 획: 떼는 순간 끝이 ' + gap(3).toFixed(2) + ' 잘려요';
+      if (gap(2) < 1) return '예전 획 끝 정리 계산이 바뀐 것 같아요 ' + gap(2).toFixed(2); }
+    // 웹 펜 · 앱에서 온 획의 표시
+    const Pp = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect(), k = Pp.scale;
+    tool('lasso'); await settle(); tool('pen'); await settle();
+    const ev = (type, x, y) => c.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * k, clientY: r.top + y * k, pointerType: 'pen', pointerId: 77, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: 0.4 }));
+    ev('pointerdown', 300, 640); for (let y = 641; y <= 660; y++) ev('pointermove', 300, y); ev('pointerup', 300, 660); await settle();
+    const ws = Pp.note.pages[0].strokes.at(-1).sv; undo(); await settle();
+    if (ws !== (stabMode() === 'rope' ? 4 : 5)) return '웹 펜 획이 고른 보정 방식(예전 5 · 끈 4)이 아니에요: sv ' + ws; // 12/9 보정 방식 비교
+    const pt = (x, y) => [r.left + x * k, r.top + y * k, 0.4], line = [pt(300, 640), pt(300, 650), pt(300, 660)];
+    const svOf = (opts) => { if (!Pp.addExternalStroke(line, opts)) return 'x'; const v = Pp.note.pages[0].strokes.at(-1).sv; undo(); return v; };
+    const a1 = svOf({ fix: true }); await settle(); const a2 = svOf({}); await settle(); const a4 = svOf({ fix: 4 }); await settle();
+    if (a1 !== 3 || a2 !== 2 || a4 !== (stabMode() === 'rope' ? 4 : 5)) return `앱 획 표시: fix ${a1} · 없음 ${a2} · fix 4 ${a4}`;
+    return true;
+  });
+
   await check('앱이 글씨를 그릴 때: 노트를 열면(배치) 글씨 목록이 앱에 넘어감 (12/4 한 장 종이에서 빠졌던 것)', async () => {
     const P = window.__lumenibPaper, n = P.note.pages[0].strokes.length;
     const had = window.webkit, nat = P.nativeCanvas, msgs = [];
@@ -817,6 +1047,31 @@ export async function run() {
     if (P.note.passages.length !== had) return '점검 뒤 되돌리기 안 됨';
     if (!delOk) return '본문 삭제가 안 되거나 되돌리기 토스트가 없어요';
     return back || '토스트 되돌리기로 본문이 안 돌아와요';
+  });
+  await check('본문 편집 중 미리 보기가 바뀌어도 앱 글씨 판을 다시 붙여요 (12/8 3차: 아이패드에서 편집 중 필기가 안 보이던 것 — 지워진 게 아니라 판이 옛 스크롤 층에 남았던 것) · 획 수 그대로', async () => {
+    const P = window.__lumenibPaper, had = P.note.passages.length;
+    P.setPassages([{ book: 43, ch: 3, from: 1, to: 1, text: [{ n: 1, t: '점검 본문 1' }] }]); await settle();
+    const yB = P.pages[0].linesTop + 200;
+    P.note.pages[0].strokes.push({ tool: 'pen', pts: [100, yB, 0.5, 200, yB + 5, 0.5] });
+    const n0 = P.note.pages[0].strokes.length;
+    const nc = P.nativeCanvas, nl = P.nativeLayout; let calls = 0;
+    P.nativeCanvas = true; P.nativeLayout = () => { calls++; };
+    try {
+      $$('.pb-edit')[0].click(); await wait(200); $('.pop [data-mi="add"]').click(); await settle();
+      $$('.verse')[3]?.click(); await wait(120);
+      calls = 0; await wait(300); // 다시 그린 그 순간이 아니라 웹킷이 층을 새로 만든 뒤에도 한 번 더
+      if (!$('.pb-editor .pe-dash, .pb-editor .passage-verses')) return '미리 보기가 안 바뀌어요';
+      if (calls < 1) return '미리 보기를 다시 그린 뒤 조금 있다 글씨 판 다시 붙이기(nativeLayout)가 없어요';
+      if (P.note.pages[0].strokes.length !== n0) return '편집 중 획 수가 달라졌어요';
+      $('.bp-bar-cancel')?.click(); await settle();
+      return P.note.pages[0].strokes.length === n0 || '취소 뒤 획 수가 달라졌어요';
+    } finally {
+      P.nativeCanvas = nc; P.nativeLayout = nl;
+      if ($('.bp-bar')) { $('.bp-bar-cancel')?.click(); await settle(); }
+      P.note.pages[0].strokes = P.note.pages[0].strokes.filter((q) => q.pts[0] !== 100 || q.pts[1] !== yB);
+      undo(); await settle();
+      if (P.note.passages.length !== had) P.setPassages([]);
+    }
   });
   await check('본문 제목(›)을 누르면 왼쪽 성경이 그 본문으로 (12/4)', async () => {
     const P = window.__lumenibPaper;
@@ -1067,6 +1322,30 @@ export async function run() {
     if (se.classList.contains('zoomed')) return '축소 안 됨';
     return pixels(ink()) > 0 || '축소 후 글씨 안 보임 ' + before;
   });
+  await check('확대 끝·축소 끝 고무줄(12/9 굿노트처럼)', async () => {
+    const P = window.__lumenibPaper, pe = $('.pages'), tgt = se.querySelector('.page'), r = tgt.getBoundingClientRect();
+    const T = (id, x, y) => new Touch({ identifier: id, target: tgt, clientX: x, clientY: y, touchType: 'direct' });
+    const fire = (type, d) => { const cx = r.left + 250, cy = r.top + 250, ts = d ? [T(1, cx - d, cy), T(2, cx + d, cy)] : []; tgt.dispatchEvent(new TouchEvent(type, { touches: ts, targetTouches: ts, changedTouches: ts.length ? ts : [T(1, 0, 0), T(2, 0, 0)], bubbles: true, cancelable: true })); };
+    const sc = () => +((pe.style.transform.match(/scale\(([\d.]+)\)/) || [])[1] || 1);
+    const M = P.maxZoom();
+    for (let k = 0; k < 3 && P.zoom > 1.001; k++) { fire('touchstart', 300); fire('touchmove', 30); fire('touchend'); await wait(500); } // 1배에서 시작
+    // 최대보다 더 벌려요 (1배에서 M배의 2배까지)
+    fire('touchstart', 40); for (let i = 1; i <= 10; i++) { fire('touchmove', 40 + i * 4 * M * 2); await wait(16); }
+    const over = P.zoom * sc();
+    if (!(over > M * 1.05 && over < M * 2 * 0.8)) { fire('touchend'); await wait(500); return '최대 넘어 벌릴 때 끈끈하게 안 커짐 ' + over.toFixed(2); }
+    fire('touchend'); await wait(60);
+    const mid = P.zoom * (sc() || 1);
+    if (!pe.style.transform || !(mid <= over + 1e-6 && mid > M * 0.999)) return '손 떼면 부드럽게 안 돌아옴 ' + [over, mid].map((v) => v.toFixed(2));
+    await wait(400);
+    if (pe.style.transform) return '돌아온 뒤 변형이 남음';
+    if (Math.abs(P.zoom - M) > 0.01) return '최대 배율로 안 멈춤 ' + P.zoom;
+    // 축소 끝: 1배보다 더 오므려요
+    fire('touchstart', 300); for (let i = 1; i <= 10; i++) { fire('touchmove', 300 - i * 29); await wait(16); }
+    const under = P.zoom * sc();
+    fire('touchend'); await wait(500);
+    if (!(under < 1 && under > 1 / M / 10)) return '1배보다 작게 안 줄어듦 ' + under.toFixed(3);
+    return (Math.abs(P.zoom - 1) < 0.01 && !pe.style.transform && !se.classList.contains('zoomed')) || '1배로 안 돌아옴 ' + P.zoom;
+  });
   await check('사이드바 접기·펴기 후 종이 정상', async () => {
     $('[data-act="side"]').click(); await wait(450);
     $('[data-act="side"]').click(); await wait(450);
@@ -1279,11 +1558,11 @@ export async function run() {
         $('[data-act="cat-all"]').click(); await wait(200);
         if ($('[data-act="catf"]').textContent.trim() !== '분류: 전체' || $$('.nl-card').length !== S.allNotes().length) return "'전체 보기'가 안 돼요";
       }
-      // 4) 다크 토큰 (12/5 피그마): bg/segmented #333 · segmented-selected #111 · tab-active #222 · chip 투명 · border/chip #555
+      // 4) 다크 토큰 (12/8 피그마): bg/segmented #2c2c2c · segmented-selected #3b3b3b · tab-active #222 · chip 투명 · border/chip #555
       const th = document.documentElement.dataset.theme;
       document.documentElement.dataset.theme = 'dark';
       const cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim().toLowerCase();
-      const want = { '--bg-segmented': '#333333', '--bg-segmented-selected': '#111111', '--bg-tab-active': '#222222', '--bg-chip': 'transparent', '--border-chip': '#555555' };
+      const want = { '--bg-segmented': '#2c2c2c', '--bg-segmented-selected': '#3b3b3b', '--bg-tab-active': '#222222', '--bg-chip': 'transparent', '--border-chip': '#555555' };
       const bad = Object.entries(want).filter(([k, x]) => v(k) !== x);
       if (th) document.documentElement.dataset.theme = th; else delete document.documentElement.dataset.theme;
       if (bad.length) return '다크 토큰이 피그마와 달라요 ' + bad.map(([k]) => k + '=' + v(k));
@@ -1507,22 +1786,19 @@ export async function run() {
       S.ownedBy(uid).forEach((n) => S.removeLocal(uid, n.id)); S.saveNotes(true); await S.notesSaved();
     }
   });
-  await check('로그인 안 한 사람 안내(12/7): 설정 계정 칸 "노트 N편 · 이 iPad에만 있어요"(안 잘림, 좁은 창에선 칸이 늘어남) · 노트에서 나온 직후 [로그인] 안내: 3·10·30편 처음 될 때와 14일마다, 하루 한 번까지 (쓰는 중엔 안 뜸)', async () => {
+  await check('로그인 안 한 사람 안내(12/7): 설정 로그인 줄 "지금 노트 N편이 이 iPad에만 있어요" · 노트에서 나온 직후 [로그인] 안내: 3·10·30편 처음 될 때와 14일마다, 하루 한 번까지 (쓰는 중엔 안 뜸)', async () => {
     const made = [];
     const t = $('#toast');
     try {
       while (S.allNotes().filter((n) => !n.seed).length < 3) made.push(S.newNote({ date: '2026-12-07', title: '점검 기기 노트', passages: [] }));
       const N = S.allNotes().filter((n) => !n.seed).length;
       window.__lumenibGo?.('settings'); await wait(600);
-      const line = $('.st-acct-t span')?.textContent || '';
-      if (line !== `노트 ${N}편 · 이 iPad에만 있어요`) return '설정 계정 칸 문구가 달라요: ' + line;
-      const ln = $('.st-acct-t span'); if (ln.scrollWidth > ln.clientWidth + 1) return '설정 계정 칸 문구가 잘려요';
-      // 좁은 창(Stage Manager 등): 글이 여러 줄이 돼도 칸 밖으로 안 넘쳐요
-      const acct = $('.st-acct'), side = acct.parentElement, w0 = side.style.width;
-      side.style.width = '220px'; await wait(50);
-      const a = acct.getBoundingClientRect(), tt = $('.st-acct-t').getBoundingClientRect();
-      side.style.width = w0;
-      if (tt.bottom > a.bottom + 0.5 || tt.top < a.top - 0.5) return '좁은 창에서 계정 칸 글이 칸 밖으로 넘쳐요';
+      // 12/8 설정 v6 시트: 로그인 줄 설명에 "지금 노트 N편이 이 iPad에만 있어요"
+      const row = $$('.st-sheet .st-row').find((r) => /로그인하고 노트 보관하기/.test(r.textContent));
+      const line = row?.querySelector('.st-rts')?.textContent || '';
+      if (!line.startsWith(`지금 노트 ${N}편이 이 iPad에만 있어요.`)) return '설정 로그인 줄 설명이 달라요: ' + line;
+      $('.st-sheet [data-ok]').click(); await wait(300);
+      if ($('.st-sheet')) return '✓를 눌러도 설정 시트가 안 닫혀요';
       localStorage.removeItem('lumenib.localNudge'); t.classList.remove('show');
       // 노트를 쓰는 중에는 안 떠요
       const nid = S.allNotes().find((n) => !n.seed).id;
@@ -1736,7 +2012,7 @@ export async function run() {
     if (Math.round($('.pick-ref').getBoundingClientRect().height) !== 44) return '본문 제목 줄이 44가 아니에요';
     const am = $('.pick-addmore');
     if (am && (Math.round(am.getBoundingClientRect().height) !== 36 || getComputedStyle(am).fontSize !== '13px')) return '본문 추가 단추가 36 · 13이 아니에요';
-    $('.bp-cancel')?.click(); await wait(200);
+    $('.bp-bar-cancel, .bp-bar-clear')?.click(); await wait(200);
     return true;
   });
 
@@ -1769,6 +2045,17 @@ export async function run() {
     if (!/시편 23:1-3/.test($('.bt-htitle').textContent) || !$('[data-a="write"]')) return '구절 선택 머리줄이 달라요 ' + $('.bt-htitle').textContent;
     $('[data-a="x"]').click(); await W(150);
     if ($('.bt-v.sel')) return '선택 취소가 안 돼요';
+    // 하나씩 이어 누르기 (12/8 민정님): 1 → 2 → 3 = 1–3 (3을 누를 때 1·2가 풀리면 안 돼요) · 가운데 절 = 가까운 끝 옮기기 · 노트 왼쪽과 같은 규칙
+    const selNow = () => $$('.bt-v.sel').map((x) => +x.dataset.n).join(',');
+    for (const n of [1, 2, 3]) { $(`.bt-v[data-n="${n}"]`).click(); await W(80); }
+    if (selNow() !== '1,2,3' || !/시편 23:1-3/.test($('.bt-htitle').textContent)) return '1 → 2 → 3을 누르면 1–3이어야 하는데 ' + selNow();
+    $('.bt-v[data-n="5"]').click(); await W(80);
+    if (selNow() !== '1,2,3,4,5') return '5를 더 누르면 1–5여야 하는데 ' + selNow();
+    $('.bt-v[data-n="2"]').click(); await W(80);
+    if (selNow() !== '2,3,4,5') return '위쪽 가운데(2)를 누르면 2–5여야 하는데 ' + selNow();
+    $('.bt-v[data-n="5"]').click(); await W(80);
+    if (selNow() !== '2,3,4') return '끝 절(5)을 다시 누르면 2–4여야 하는데 ' + selNow();
+    $('[data-a="x"]').click(); await W(150);
     // 권 목록 · 검색 바로 가기
     $('.bt-dd').click(); await W(200);
     if ($$('.bt-book').length !== 66) return '권 목록이 66권이 아니에요';
@@ -2010,21 +2297,53 @@ export async function run() {
     }
   });
 
-  await check('설정(v3): 톱니로 열림 · 메뉴 4개 페이지 · 권별 지우기 · 화면 모드 시스템/라이트/다크 · 두 번 탭 기본 iPad 설정 · 도형 끄기 · 약관 페이지', async () => {
+  await check('헤더 막과 콘텐츠 막을 같은 순간에(12/8): 앱 헤더 막은 웹 막이 화면에 나온 뒤에 알리고 웹 막도 그때 흐려지기 시작 · 닫힐 때도 웹 막이 흐려지기 시작한 뒤', async () => {
+    const hs = window.webkit.messageHandlers, nat0 = hs.lumenibNative, d0 = window.__lumenibDim, sent = [];
+    const frame = () => new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 100); });
+    hs.lumenibNative = { postMessage: (m) => { if (m.action === 'topBar') sent.push({ m, pre: document.querySelectorAll('.dim.pre').length, out: document.querySelectorAll('.dim.out').length }); } };
+    window.__lumenibDim = true;
+    try {
+      window.__lumenibGo?.('home'); await wait(300); sent.length = 0;
+      $('.home-nav [data-act="settings"]').click();
+      let sawPre = false;
+      for (let i = 0; i < 12; i++) {
+        await frame();
+        const d = $('.dim.ndim.pre');
+        if (d) { sawPre = true; if (getComputedStyle(d).opacity !== '0') return '앱에 알리기 전 웹 막이 먼저 보여요'; if (sent.some((x) => x.m.dim)) return '웹 막이 나오기 전에 앱 헤더 막을 먼저 알렸어요'; }
+      }
+      const on = sent.find((x) => x.m.dim);
+      if (!sawPre) return '열 때 웹 막이 앱 헤더 막을 기다리지 않아요 (.pre 없음)';
+      if (!on) return '앱에 헤더 막을 안 알려요';
+      if (on.pre) return '앱 헤더 막을 알린 뒤에도 웹 막이 숨어 있어요';
+      if (getComputedStyle($('.dim.ndim')).transitionDuration !== '0.15s') return '웹 막이 0.15초에 걸쳐 흐려지지 않아요';
+      sent.length = 0;
+      $('.st-head [data-ok]').click();
+      for (let i = 0; i < 12; i++) await frame();
+      const off = sent.find((x) => !x.m.dim);
+      if (!off) return '닫혀도 앱에 안 알려요';
+      if (off.out && !off.m.dimFade) return '웹 막이 흐려지는 중인데 앱 헤더 막은 한 번에 걷혀요 ' + JSON.stringify(sent.map((x) => [x.m.show, x.m.dim, x.m.dimFade, x.out])); // (창이 숨은 점검 브라우저는 프레임이 늦어 웹 막이 이미 없을 수 있어요)
+    } finally { hs.lumenibNative = nat0; window.__lumenibDim = d0; await wait(300); }
+    return true;
+  });
+
+  await check('설정(v6 12/8): 톱니 → 지금 화면 위 한 칸 시트(600 · r38) · 첫 화면 ✓ = 닫기 · 그룹 순서 · 화면 모드 · 두 번 탭(〈 뒤로) · 도형 끄기 · 약관 페이지 · 문의하기 = 메일 · 성경 저작권 = 개역한글·KJV·WEB', async () => {
     const W = wait;
     const th0 = S.settings.theme, tap0 = S.settings.pencilTap, sh0 = S.settings.autoShape;
     try {
       window.__lumenibGo?.('home'); await W(300);
       $('.home-nav [data-act="settings"]').click(); await W(400);
-      if ($('.st-head h2')?.textContent !== '계정 · 보관') return '톱니를 누르면 설정 계정 · 보관이 아니에요';
-      if (!$('[data-act="track"]')) return '앱 사용 기록 스위치가 없어요';
-      for (const [k, t] of [['reading', '읽기 기록'], ['display', '화면과 입력'], ['help', '도움말 · 앱 정보']]) {
-        $(`.st-mi[data-go="${k}"]`).click(); await W(200);
-        if ($('.st-head h2').textContent !== t || !$(`.st-mi[data-go="${k}"]`).classList.contains('on')) return `${t} 메뉴가 안 열려요`;
-      }
+      const sh = () => $('.st-sheet');
+      if (!sh() || !$('.home-inner')) return '톱니를 누르면 홈 위에 설정 시트가 떠야 해요';
+      const r = sh().getBoundingClientRect(), cs = getComputedStyle(sh());
+      if (Math.round(r.width) !== 600 || cs.borderTopLeftRadius !== '38px') return `시트 크기·둥글기가 달라요 ${Math.round(r.width)} ${cs.borderTopLeftRadius}`;
+      if ($('.st-head h2')?.textContent !== '설정' || $('.st-head [data-back]') || !$('.st-head [data-ok]')) return '첫 화면 머리줄은 [제목 설정 · ✓]여야 해요';
+      const groups = $$('.st-sheet .st-group > h4').map((h) => h.textContent);
+      const want = ['입력', '화면 모드', '예배 중', '도움말', '기록 지우기', '개인정보', '약관 · 정보'];
+      const got = groups.filter((x) => want.includes(x));
+      if (got.join(',') !== want.join(',')) return '그룹 순서가 달라요: ' + groups.join(',');
+      if (!$('.st-sheet [data-act="track"]') || !$('.st-sheet [data-act="inquiry"]') || !$('.st-sheet .st-app .st-ver')) return '사용 기록 · 문의하기 · 앱 정보 버전이 없어요';
+      if (!/^버전 /.test($('.st-sheet .st-app .st-ver').textContent)) return '앱 정보 버전 줄이 달라요';
       // 화면 모드
-      $('[data-go="display"]').click(); await W(200);
-      if (S.settings.theme !== 'system' && th0 === undefined) return '화면 모드 기본이 시스템이 아니에요';
       $('[data-theme="light"]').click(); await W(150);
       if (document.documentElement.dataset.theme !== 'light') return '라이트를 골라도 안 바뀌어요';
       $('[data-theme="dark"]').click(); await W(150);
@@ -2032,23 +2351,36 @@ export async function run() {
       $('[data-theme="system"]').click(); await W(150);
       const sys = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       if (document.documentElement.dataset.theme !== sys) return '시스템 설정을 따르지 않아요';
-      // Apple Pencil 두 번 탭
+      // Apple Pencil 두 번 탭: 〈 뒤로
       if (!/iPad 설정 따르기/.test($('[data-act="go-pencil"]').textContent) && !tap0) return '두 번 탭 기본이 iPad 설정이 아니에요';
       $('[data-act="go-pencil"]').click(); await W(200);
+      if ($('.st-head h2').textContent !== 'Apple Pencil' || !$('.st-head [data-back]')) return '안쪽 화면에 〈 뒤로가 없어요';
       $('[data-tap="switchEraser"]').click(); await W(150);
       if (S.settings.pencilTap !== 'switchEraser') return '두 번 탭 고르기가 저장 안 돼요';
-      $('.st-back').click(); await W(150);
-      if (!/지우개로 바꾸기/.test($('[data-act="go-pencil"]').textContent)) return '고른 두 번 탭이 화면과 입력에 안 보여요';
+      $('.st-head [data-back]').click(); await W(150);
+      if (!/지우개로 바꾸기/.test($('[data-act="go-pencil"]').textContent)) return '고른 두 번 탭이 첫 화면에 안 보여요';
       // 도형 끄기
       $('[data-act="shape"]').click(); await W(150);
       if (S.settings.autoShape !== false) return '도형 스위치가 저장 안 돼요';
-      // 약관
-      $('[data-go="help"]').click(); await W(150);
+      // 약관 · 저작권
       for (const k of ['terms', 'privacy', 'bible', 'licenses']) {
         $(`[data-act="go-${k}"]`).click(); await W(150);
         if (!$('.st-legal')?.textContent.trim()) return k + ' 페이지가 비어 있어요';
-        $('.st-back').click(); await W(150);
+        if (k === 'bible') { const ts = $$('.st-bv b').map((b) => b.textContent).join(','); if (ts !== '개역한글,KJV,WEB') return '성경 저작권 역본이 달라요: ' + ts; }
+        $('.st-head [data-back]').click(); await W(150);
       }
+      // 문의하기 = 메일 (앱 버전 · 기기를 미리 넣어요). 메일 앱이 안 열리면 주소 복사 안내
+      const clicks = []; const orig = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { clicks.push(this.href); };
+      try { $('[data-act="inquiry"]').click(); } finally { HTMLAnchorElement.prototype.click = orig; }
+      const mail = decodeURIComponent(clicks[0] || '');
+      if (!mail.startsWith('mailto:lumenib.info@gmail.com?') || !mail.includes('앱 버전:') || !mail.includes('기기:')) return '문의하기가 앱 버전·기기를 넣은 메일이 아니에요 ' + mail.slice(0, 80);
+      await W(1400);
+      if (!/주소/.test($('#toast')?.textContent || '')) return '메일 앱이 안 열렸을 때 주소 안내가 없어요';
+      $('#toast')?.classList.toggle('show', false);
+      // ✓ = 닫기 (뒤 화면은 그대로)
+      $('.st-head [data-ok]').click(); await W(300);
+      if (sh() || !$('.home-inner')) return '✓를 누르면 시트만 닫혀야 해요';
       return true;
     } finally {
       S.settings.theme = th0 || 'system'; S.settings.pencilTap = tap0 || 'system'; S.settings.autoShape = sh0 !== false; S.saveSettings();
@@ -2078,6 +2410,562 @@ export async function run() {
     }
   });
 
+  await check('역본(12/8 2차): 성경 탭 칩 메뉴 · KJV 대조 = 구절 아래 작은 줄(보기만, 눌러도 기본 역본으로 골라짐) · 노트 왼쪽에도 역본 칩 · 넣은 본문·인용 제목 옆 [개역한글 ⌄] → 개역한글·KJV·WEB 메뉴로 그 블록만 바꿈 · 글씨 없으면 바로, 있으면 한 번 묻기 · 되돌리기 · 아래 글씨가 높이만큼 같이 움직임', async () => {
+    const W = wait, keep = { b: S.settings.trBase, c: S.settings.trCmp };
+    let nid = null;
+    try {
+      S.settings.trBase = 'krv'; S.settings.trCmp = ''; S.saveSettings();
+      window.__lumenibGo?.('bible', { book: 45, ch: 8 }); await W(1200);
+      const chip = $('.bt-hacts .tr-chip');
+      if (!chip || chip.innerText.trim() !== '한글') return '성경 탭 역본 칩이 없거나 달라요: ' + chip?.innerText;
+      const cs = getComputedStyle(chip);
+      if (cs.height !== '32px' || parseFloat(cs.borderTopLeftRadius) < 16) return '역본 칩 모양(32 알약)이 달라요';
+      chip.click(); await W(300);
+      if (!$('.pop.nl-menu')) return '역본 메뉴가 안 떠요';
+      const ids = $$('.pop [data-mi]').map((b) => b.dataset.mi).join(',');
+      if (ids !== 'base:krv,base:kjv,base:web,cmp:,cmp:kjv,cmp:web') return '메뉴 항목이 달라요(기본 역본이 대조에서 빠져야): ' + ids;
+      $('.pop [data-mi="cmp:kjv"]').click(); await W(1200);
+      if (S.settings.trCmp !== 'kjv') return 'KJV 대조가 저장되지 않아요';
+      const vc = $('.bt-v .vc');
+      if (!vc || !/no condemnation/.test(vc.textContent)) return '대조 줄(KJV)이 구절 아래 안 나와요';
+      vc.click(); await W(400);
+      if (!vc.closest('.bt-v').classList.contains('sel')) { vc.click(); await W(400); } // 앞 점검에서 고른 채였으면 한 번 더
+      if (!vc.closest('.bt-v').classList.contains('sel') || vc.closest('.bt-v').classList.contains('sel-c')) return '대조 줄을 누르면 기본 역본 구절로 골라져야 해요';
+      vc.click(); await W(300);
+      // 노트 왼쪽 성경: 역본 칩도 있어요 (피그마 1040:45783 · 12/8 민정님) · 대조 줄을 눌러도 기본 역본
+      nid = S.newNote({ date: '2026-12-08', title: '역본 점검', passages: [] }).id;
+      window.__lumenibGo?.('note', { noteId: nid }); await W(1500);
+      { const chip = $('.bp-head .tr-chip');
+        if (!chip) return '노트 왼쪽 성경에 역본 칩이 없어요';
+        if (!/KJV/.test(chip.textContent)) return '노트 왼쪽 역본 칩에 대조 역본(KJV)이 안 보여요: ' + chip.textContent;
+        const cr = chip.getBoundingClientRect(), ar = $('.bp-head [data-act="aa"]').getBoundingClientRect();
+        if (cr.right > ar.left || Math.abs((cr.top + cr.bottom) / 2 - (ar.top + ar.bottom) / 2) > 1) return '역본 칩이 Aa 왼쪽 같은 줄에 있지 않아요';
+        chip.click(); await W(300);
+        const mi = $$('.pop.nl-menu [data-mi]').map((e) => e.dataset.mi).join(',');
+        document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await W(300);
+        if ($('.pop.nl-menu')) return '역본 메뉴가 바깥을 눌러도 안 닫혀요';
+        if (!mi.includes('base:krv') || !mi.includes('cmp:kjv')) return '노트 왼쪽 역본 칩 메뉴가 안 열려요: ' + mi; }
+      const c1 = $('.verse .vc');
+      if (!c1) return '노트 왼쪽 성경에 대조 줄이 없어요';
+      c1.click(); await W(400);
+      if ($('[data-trswap]') || $$('button').some((b) => /KJV로 넣기/.test(b.textContent))) return '[KJV로 넣기]·[개역한글로 바꾸기]가 남아 있어요';
+      const ins = $$('.bp-bar-ok').find((b) => /본문으로 넣기/.test(b.textContent));
+      if (!ins) return '[본문으로 넣기]가 없어요';
+      if (getComputedStyle(ins).height !== '48px') return '아래 막대 버튼이 L(48)이 아니에요';
+      ins.click(); await W(1800);
+      const P = () => window.__lumenibPaper, h4 = () => $('.passage-block h4');
+      if (h4()?.querySelector('.pb-tr')?.textContent !== '개역한글') return '넣은 본문이 기본 역본(개역한글)이 아니에요';
+      const tb = $('.pb-trb');
+      if (!tb) return '본문 제목 옆 역본 단추가 없어요';
+      // 정렬 (12/8 민정님 · 피그마 534:8243): 역본 이름은 제목 줄 가운데 · 단추 안 글자와 같은 자리 · 제목 화살표 칸 20 + 4 + 안쪽 6
+      {
+        const R = (e) => e.getBoundingClientRect(), k = R($('.passage-block')).width / $('.passage-block').offsetWidth;
+        const lab = R(h4().querySelector('.pb-tr')), t = R(h4().querySelector('.pb-t')), bl = R(tb.querySelector('.pb-tr')), bb = R(tb);
+        const mid = (r) => r.top + r.height / 2;
+        if (Math.abs(mid(lab) - mid(t)) > 1 || Math.abs(mid(bb) - mid(t)) > 1) return `역본 이름·단추가 제목 줄 가운데가 아니에요 (제목 ${mid(t).toFixed(1)} · 이름 ${mid(lab).toFixed(1)} · 단추 ${mid(bb).toFixed(1)})`;
+        if (Math.abs(bl.left - lab.left) > 1.5 || Math.abs(bl.top - lab.top) > 1) return '역본 단추가 종이에 그린 이름과 어긋나요';
+        const gap = (lab.left - t.right) / k;
+        if (Math.abs(gap - 30) > 1.5) return `제목 끝에서 역본 이름까지 ${gap.toFixed(1)} (피그마 20 + 4 + 6 = 30)`;
+      }
+      tb.click(); await W(300);
+      if (getComputedStyle(tb).backgroundColor !== 'rgba(17, 17, 17, 0.08)') return '역본 메뉴가 열린 동안 단추 바탕이 hover 8%가 아니에요: ' + getComputedStyle(tb).backgroundColor;
+      const mi = $$('.pop.nl-menu [data-mi]');
+      if (mi.map((b) => b.dataset.mi).join(',') !== 'krv,kjv,web' || !mi[0].classList.contains('on') || !/1611/.test(mi[1].textContent)) return '블록 역본 메뉴(개역한글 체크 · KJV · WEB, 부제)가 달라요';
+      // 글씨 없음 → 바로 바꿈. 아래 글씨는 높이 차이만큼 같이 움직여요
+      const lt0 = P().pages[0].linesTop, yBelow = lt0 + 300;
+      P().note.pages[0].strokes.push({ tool: 'pen', pts: [100, yBelow, 0.5, 200, yBelow + 10, 0.5] });
+      const below = () => P().note.pages[0].strokes.find((q) => q.pts[0] === 100).pts[1];
+      $('.pop [data-mi="kjv"]').click(); await W(1500);
+      if (h4()?.querySelector('.pb-tr')?.textContent !== 'KJV' || /[가-힣]/.test($('.passage-verses').textContent)) return '본문이 KJV로 안 바뀌어요';
+      if ($('.act-sheet')) return '글씨가 없는데 확인 창이 떠요';
+      const d = P().pages[0].linesTop - lt0;
+      if (Math.abs(below() - (yBelow + d)) > 0.6) return `아래 글씨가 본문 높이 차이(${d})만큼 안 움직여요: ${below() - yBelow}`;
+      const ub = $('#toast button');
+      if (!ub || ub.textContent !== '되돌리기') return '되돌리기 토스트가 없어요';
+      ub.click(); await W(800);
+      if (h4()?.querySelector('.pb-tr')?.textContent !== '개역한글' || !/[가-힣]/.test($('.passage-verses').textContent) || Math.abs(below() - yBelow) > 0.6) return '되돌리기로 역본·아래 글씨가 돌아오지 않아요';
+      // 본문 위 글씨 있음 → 한 번 묻기
+      const vy = 32 + $('.passage-verses').offsetTop + 10;
+      P().note.pages[0].strokes.push({ tool: 'pen', pts: [120, vy, 0.5, 220, vy + 4, 0.5] });
+      $('.pb-trb').click(); await W(300);
+      $('.pop [data-mi="web"]').click(); await W(400);
+      const sh = $('.act-sheet');
+      if (!sh || !/필기 위치가 맞지 않을 수 있어요/.test(sh.textContent)) return '블록 위 글씨가 있을 때 확인 창이 안 떠요';
+      $('.act-sheet [data-ab="yes"]').click(); await W(1500);
+      if (h4()?.querySelector('.pb-tr')?.textContent !== 'WEB') return '확인 뒤 WEB으로 안 바뀌어요';
+      P().undo(); await W(600);
+      // 인용: 두 번째 구절을 노트에 넣고 역본 바꾸기
+      $$('.verse')[1].click(); await W(400);
+      $$('.bp-bar-ok').find((b) => /노트에 넣기/.test(b.textContent))?.click(); await W(1500);
+      const ct = $('.cite-ui .cite-tr');
+      if (!ct) return '인용 제목 옆 역본 단추가 없어요';
+      const lab = $('.cite-block h5 .pb-tr').getBoundingClientRect(), cr = ct.getBoundingClientRect();
+      if (Math.abs(lab.left - cr.left - 6 * P().scale) > 2) return '인용 역본 단추가 역본 이름 자리에 안 겹쳐요';
+      ct.click(); await W(300);
+      $('.pop [data-mi="kjv"]').click(); await W(1500);
+      if ($('.act-sheet')) { $('.act-sheet [data-ab="yes"]').click(); await W(1500); }
+      if ($('.cite-block h5 .pb-tr')?.textContent !== 'KJV' || /[가-힣]/.test($('.cite-block .row').textContent)) return '인용이 KJV로 안 바뀌어요';
+      return true;
+    } finally {
+      S.settings.trBase = keep.b; S.settings.trCmp = keep.c; S.saveSettings();
+      window.__lumenibGo?.('home'); await W(500);
+      if (nid) S.deleteNote(nid);
+    }
+  });
+
+  await check('북마크에서 구절을 눌러 성경 탭으로 오면 위 왼쪽 ‹ 북마크 (12/8 3차) · 누르면 북마크로 · 그냥 성경 탭엔 없음 · 대조 줄 아래 여백 4', async () => {
+    window.__lumenibGo?.('bible', { book: 45, ch: 8, verse: 1, from: 'bookmarks' }); await wait(900);
+    const b = $('.home-nav .nav-back');
+    if (!b || b.textContent.trim() !== '북마크' || b.dataset.glass !== 'bible-back') return '‹ 북마크 단추가 없거나 달라요';
+    const tb = $('.home-nav .home-tabs').getBoundingClientRect(), br = b.getBoundingClientRect();
+    if (br.right > tb.left) return '‹ 북마크가 탭과 겹쳐요';
+    b.click(); await wait(600);
+    if (!$('.bookmarks')) return '누르면 북마크 화면으로 안 가요';
+    window.__lumenibGo?.('bible'); await wait(700);
+    if ($('.home-nav .nav-back')) return '그냥 성경 탭에도 ‹ 북마크가 보여요';
+    const keep = S.settings.trCmp; S.settings.trCmp = 'kjv'; S.saveSettings();
+    try {
+      window.__lumenibGo?.('bible', { book: 45, ch: 8 }); await wait(1200);
+      const vc = $('.bt-v .vc');
+      return (vc && getComputedStyle(vc).paddingBottom === '4px') || '대조 줄 아래 여백이 4가 아니에요';
+    } finally { S.settings.trCmp = keep; S.saveSettings(); window.__lumenibGo?.('home'); await wait(300); }
+  });
+  await check('구독 상태·글꼴(12/8): 앱으로 돌아오면 상태를 다시 물어봄 · 성경 명조는 우리 사이트의 한 파일(성경 글자만)을 미리 받음 · 보통 굵기 하나 · 고딕으로 먼저 안 그림', async () => {
+    // 명조는 우리 사이트의 한 파일(성경 글자만)을 맨 먼저 받아요 (12/8 2차: 구글 124조각을 그때그때 받느라 비어 보이거나 고딕이 먼저 보였어요)
+    if ([...document.querySelectorAll('link[href*="fonts.googleapis.com"]')].some((e) => e.href.includes('Noto+Serif'))) return '명조를 아직 구글 글꼴 서버에서 받아요';
+    const pre = document.querySelector('link[rel="preload"][as="font"][href*="NotoSerifKR-Lumenib.woff2"]');
+    if (!pre || pre.getAttribute('crossorigin') == null) return '명조 파일을 미리 받지(preload) 않아요';
+    const ff = [...document.fonts].filter((f) => f.family.replace(/"/g, '') === 'Noto Serif KR');
+    if (ff.length !== 1 || ff[0].weight !== '400' || ff[0].display !== 'block') return '명조 글꼴 등록이 보통 굵기 하나(block)가 아니에요: ' + ff.map((f) => f.weight + '/' + f.display).join(',');
+    await document.fonts.load('16px "Noto Serif KR"', '여호와는 나의 목자시니');
+    if (ff[0].status !== 'loaded') return '명조 파일을 못 불러와요: ' + ff[0].status;
+    const had = window.webkit, msgs = [];
+    window.webkit = { messageHandlers: { lumenibStore: { postMessage: (m) => msgs.push(m) } } };
+    try { document.dispatchEvent(new Event('visibilitychange')); } finally { window.webkit = had; }
+    if (document.visibilityState === 'visible' && !msgs.some((m) => m.action === 'status')) return '앱으로 돌아와도 구독 상태를 다시 안 물어봐요';
+    return true;
+  });
+  await check('멤버십(12/8): 웹은 안내만(가입 단추 없음) · 앱 결제 통로가 있으면 [멤버십 가입] → 연간/월간 고르기 · App Store 가격 그대로 · 자동 갱신 안내 · 구매 복원 · 약관 · 개인정보 → 사면 이용 중 · 멤버십 화면(다음 결제일 · 결제 금액 · 구독 관리)', async () => {
+    const wk0 = window.webkit, had = !!wk0?.messageHandlers?.lumenibStore, keep = localStorage.getItem('lumenib.membership');
+    const posted = [];
+    const P = { products: { 'io.github.dongdongmjk.lumenib.membership.yearly': { price: '₩25,900', perMonth: '₩2,158', period: 'year' }, 'io.github.dongdongmjk.lumenib.membership.monthly': { price: '₩3,300', period: 'month' } } };
+    const free = { active: false, plan: '', id: '', expires: 0, willRenew: false };
+    try {
+      localStorage.removeItem('lumenib.membership'); window.lumenibStore({ status: free });
+      if (!had) {
+        window.__lumenibGo?.('settings'); await wait(600);
+        const g = $$('.st-group').find((x) => x.querySelector('h4')?.textContent === '멤버십');
+        if (!g) return '설정에 멤버십 묶음이 없어요';
+        if (g.querySelector('[data-act="join"]')) return '웹(결제 통로 없음)에 가입 단추가 있어요';
+        if (!/iPad 앱에서|업데이트하면/.test(g.textContent)) return '웹 안내 문구가 없어요';
+        closeSettingsSheetForTest(); await wait(300);
+      }
+      const fake = { postMessage: (m) => { posted.push(m); setTimeout(() => {
+        if (m.action === 'load') window.lumenibStore({ ...P, status: free });
+        if (m.action === 'restore') window.lumenibStore({ ...P, event: 'restored', status: free });
+        if (m.action === 'buy') window.lumenibStore({ ...P, event: 'purchased', status: { active: true, plan: m.id.endsWith('monthly') ? 'monthly' : 'yearly', id: m.id, expires: Date.UTC(2027, 11, 8, 3), willRenew: true } });
+      }, 50); } };
+      if (!window.webkit) window.webkit = { messageHandlers: {} };
+      if (!window.webkit.messageHandlers) window.webkit.messageHandlers = {};
+      window.webkit.messageHandlers.lumenibStore = fake;
+      window.__lumenibGo?.('settings'); await wait(600);
+      const join = $('[data-act="join"]');
+      if (!join) return '결제 통로가 있는데 [멤버십 가입]이 없어요';
+      join.click(); await wait(500);
+      const m = $('.ms-join');
+      if (!m) return '가입 안내가 안 떠요';
+      const t = m.innerText;
+      for (const w of ['연 ₩25,900', '월 ₩3,300', '자동으로 갱신돼요', '해지할 수 있어요', '구매 복원', '이용약관', '개인정보 처리방침', '1년 멤버십 시작하기']) if (!t.includes(w)) return '가입 안내에 "' + w + '"이 없어요';
+      $('.ms-join [data-plan="monthly"]').click(); await wait(100);
+      if (!/한 달 멤버십 시작하기/.test($('.ms-join [data-ms="buy"]').textContent) || !/한 달마다 자동으로/.test($('.ms-join').innerText)) return '월간을 골라도 단추·갱신 안내가 안 바뀌어요';
+      $('.ms-join [data-ms="restore"]').click(); await wait(300);
+      if (!$('.ms-join') || !/복원할 멤버십이 없어요/.test($('#toast')?.textContent || '')) return '복원할 게 없을 때 안내가 달라요';
+      // 약관·개인정보 (12/8 민정님): 위 왼쪽 〈 로 닫는 시트 · 아래 확인 단추 없음 · 닫으면 가입 안내 그대로
+      // 이용약관(EULA) = Apple 표준 EULA를 바깥(Safari)으로 (12/9 출시 준비, 가이드라인 3.1.2)
+      { const sent = [], hm = window.webkit.messageHandlers, old = hm.lumenibMail; hm.lumenibMail = { postMessage: (b) => sent.push(b) };
+        try { $('.ms-join [data-ms="terms"]').click(); await wait(150); } finally { if (old) hm.lumenibMail = old; else delete hm.lumenibMail; }
+        if (!/EULA/.test($('.ms-join [data-ms="terms"]').textContent)) return '이용약관 링크에 EULA 표시가 없어요';
+        if (sent[0]?.url !== 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/') return '이용약관이 Apple 표준 EULA로 안 가요: ' + JSON.stringify(sent[0]);
+        if ($('.st-legal-sheet') || !$('.ms-join')) return '이용약관을 눌렀더니 가입 안내가 바뀌었어요'; }
+      for (const k of ['privacy']) {
+        $(`.ms-join [data-ms="${k}"]`).click(); await wait(250);
+        const lg = $$('.st-legal-sheet').pop();
+        if (!lg || !lg.querySelector('.st-head [data-back]') || !lg.querySelector('.st-legal')?.textContent.trim()) return k + ': 위에 닫기 단추가 있는 시트로 안 열려요';
+        if (lg.querySelector('[data-a="ok"]')) return k + ': 아래 확인 단추가 아직 있어요';
+        lg.querySelector('[data-back]').click(); await wait(250);
+        if ($('.st-legal-sheet') || !$('.ms-join')) return k + ': 닫으면 가입 안내로 안 돌아가요';
+      }
+      // 고른 카드 테두리 1px (12/8 피그마 1093:44957)
+      const on = $('.ms-join .ms-plan.on'), cs = on && getComputedStyle(on);
+      if (!cs || cs.borderTopWidth !== '1px' || (cs.boxShadow && cs.boxShadow !== 'none')) return '고른 멤버십 카드 테두리가 1px이 아니에요: ' + cs?.borderTopWidth + ' ' + cs?.boxShadow;
+      $('.ms-join [data-plan="yearly"]').click(); await wait(100);
+      $('.ms-join [data-ms="buy"]').click();
+      for (let i = 0; i < 20 && $('.ms-join'); i++) await wait(100); // 화면이 가려져 있으면 타이머가 느려져요
+      if ($('.ms-join')) return '사고 나서 가입 안내가 안 닫혀요';
+      if (!posted.some((x) => x.action === 'buy' && x.id.endsWith('yearly'))) return '연간 상품으로 사지 않았어요';
+      const row = $('[data-act="go-membership"]');
+      if (!row || !/멤버십 이용 중/.test(row.textContent) || !/2027\.12\.08까지 · 1년마다 자동으로 갱신돼요/.test(row.textContent)) return '이용 중 줄이 달라요: ' + row?.textContent;
+      row.click(); await wait(400);
+      const pg = $('.st-sheet').innerText;
+      if (!/다음 결제일\s*2027\.12\.08/.test(pg) || !/연 ₩25,900/.test(pg) || !/구독 관리/.test(pg)) return '멤버십 화면이 달라요';
+      $('[data-act="ms-manage"]').click(); await wait(100);
+      if (!posted.some((x) => x.action === 'manage')) return '구독 관리가 App Store 구독 화면을 열지 않아요';
+      return true;
+    } finally {
+      if (!had && window.webkit?.messageHandlers) window.webkit.messageHandlers.lumenibStore = undefined;
+      if (keep) localStorage.setItem('lumenib.membership', keep); else localStorage.removeItem('lumenib.membership');
+      window.lumenibStore({ status: keep ? JSON.parse(keep) : free });
+      closeSettingsSheetForTest(); window.__lumenibGo?.('home'); await wait(400);
+    }
+  });
+  await check('무료 노트 제한(12/8, 꺼 둔 채로): 스위치 꺼져 있으면 아무도 안 막음 · 켜면(베타 시험) 노트 3개 다 쓴 뒤 새 노트 → 안내(결제 없는 곳은 확인만) · 지우기는 돼요(12/9) · 휴지통에서 꺼내 3개를 넘으면 안내 · 있는 노트는 그대로 열림 · 앱 결제 통로가 있으면 가입 안내(제목 바뀜) → 가입하면 이어서 본문 고르기 · 멤버십이면 안 막음', async () => {
+    const KEY = 'lumenib.freeLimitTest', keepF = localStorage.getItem(KEY), keepM = localStorage.getItem('lumenib.membership');
+    const free = { active: false, plan: '', id: '', expires: 0, willRenew: false };
+    const made = [], trashed = [];
+    const had = !!window.webkit?.messageHandlers?.lumenibStore;
+    const closeDim = async () => { $$('.dim').forEach((d) => d.click()); await wait(250); };
+    try {
+      localStorage.removeItem(KEY); window.lumenibStore({ status: free });
+      while (S.userNoteCount() < 3) made.push(S.newNote({ date: '2026-12-08', title: '제한 점검 ' + made.length, passages: [] }).id);
+      // 1) 스위치 꺼짐: 막지 않아요
+      window.__lumenibGo?.('pick'); await wait(700);
+      if ($('.ms-limit, .ms-join')) return '스위치가 꺼져 있는데 막아요';
+      if (!$('[data-act="nopassage"], .pick-foot')) return '본문 고르기 화면으로 안 가요';
+      window.__lumenibGo?.('home'); await wait(400);
+      // 2) 켜기 (결제 통로 없음 = 웹): 확인 창만
+      localStorage.setItem(KEY, '1');
+      window.__lumenibGo?.('settings'); await wait(500);
+      const row = $$('.st-group').find((g) => g.querySelector('h4')?.textContent === '멤버십');
+      if (!/노트 3개 중 3개를 썼어요/.test(row?.textContent || '')) return '설정 멤버십 줄에 쓴 노트 수가 안 나와요: ' + row?.textContent;
+      closeSettingsSheetForTest(); await wait(300);
+      window.__lumenibGo?.('pick'); await wait(500);
+      const lim = $('.ms-limit');
+      if (!lim || !/무료 노트 3개를 다 썼어요/.test(lim.textContent) || !/iPad 앱에서|업데이트하면/.test(lim.textContent) || lim.querySelector('[data-ms="buy"]')) return '웹에서 다 쓴 뒤 안내가 달라요';
+      if ($('[data-act="nopassage"]')) return '막았는데 본문 고르기로 넘어갔어요';
+      await closeDim();
+      // 있는 노트는 그대로 열려요
+      window.__lumenibGo?.('note', { noteId: made[0] || S.allNotes()[0].id }); await wait(1200);
+      if ($('.ms-limit')) return '있는 노트를 여는데 막아요';
+      window.__lumenibGo?.('notes'); await wait(600);
+      // 지우기는 돼요 (12/9 민정님) · 지운 뒤 새로 써서 다시 3개가 되면 '되돌리기'(휴지통에서 꺼내기)는 안내로 막아요
+      const n0 = S.userNoteCount(), ids0 = new Set(S.allNotes().map((n) => n.id));
+      $('[data-act="select"]')?.click(); await wait(300);
+      ($(`.nl-card[data-id="${made[0]}"]`) || $$('.nl-card').find((c) => S.userNotes?.().some?.((n) => n.id === c.dataset.id)) || $('.nl-card'))?.click(); await wait(300);
+      $('[data-act="del"]')?.click(); await wait(400);
+      if ($('.ms-limit, .ms-join')) return '무료인데 지우기를 막아요';
+      trashed.push(...[...ids0].filter((id) => !S.allNotes().some((n) => n.id === id)));
+      if (S.userNoteCount() !== n0 - 1 || trashed.length !== 1) return '무료인데 노트가 안 지워져요';
+      while (S.userNoteCount() < 3) made.push(S.newNote({ date: '2026-12-08', title: '제한 점검 ' + made.length, passages: [] }).id);
+      $('#toast button')?.click(); await wait(400);
+      const rl = $('.ms-limit');
+      if (!rl || !/노트 3개까지 둘 수 있어요/.test(rl.textContent)) return '꺼내면 3개를 넘는데 안내가 없어요';
+      if (S.allNotes().some((n) => n.id === trashed[0])) return '막았는데 휴지통에서 꺼내졌어요';
+      await closeDim();
+      // 3) 결제 통로가 있으면 가입 안내 → 가입하면 이어서 본문 고르기
+      const P = { products: { 'io.github.dongdongmjk.lumenib.membership.yearly': { price: '₩25,900', perMonth: '₩2,158', period: 'year' }, 'io.github.dongdongmjk.lumenib.membership.monthly': { price: '₩3,300', period: 'month' } } };
+      if (!window.webkit) window.webkit = { messageHandlers: {} };
+      if (!window.webkit.messageHandlers) window.webkit.messageHandlers = {};
+      window.webkit.messageHandlers.lumenibStore = { postMessage: (m) => setTimeout(() => {
+        if (m.action === 'load') window.lumenibStore({ ...P, status: free });
+        if (m.action === 'buy') window.lumenibStore({ ...P, event: 'purchased', status: { active: true, plan: 'yearly', id: m.id, expires: Date.now() + 864e5 * 365, willRenew: true } });
+      }, 50) };
+      window.__lumenibGo?.('home'); await wait(300);
+      window.__lumenibGo?.('pick'); await wait(600);
+      const j = $('.ms-join');
+      if (!j || !/무료 노트 3개를 다 썼어요/.test(j.querySelector('h3')?.textContent || '')) return '앱에서 다 쓴 뒤 가입 안내(제목)가 달라요';
+      $('.ms-join [data-ms="buy"]').click(); await wait(1000);
+      if ($('.ms-join')) return '가입 뒤 안내가 안 닫혀요';
+      if (!$('[data-act="nopassage"], .pick-foot')) return '가입 뒤 본문 고르기로 이어지지 않아요';
+      // 4) 멤버십이면 안 막아요
+      window.__lumenibGo?.('home'); await wait(300);
+      window.__lumenibGo?.('pick'); await wait(600);
+      if ($('.ms-limit, .ms-join')) return '멤버십인데 막아요';
+      return true;
+    } finally {
+      if (!had && window.webkit?.messageHandlers) window.webkit.messageHandlers.lumenibStore = undefined;
+      if (keepF) localStorage.setItem(KEY, keepF); else localStorage.removeItem(KEY);
+      if (keepM) localStorage.setItem('lumenib.membership', keepM); else localStorage.removeItem('lumenib.membership');
+      window.lumenibStore({ status: keepM ? JSON.parse(keepM) : free });
+      $$('.dim').forEach((d) => d.click());
+      window.__lumenibGo?.('home'); await wait(400);
+      made.forEach((id) => S.deleteNote(id));
+      if (trashed.length) S.untrashNotes(trashed);
+    }
+  });
+  await check('테스터 무료(12/9): 테스터면 제한을 켜도 안 막음 · 설정에 끝나는 날 · 한 달 안이면 한 번 안내 · 기간이 끝나면 일반과 같음 · 출시 전 지우지 않은 노트 4개 이상만 · 확인된 뒤엔 지워도 그대로', async () => {
+    const KEY = 'lumenib.freeLimitTest', TK = 'lumenib.testerTest', keepF = localStorage.getItem(KEY), keepT = localStorage.getItem(TK), keepM = localStorage.getItem('lumenib.membership');
+    const free = { active: false, plan: '', id: '', expires: 0, willRenew: false };
+    const made = [];
+    const memberRow = async () => { window.__lumenibGo?.('settings'); await wait(500); const t = $$('.st-group').find((g) => g.querySelector('h4')?.textContent === '멤버십')?.textContent || ''; closeSettingsSheetForTest(); await wait(300); return t; };
+    try {
+      window.lumenibStore({ status: free }); localStorage.setItem(KEY, '1');
+      Object.keys(localStorage).filter((k) => k.startsWith('lumenib.testerNotice.')).forEach((k) => localStorage.removeItem(k));
+      while (S.userNoteCount() < 3) made.push(S.newNote({ date: '2026-12-08', title: '테스터 점검 ' + made.length, passages: [] }).id);
+      // 테스터: 안 막아요 · 설정에 끝나는 날
+      localStorage.setItem(TK, 'tester');
+      window.__lumenibGo?.('home'); await wait(900);
+      if ($('.ms-limit')) return '한 달 넘게 남았는데 끝남 안내가 떠요';
+      window.__lumenibGo?.('pick'); await wait(600);
+      if ($('.ms-limit, .ms-join')) return '테스터인데 새 노트를 막아요';
+      window.__lumenibGo?.('home'); await wait(300);
+      const r1 = await memberRow();
+      if (!/테스터 무료로 쓰는 중/.test(r1) || !/\d{4}\.\d{2}\.\d{2}까지 노트를 제한 없이/.test(r1)) return '설정에 테스터 줄이 달라요: ' + r1;
+      // 곧 끝남: 홈에서 한 번만 안내
+      localStorage.setItem(TK, 'soon');
+      window.__lumenibGo?.('home'); await wait(1000);
+      const n = $('.ms-limit');
+      if (!n || !/테스터 무료 기간이 곧 끝나요/.test(n.textContent)) return '한 달 안인데 안내가 없어요';
+      await (async () => { $$('.dim').forEach((d) => d.click()); await wait(250); })();
+      window.__lumenibGo?.('notes'); await wait(300); window.__lumenibGo?.('home'); await wait(1000);
+      if ($('.ms-limit')) return '끝남 안내가 또 떠요';
+      if (!/무료 기간이 끝나요/.test(await memberRow())) return '설정에 곧 끝남이 안 나와요';
+      // 끝남: 일반과 같아요
+      localStorage.setItem(TK, 'expired');
+      window.__lumenibGo?.('home'); await wait(300);
+      window.__lumenibGo?.('pick'); await wait(600);
+      if (!$('.ms-limit, .ms-join')) return '테스터 기간이 끝났는데 안 막아요';
+      $$('.dim').forEach((d) => d.click()); await wait(250);
+      if (!/노트 3개 중 3개를 썼어요/.test(await memberRow())) return '끝난 뒤 설정 줄이 일반과 달라요';
+      // 실제 기준(12/9 민정님): 출시 전에 쓴, 지우지 않은 노트가 4개 이상이어야 테스터 · 한 번 확인되면 지워도 그대로
+      const L0 = Date.parse('2001-01-01'), U0 = Date.now() + 300 * 864e5;
+      localStorage.setItem(TK, 'dates'); localStorage.setItem('lumenib.testerDates', L0 + ',' + U0); localStorage.removeItem('lumenib.testerSeen.' + L0);
+      const old = [];
+      for (let i = 0; i < 4; i++) old.push(S.newNote({ date: '2000-12-01', title: '출시 전 노트 ' + i, passages: [] }));
+      old.forEach((n) => { made.push(n.id); n.createdAt = L0 - 864e5; });
+      S.trashNotes([old[3].id]);
+      window.__lumenibGo?.('pick'); await wait(600);
+      if (!$('.ms-limit, .ms-join')) return '출시 전 노트가 3개(1개는 휴지통)인데 테스터가 됐어요';
+      $$('.dim').forEach((d) => d.click()); await wait(250);
+      window.__lumenibGo?.('home'); await wait(300);
+      S.untrashNotes([old[3].id]);
+      window.__lumenibGo?.('pick'); await wait(600);
+      if ($('.ms-limit, .ms-join')) return '출시 전 노트가 4개인데 막아요';
+      window.__lumenibGo?.('home'); await wait(300);
+      S.trashNotes([old[0].id, old[1].id]);
+      window.__lumenibGo?.('pick'); await wait(600);
+      if ($('.ms-limit, .ms-join')) return '테스터로 확인된 뒤 노트를 지웠더니 풀렸어요';
+      window.__lumenibGo?.('home'); await wait(300);
+      if (!/테스터 무료로 쓰는 중/.test(await memberRow())) return '실제 기준 테스터인데 설정 줄이 달라요';
+      // 로그인한 사람은 서버 testers 표(앱은 읽기만)를 따라요: 표에 없으면 기기 기준을 채워도 테스터 아님
+      localStorage.removeItem(TK);
+      const C = await import('../js/cloud.js');
+      const swap = C.__testSwap({ user: { id: 'tester-check', created_at: '2000-01-01T00:00:00Z' } });
+      try {
+        localStorage.removeItem('lumenib.tester.tester-check');
+        window.__lumenibGo?.('pick'); await wait(600);
+        if (!$('.ms-limit, .ms-join')) return '로그인했는데 서버 표에 없어도 테스터가 됐어요';
+        $$('.dim').forEach((d) => d.click()); await wait(250);
+        window.__lumenibGo?.('home'); await wait(300);
+        localStorage.setItem('lumenib.tester.tester-check', String(Date.now() + 100 * 864e5));
+        window.__lumenibGo?.('pick'); await wait(600);
+        if ($('.ms-limit, .ms-join')) return '서버 표에 있는데 막아요';
+        window.__lumenibGo?.('home'); await wait(300);
+        localStorage.setItem('lumenib.tester.tester-check', String(Date.now() - 1000));
+        window.__lumenibGo?.('pick'); await wait(600);
+        if (!$('.ms-limit, .ms-join')) return '서버 표의 무료 기간이 끝났는데 안 막아요';
+        $$('.dim').forEach((d) => d.click()); await wait(250);
+      } finally { C.__testSwap(swap); localStorage.removeItem('lumenib.tester.tester-check'); }
+      return true;
+    } finally {
+      if (keepF) localStorage.setItem(KEY, keepF); else localStorage.removeItem(KEY);
+      if (keepT) localStorage.setItem(TK, keepT); else localStorage.removeItem(TK);
+      localStorage.removeItem('lumenib.testerDates'); localStorage.removeItem('lumenib.testerSeen.' + Date.parse('2001-01-01'));
+      if (keepM) localStorage.setItem('lumenib.membership', keepM); else localStorage.removeItem('lumenib.membership');
+      window.lumenibStore({ status: keepM ? JSON.parse(keepM) : free });
+      $$('.dim').forEach((d) => d.click());
+      window.__lumenibGo?.('home'); await wait(400);
+      made.forEach((id) => S.deleteNote(id));
+    }
+  });
+  await check('장을 넘는 본문(12/9): 장 끝 절까지 고른 채 다음 장 → 이어서 고르기(말라기 2:10-3:1) · 끝까지 안 닿았으면 다음 장에서 풀림 · 노트엔 장마다 본문 · 목록엔 한 덩어리', async () => {
+    const B = await import('../js/bible.js');
+    const made = [];
+    try {
+      window.__lumenibGo?.('pick'); await wait(700);
+      const btn = (t) => $$('button').find((b) => b.textContent.trim() === t);
+      $('.bible-panel [data-go="books"]')?.click(); await wait(300);
+      btn('말라기')?.click(); await wait(400);
+      btn('2장')?.click(); await wait(600);
+      $('.verse[data-n="10"]')?.click(); await wait(200);
+      $('.verse[data-n="17"]')?.click(); await wait(300);
+      if (!/말라기 2:10-17/.test($('.pick-ref')?.textContent || '')) return '2:10-17을 골라도 오른쪽에 안 나와요: ' + $('.pick-ref')?.textContent;
+      $('.bible-panel .bp-body [data-ch="3"]')?.click(); await wait(600);
+      if (!/말라기 2:10-17/.test($('.pick-ref')?.textContent || '')) return '장 끝까지 고르고 다음 장으로 가니 선택이 풀려요';
+      $('.verse[data-n="1"]')?.click(); await wait(400);
+      if (!/말라기 2:10-3:1/.test($('.pick-ref')?.textContent || '')) return '다음 장 1절을 눌러도 이어 붙지 않아요: ' + $('.pick-ref')?.textContent;
+      if ($$('.pick-verses .vn').some((v) => v.textContent.includes(':'))) return '이어 붙은 절에 장 표시(3:1)가 남아 있어요 (절 번호만)';
+      $('.verse[data-n="3"]')?.click(); await wait(300);
+      if (!/말라기 2:10-3:3/.test($('.pick-ref')?.textContent || '')) return '다음 장에서 3절을 누르면 3:3까지가 아니에요';
+      // 노트에는 장마다 본문으로
+      const n0 = new Set(S.allNotes().map((n) => n.id));
+      $('[data-act="start"]')?.click(); await wait(1500);
+      const nn = S.allNotes().find((n) => !n0.has(n.id));
+      if (nn) made.push(nn.id);
+      if (!nn || nn.passages.length !== 2 || nn.passages[0].ch !== 2 || nn.passages[0].from !== 10 || nn.passages[0].to !== 17 || nn.passages[1].ch !== 3 || nn.passages[1].to !== 3) return '노트 본문이 장마다 나뉘어 들어가지 않았어요: ' + JSON.stringify(nn?.passages?.map((p) => [p.ch, p.from, p.to]));
+      if (B.refsText(nn.passages, true) !== '말 2:10-3:3') return '목록 표시가 한 덩어리가 아니에요: ' + B.refsText(nn.passages, true);
+      // 끝까지 안 닿은 선택은 다음 장에서 풀려요
+      window.__lumenibGo?.('home'); await wait(300);
+      window.__lumenibGo?.('pick'); await wait(700);
+      $('.bible-panel [data-go="books"]')?.click(); await wait(300);
+      btn('말라기')?.click(); await wait(400);
+      btn('2장')?.click(); await wait(600);
+      $('.verse[data-n="10"]')?.click(); await wait(200);
+      $('.verse[data-n="12"]')?.click(); await wait(300);
+      $('.bible-panel .bp-body [data-ch="3"]')?.click(); await wait(600);
+      if ($('.pick-ref')) return '장 끝까지 안 닿았는데 다음 장에서도 선택이 남아요';
+      if (B.refsText([{ book: 39, ch: 2, from: 10, to: 12 }, { book: 39, ch: 3, from: 1, to: 1 }]) !== '말라기 2:10-12, 말라기 3:1') return '끝이 안 닿은 두 본문을 묶어 버려요';
+      return true;
+    } finally {
+      window.__lumenibGo?.('home'); await wait(400);
+      made.forEach((id) => S.deleteNote(id));
+    }
+  });
+  await check('장을 넘는 본문 · 노트와 성경 탭(12/9): 노트 왼쪽에서 장을 넘겨 본문 넣기 → 한 칸(제목 하나 · 2:10-3:1) · 인용도 한 상자 · 예전에 따로 넣은 두 본문은 두 칸 그대로 · 성경 탭 이어 고르기 → 북마크 장마다 · 노트 쓰기', async () => {
+    const W = wait, ids = [], bms = [];
+    try {
+      // 노트 왼쪽 성경
+      const nid = S.newNote({ date: '2026-12-09', title: '장 넘김 점검', passages: [] }).id; ids.push(nid);
+      window.__lumenibGo?.('note', { noteId: nid, start: { book: 39, ch: 2, verse: 10 } }); await W(1500);
+      const tapL = async (n) => { $(`.bible-panel .verse[data-n="${n}"]`)?.click(); await W(250); };
+      await tapL(10); await tapL(17);
+      $('.bible-panel .bp-body [data-ch="3"]')?.click(); await W(700);
+      if (!$('.bp-bar')) return '노트 왼쪽: 장 끝까지 고르고 다음 장으로 가니 선택이 풀려요';
+      await tapL(1);
+      const ins = $$('.bp-bar-ok').find((b) => /본문으로 넣기/.test(b.textContent));
+      if (!ins || !/말 2:10-3:1/.test(ins.textContent + ' ' + (ins.getAttribute('aria-label') || ''))) return '노트 왼쪽 단추가 말 2:10-3:1이 아니에요: ' + ins?.textContent;
+      ins.click(); await W(1800);
+      const ps = S.getNote(nid).passages;
+      if (ps.length !== 2 || !ps[1].join || ps[0].to !== 17 || ps[1].ch !== 3) return '노트 본문이 장마다(뒤는 이어짐 표시) 안 들어갔어요: ' + JSON.stringify(ps.map((p) => [p.ch, p.from, p.to, !!p.join]));
+      const hs = $$('.passage-block h4');
+      if (hs.length !== 1 || !/말라기 2:10-3:1/.test(hs[0].textContent)) return '이어진 본문이 한 칸(제목 하나)이 아니에요: ' + hs.map((h) => h.textContent).join('|');
+      if ($$('.passage-block .passage-verses').length !== 2 || !$('.passage-block .pv-join') || $$('.passage-block .vn').some((v) => v.textContent.includes(':'))) return '한 칸 안에 이어진 장이 안 붙어요';
+      if ($$('.pb-edit').length !== 1 || $$('.pb-trb').length !== 1) return '한 칸인데 본문 편집·역본 단추가 둘이에요';
+      if (!/말라기 2:10-3:1/.test($('.pb-ref')?.textContent || '')) return '본문 제목 단추가 묶음이 아니에요';
+      // 인용도 장을 넘겨 한 상자로
+      window.__lumenibGo?.('note', { noteId: nid, start: { book: 39, ch: 2, verse: 16 } }); await W(1500);
+      await tapL(16); await tapL(17);
+      $('.bible-panel .bp-body [data-ch="3"]')?.click(); await W(700);
+      await tapL(2);
+      const put = $$('.bp-bar-ok').find((b) => /노트에 넣기/.test(b.textContent));
+      if (!put || !/말 2:16-3:2/.test(put.textContent)) return '인용 단추가 말 2:16-3:2가 아니에요: ' + put?.textContent;
+      put.click(); await W(1500);
+      const c = S.getNote(nid).citations.slice(-1)[0];
+      if (!c || c.ch !== 2 || c.toCh !== 3 || c.to !== 2) return '장을 넘는 인용이 한 상자(toCh)로 안 들어갔어요';
+      const cb = $$('.cite-block').slice(-1)[0];
+      if (!/말라기 2:16-3:2/.test(cb?.querySelector('h5')?.textContent || '') || $$('.vn', cb).some((v) => v.textContent.includes(':'))) return '인용 상자 제목·절 번호(장 빼고)가 달라요';
+      // 예전에 따로 넣은 두 본문(이어짐 표시 없음)은 두 칸 그대로 (손글씨 자리가 안 바뀌게)
+      const old = S.newNote({ date: '2026-12-09', title: '두 칸 점검', passages: [{ book: 39, ch: 2, from: 10, to: 17 }, { book: 39, ch: 3, from: 1, to: 1 }] }).id; ids.push(old);
+      window.__lumenibGo?.('note', { noteId: old }); await W(1500);
+      if ($$('.passage-block h4').length !== 2) return '예전에 따로 넣은 두 본문이 한 칸으로 묶였어요';
+      // 성경 탭
+      window.__lumenibGo?.('bible', { book: 39, ch: 2 }); await W(800);
+      $('.bt-v[data-n="10"]').click(); await W(100); $('.bt-v[data-n="17"]').click(); await W(100);
+      $$('.bt-nav > button').find((b) => /3장/.test(b.textContent))?.click(); await W(800);
+      if (!/말라기 2:10-17/.test($('.bt-htitle')?.textContent || '')) return '성경 탭: 장 끝까지 고르고 다음 장으로 가니 선택이 풀려요: ' + $('.bt-htitle')?.textContent;
+      $('.bt-v[data-n="1"]').click(); await W(150);
+      if (!/말라기 2:10-3:1/.test($('.bt-htitle')?.textContent || '')) return '성경 탭: 다음 장 1절이 이어 붙지 않아요: ' + $('.bt-htitle')?.textContent;
+      const n0 = S.bookmarks().length;
+      $('[data-a="bm"]').click(); await W(300);
+      const nb = S.bookmarks().filter((b) => b.book === 39 && ((b.ch === 2 && b.from === 10 && b.to === 17) || (b.ch === 3 && b.from === 1 && b.to === 1)));
+      bms.push(...nb);
+      if (S.bookmarks().length !== n0 + 2 || nb.length !== 2) return '성경 탭: 북마크가 장마다 두 개로 안 생겨요';
+      $('.bt-v[data-n="1"]').click(); await W(150);
+      $('[data-a="write"]').click(); await W(900);
+      if (!/말라기 2:10-3:1|말라기 3:1/.test($('.pick-ref')?.textContent || '')) return '성경 탭 노트 쓰기 본문이 달라요: ' + $('.pick-ref')?.textContent;
+      return true;
+    } finally {
+      bms.forEach((b) => S.removeBookmark(b));
+      window.__lumenibGo?.('home'); await wait(400);
+      ids.forEach((id) => S.deleteNote(id));
+    }
+  });
+  await check('앞 글씨 안 움직임(12/9 민정님: 보정 0인데도 앞 글씨가 움직임): 새 획(sv 4)은 펜 끝 둥근 머리 밖의 이미 그린 가운데 선이 한 번도 안 움직임(획 시작도) · 앱이 fix 4로 넘기면 sv 4 · 예전 획(sv 3)은 그대로', async () => {
+    const I = await import('../js/ink.js');
+    let sd = 7; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+    const jit = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd()) * 0.4;
+    const P = [];
+    for (let i = 0; i < 120; i++) { const a = i / 120 * Math.PI * 1.6; P.push(100 + 14 * Math.cos(a) + jit(), 100 + 14 * Math.sin(a) + jit(), 0.45); }
+    const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy; let t = l ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+    const moved = (sv, w, stab) => {
+      let prev = null, m = 0;
+      for (let n = 4; n <= 120; n++) {
+        const c = I.penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab, pressure: 50, sharp: 0, flat: 0 }, sv, pts: P.slice(0, n * 3) });
+        const tip = c[c.length - 1]; // 펜 끝 둥근 머리(펜 굵기 0.6배) 안은 펜과 같이 움직이는 게 맞아요
+        if (prev) for (const q of prev) { if (Math.hypot(q[0] - tip[0], q[1] - tip[1]) < w * 0.6 + (sv >= 4 ? stab / 100 * I.ROPE_MAX : 0)) continue; /* 펜 끝 머리 + 끈(보정) */ let b = c.length === 1 ? Math.hypot(q[0] - c[0][0], q[1] - c[0][1]) : Infinity; for (let i = 1; i < c.length; i++) b = Math.min(b, segD(q, c[i - 1], c[i])); m = Math.max(m, b); } // 새 선(마디)에서 떨어진 거리
+        prev = c;
+      }
+      return m;
+    };
+    for (const [w, stab] of [[22, 0], [4, 0], [2, 0], [8, 50], [4, 100]]) {
+      const a = moved(4, w, stab), b = moved(3, w, stab);
+      if (a > 0.001) return `새 획(굵기 ${w} · 보정 ${stab}): 이미 그린 선이 ${a.toFixed(2)} 움직여요`;
+      if (w <= 8 && b < 0.05) return `예전 획(sv 3) 계산이 바뀐 것 같아요 (${b.toFixed(2)})`;
+    }
+    // 보정 방식 (12/9 베타 비교): 예전(sv 5)은 128 이전(sv 2)만큼 매끄럽고, 끈 당기기(sv 4)도 비슷하게 매끄러워요
+    const rough = (c) => { const r = [c[0]]; let carry = 0; for (let i = 1; i < c.length; i++) { const a = c[i - 1], b = c[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L) continue; let t = 1 - carry; while (t <= L) { r.push([a[0] + (b[0] - a[0]) * t / L, a[1] + (b[1] - a[1]) * t / L]); t += 1; } carry = L - (t - 1); }
+      let q = 0; for (let i = 1; i < r.length - 1; i++) q += Math.hypot(r[i + 1][0] - 2 * r[i][0] + r[i - 1][0], r[i + 1][1] - 2 * r[i][1] + r[i - 1][1]); return q / (r.length - 2); };
+    const Q = []; sd = 11; for (let i = 0; i < 200; i++) { const a = i / 200 * Math.PI * 1.2; Q.push(100 + 40 * Math.cos(a) + jit(), 100 + 40 * Math.sin(a) + jit(), 0.45); }
+    const R = (sv) => rough(I.penCenterForTest({ tool: 'pen', w: 4, ps: 'ball', po: { stab: 100 }, sv, pts: Q }));
+    const r2 = R(2), r5 = R(5), r4 = R(4);
+    if (r5 > r2 * 1.25) return `예전 보정(sv 5)이 128 이전(sv 2)보다 덜 매끄러워요 (${r5.toFixed(3)} · ${r2.toFixed(3)})`;
+    if (r4 > r2 * 1.5) return `끈 당기기(sv 4)가 너무 덜 매끄러워요 (${r4.toFixed(3)} · ${r2.toFixed(3)})`;
+    const St = (await import('../js/store.js')).settings, S0 = St.stabMode;
+    try {
+      St.stabMode = 'old'; if (I.stabMode() !== 'old') return '보정 방식 예전이 안 돼요';
+      St.stabMode = 'rope'; if (I.stabMode() !== 'rope') return '보정 방식 끈 당기기가 안 돼요';
+    } finally { St.stabMode = S0; }
+    const src = await (await fetch('js/ink.js', { cache: 'reload' })).text();
+    if (!src.includes('sv: opts?.fix === 4 ? newPenSv() : opts?.fix ? 3 : 2')) return '앱이 fix 4로 넘긴 획이 고른 보정 방식(sv 4·5)이 안 돼요';
+    if (!String(window.__lumenibInkCfg).includes('stabMode: stabMode()')) return '앱에 보정 방식이 안 넘어가요';
+    return true;
+  });
+  await check('홈 최근 노트 날짜 숫자(12/9 민정님): 카드의 다른 글자·노트 탭 날짜와 같은 글꼴 · 고정폭 숫자 아님', async () => {
+    window.__lumenibGo?.('home'); await wait(800);
+    const c = $('.recent-card'); if (!c) return true; // 노트가 없으면 볼 게 없어요
+    const d = [...c.querySelectorAll('.meta span')].find((e) => /\d/.test(e.textContent)), r = c.querySelector('.ref');
+    if (!d) return '최근 노트 카드에 날짜가 없어요';
+    const sd = getComputedStyle(d), sr = getComputedStyle(r);
+    if (sd.fontFamily !== sr.fontFamily) return '날짜 글꼴이 카드 다른 글자와 달라요: ' + sd.fontFamily;
+    if (/tabular/.test(sd.fontVariantNumeric)) return '날짜가 고정폭 숫자예요 (숫자 모양이 달라 보여요)';
+    const src = await (await fetch('js/app.js', { cache: 'reload' })).text();
+    if (/class="meta num"|<span class="num">\$\{fmtFull/.test(src)) return '다른 날짜(본문 고르기 예전 노트 · 설교 정보)도 고정폭 숫자예요';
+    return true;
+  });
+  await check('성경 아래 막대 버튼 셋(12/9 민정님: 넘쳐요): 취소는 아이콘(✕, 이름 \'취소\') · 버튼이 막대 밖으로 안 나가고 글자도 안 잘림(긴 범위도) · 두 개면 글자 취소', async () => {
+    const S = await import('../js/store.js'), W = wait;
+    const nid = S.newNote({ date: '2026-12-09', title: '막대 점검', passages: [] }).id;
+    try {
+      window.__lumenibGo?.('note', { noteId: nid }); await W(1500);
+      const fits = (tag) => {
+        const box = $('.bp-bar-btns')?.getBoundingClientRect(), panel = $('.bp-bar')?.getBoundingClientRect();
+        if (!box) return tag + ': 아래 막대가 없어요';
+        for (const b of $$('.bp-bar-btns .btn')) { const r = b.getBoundingClientRect();
+          if (r.right > panel.right - 11 || r.left < panel.left + 11) return `${tag}: '${b.textContent || b.getAttribute('aria-label')}' 버튼이 막대 밖으로 나가요`;
+          if (b.scrollWidth > b.clientWidth + 1) return `${tag}: '${b.textContent}' 글자가 잘려요`; }
+        return '';
+      };
+      const vs = $$('.bible-panel .verse, .bp-body .verse'); if (vs.length < 5) return '성경 구절이 안 보여요';
+      vs[0].click(); await W(400);
+      const x = $('.bp-bar-x');
+      if (!x || x.getAttribute('aria-label') !== '취소' || !x.querySelector('svg') || x.textContent.trim()) return '버튼이 셋인데 취소가 아이콘이 아니에요';
+      const xr = x.getBoundingClientRect(), okr = $('.bp-bar-ok').getBoundingClientRect();
+      if (Math.round(xr.width) !== Math.round(xr.height) || Math.abs(xr.height - okr.height) > 0.5 || xr.width < 44) return '취소 아이콘 버튼이 옆 버튼과 같은 높이의 네모(44 이상)가 아니에요 ' + [xr.width, xr.height, okr.height];
+      if ($$('.bp-bar-ok').length !== 2) return '버튼이 셋이 아니에요';
+      let f = fits('창 1:1'); if (f) return f;
+      vs[vs.length - 1].click(); await W(400); // 긴 범위
+      f = fits('긴 범위'); if (f) return f;
+      // 가장 좁은 판 (iPad mini 가로 ≈ 360): 판 폭을 줄이고 다시 골라요
+      const pnl = $('.bible-panel'); pnl.style.setProperty('--bp-w', '340px'); await W(350);
+      try {
+        $('.bp-bar-x').click(); await W(300); vs[0].click(); await W(300); vs[vs.length - 1].click(); await W(400);
+        f = fits('좁은 판 340 · 긴 범위'); if (f) return f;
+      } finally { pnl.style.removeProperty('--bp-w'); }
+      await W(350);
+      $('.bp-bar-x').click(); await W(300);
+      if ($('.bp-bar-btns')) return '취소 아이콘을 눌러도 선택이 안 풀려요';
+      return true;
+    } finally { window.__lumenibGo?.('home'); await W(400); S.deleteNote(nid); }
+  });
   await check('온보딩: 5장(환영 · 필기 · 인용 끌어오기 · 예전 노트 · 보관) · 건너뛰기 · 동의해야 로그인 버튼', async () => {
     const W = wait;
     const ob0 = S.settings.onboarded;

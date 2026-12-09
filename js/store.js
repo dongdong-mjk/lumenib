@@ -206,6 +206,8 @@ export const hooks = { changed: () => {} }; // cloud.js 가 채워요
 const SHOW_EXAMPLES = false;
 const seedShown = (n) => SHOW_EXAMPLES && !(settings.hiddenSeeds || []).includes(n.id) && !(settings.trashedSeeds || {})[n.id];
 const byRecent = (a, b) => (b.date + (b.updatedAt || '')).localeCompare(a.date + (a.updatedAt || ''));
+export const userNoteCount = () => userNotes.filter((n) => visible(n) && !n.trashedAt).length; // 무료 노트 제한: 예시 노트 · 휴지통은 빼고 (12/8)
+export const notesBefore = (t) => userNotes.filter((n) => visible(n) && !n.trashedAt && n.createdAt > 0 && n.createdAt < t).length; // 테스터 무료: 출시 전에 쓴, 지우지 않은 노트 수 (12/9)
 export const allNotes = () => { purgeTrash(); return [...userNotes.filter((n) => visible(n) && !n.trashedAt), ...SEED.filter(seedShown)].sort(byRecent); };
 
 // ---------- 휴지통 (12/1 피그마 T8.노트 목록 · 휴지통) ----------
@@ -384,7 +386,7 @@ export function removeLocal(uid, id) { userNotes = userNotes.filter((n) => !(n.i
 export function dropOwner(uid) { userNotes = userNotes.filter((n) => n.owner !== uid); saveNotes(true); clearBibleLocal(); delete catStore[uid]; saveCats(); }
 
 // ---------- 설정 ----------
-export const settings = Object.assign({ theme: 'system', fingerDraw: false, verseSize: 16, pencilTap: 'system', autoShape: true, keepAwake: true }, read(KEY_SET, {}));
+export const settings = Object.assign({ theme: 'system', fingerDraw: false, verseSize: 16, pencilTap: 'system', autoShape: true, keepAwake: true, trBase: 'krv', trCmp: '' }, read(KEY_SET, {})); // trBase · trCmp: 기본 역본 · 대조 역본 (12/8, 성경 탭과 노트 왼쪽 성경이 같이 써요)
 // 예전엔 기본이 다크라 모두 'dark'로 저장돼 있었어요. 한 번만 시스템 설정을 따르게 바꿔요 (11/26 민정님)
 if (!settings.themeV2) { settings.theme = 'system'; settings.themeV2 = true; write(KEY_SET, settings); }
 export const saveSettings = () => write(KEY_SET, settings);

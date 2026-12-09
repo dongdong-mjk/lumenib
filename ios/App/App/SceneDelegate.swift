@@ -92,6 +92,8 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         webView?.configuration.userContentController.add(self, name: "lumenibOAuth")
         // 카메라 권한 문구가 들어간 빌드라는 표시 (웹은 이게 있을 때만 "사진 찍기"를 보여 줘요, 11/26)
         webView?.configuration.userContentController.add(self, name: "lumenibCamera")
+        // 문의하기 (12/8): mailto 를 앱이 열고, 메일 앱이 없으면 웹에 알려 줘요 (웹이 주소를 복사해요)
+        webView?.configuration.userContentController.add(self, name: "lumenibMail")
         // 위 탭 바·설정 버튼을 앱이 그려요 (iPad 기본 유리 모양). 웹은 이 통로가 있으면 자기 탭 바를 숨겨요 (11/26)
         webView?.configuration.userContentController.add(self, name: "lumenibTopBar")
         webView?.configuration.userContentController.add(self, name: "lumenibTopIcons") // 노트 쓰기 · 검색 버튼도 앱이 그려요 (47~)
@@ -99,10 +101,23 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         webView?.configuration.userContentController.add(self, name: "lumenibSearchField") // 검색 줄 글자 칸도 앱이 (49~)
         webView?.configuration.userContentController.add(self, name: "lumenibMenu") // 웹 단추에 iPad 기본 메뉴 · 사진 고르기도 iPad 기본 창 (50~)
         webView?.configuration.userContentController.add(self, name: "lumenibMenuButton") // 메뉴 단추 자체를 앱이 그려요 (55~)
+        webView?.configuration.userContentController.add(self, name: "lumenibStore") // 멤버십 결제 (StoreKit 2, 121~): 웹은 이 통로가 있을 때만 가입 단추를 보여요
         // 설정 화면에 보이는 버전: 앱이 실제 버전·빌드 번호를 알려줘요 (예전엔 웹에 1.0 (40)으로 고정, 56~)
         let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0") + " (" + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") + ")"
-        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", completionHandler: nil)
+        // 문의 메일에 넣을 기기 · iPadOS 버전 (12/8): 예) iPad13,1 · iPadOS 18.6
+        var sysInfo = utsname(); uname(&sysInfo)
+        let model = withUnsafePointer(to: &sysInfo.machine) { $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) } }
+        let device = (model.hasPrefix("x86") || model.hasPrefix("arm64") ? (ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? model) : model) + " · iPadOS " + UIDevice.current.systemVersion
+        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // 성경 명조 (12/8, 124~): 앱에 들어 있는 글꼴 파일을 웹 글꼴로 바로 넣어요. 처음 설치한 날·인터넷이 느릴 때도 기다림 없이 명조
+        // (앱 웹뷰는 서비스 워커가 없어 사이트 글꼴을 기기에 오래 못 둬요). 웹 CSS의 같은 이름 글꼴보다 나중에 넣은 이것이 쓰여요
+        if let url = Bundle.main.url(forResource: "NotoSerifKR-Lumenib", withExtension: "woff2", subdirectory: "public/fonts/noto-serif-kr"),
+           let data = try? Data(contentsOf: url) {
+            let src = "(function(){try{if(window.__lumenibSerif||!document.fonts)return;var b=atob('" + data.base64EncodedString() + "'),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);var f=new FontFace('Noto Serif KR',u.buffer,{weight:'400',style:'normal',display:'block'});document.fonts.add(f);window.__lumenibSerif=f;}catch(e){}})();"
+            webView?.configuration.userContentController.addUserScript(WKUserScript(source: src, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            webView?.evaluateJavaScript(src, completionHandler: nil) // 이미 열리기 시작한 첫 화면에도
+        }
+        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", completionHandler: nil)
         if let web = webView {
             topBar.frame = web.bounds
             topBar.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -662,7 +677,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     // 시뮬레이터 점검용 (12/7): `simctl spawn booted notifyutil -p lumen.hl1|hl2|hl3|diag` 로 펜슬 없이 형광펜 획을 그려요
     private func hlTestObserve() {
         let c = CFNotificationCenterGetDarwinNotifyCenter()
-        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso"] {
+        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso", "lumen.pen", "lumen.pen2", "lumen.pen3", "lumen.pen4", "lumen.pen5", "lumen.replay", "lumen.dot"] {
             CFNotificationCenterAddObserver(c, Unmanaged.passUnretained(self).toOpaque(), { _, obs, name, _, _ in
                 guard let obs, let name else { return }
                 let me = Unmanaged<PencilBridgeViewController>.fromOpaque(obs).takeUnretainedValue()
@@ -690,13 +705,95 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         case "lumen.hl2":
             let pts = line(CGPoint(x: cx, y: cy - 150), CGPoint(x: cx + 20, y: cy + 150))
             inkBegin(pts[0]); for p in pts.dropFirst() { inkMove([p], []) }
-        case "lumen.hl3": inkEnd()
+        case "lumen.hl3": inkEnd(); inkOverlay.onHold = { [weak self] pts in self?.handleHold(pts) }
         case "lumen.many":
             for j in 0..<24 {
                 let y = cy - 160 + CGFloat(j % 12) * 26, dx = CGFloat(j / 12) * 40
                 let pts = line(CGPoint(x: cx - 260 + dx, y: y), CGPoint(x: cx + 220 + dx, y: y + 30))
                 inkBegin(pts[0]); for p in pts.dropFirst() { inkMove([p], []) }; inkEnd()
             }
+        case "lumen.pen2": // 쓰는 중에서 멈춤 (뗀 뒤와 같은지 보려고, lumen.hl3 으로 떼요)
+            let w = inkConfig.width * Double(inkConfig.scale) * 1.25, x = Double(cx) - 250, y0 = Double(cy) + 40
+            var b = (0...40).map { i in SIMD3(x, y0 + Double(i), 0.4) }
+            b += [SIMD3(x + w * 0.3, y0 + 40 + w * 0.25, 0.15), SIMD3(x + w * 0.65, y0 + 40 + w * 0.35, 0.06)]
+            inkOverlay.onHold = nil // 멈춰 있는 동안 도형으로 안 바뀌게
+            inkBegin(b[0]); for q in b.dropFirst() { inkMove([q], []) }
+        case "lumen.pen3":
+            // 볼펜 시작 미끄러짐 (12/7): 닿는 순간 힘이 약하고 옆에서 미끄러져 들어옴 (4개) · 힘 준 채 시작한 갈고리 (2개)
+            let w = inkConfig.width * Double(inkConfig.scale) * 1.25
+            func stroke(_ body: [SIMD3<Double>]) { inkBegin(body[0]); for q in body.dropFirst() { inkMove([q], []) }; inkEnd() }
+            for j in 0..<6 {
+                let x = Double(cx) - 250 + Double(j) * 40, y0 = Double(cy) + 60, side = j % 2 == 0 ? 1.0 : -1.0
+                let f = j < 4 ? [0.05, 0.12, 0.2] : [0.38, 0.38, 0.38]
+                var b = [SIMD3(x + side * w * 0.8, y0 - w * 0.3, f[0]), SIMD3(x + side * w * 0.5, y0 - w * 0.2, f[1]), SIMD3(x + side * w * 0.2, y0 - w * 0.05, f[2])]
+                b += (0...40).map { i in SIMD3(x, y0 + Double(i), 0.4) }
+                stroke(b)
+            }
+        case "lumen.pen":
+            // 볼펜 끝 미끄러짐 (12/7): 세로획 끝에서 힘이 빠지며 옆으로 비껴감 · 힘 준 채 튕김 · ㄱ · 작은 원
+            let w = inkConfig.width * Double(inkConfig.scale) * 1.25
+            func stroke(_ body: [SIMD3<Double>]) { inkBegin(body[0]); for q in body.dropFirst() { inkMove([q], []) }; inkEnd() }
+            for j in 0..<6 {
+                let x = Double(cx) - 250 + Double(j) * 40, y0 = Double(cy) - 120
+                var b = (0...40).map { i in SIMD3(x, y0 + Double(i), 0.4) }
+                let side = j % 2 == 0 ? 1.0 : -1.0
+                if j < 4 { b += [SIMD3(x + side * w * 0.3, y0 + 40 + w * 0.25, 0.15), SIMD3(x + side * w * 0.65, y0 + 40 + w * 0.35, 0.06), SIMD3(x + side * w * 0.8, y0 + 40 + w * 0.3, 0.05)] }
+                else { b += [SIMD3(x + side * w * 0.4, y0 + 40 + w * 0.3, 0.38), SIMD3(x + side * w * 0.9, y0 + 40 + w * 0.5, 0.36)] } // 힘 준 채 튕김: 남아요
+                stroke(b)
+            }
+            // ㄱ
+            do {
+                let x0 = Double(cx) + 20, y0 = Double(cy) - 120
+                var b = (0...50).map { i in SIMD3(x0 + Double(i), y0, 0.4) }
+                b += (1...40).map { i in SIMD3(x0 + 50, y0 + Double(i), 0.4) }
+                b += [SIMD3(x0 + 50, y0 + 41, 0.1)]
+                stroke(b)
+            }
+            // 작은 원 (힘 준 채)
+            do {
+                let ox = Double(cx) + 150, oy = Double(cy) - 100, r = 12.0
+                let b = (0...60).map { i -> SIMD3<Double> in let t = Double(i) / 60 * 2.1 * .pi; return SIMD3(ox + r * cos(t), oy + r * sin(t), 0.4) }
+                stroke(b)
+            }
+        case "lumen.dot": // 펜이 막 닿은 순간 (점 하나, 12/9): 화면을 찍고 lumen.hl3 으로 떼요
+            inkOverlay.onHold = nil
+            inkBegin(SIMD3(Double(cx) - 150, Double(cy) + 20, 0.3))
+        case "lumen.replay":
+            // 펜 입력 기록 다시 그리기 (12/9): scratchpad/pen-replay.json 의 획을 기록된 시간 그대로 (이벤트 단위로 합친 점을 넘겨요)
+            guard let d = try? Data(contentsOf: URL(fileURLWithPath: dir + "pen-replay.json")), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                  let list = o["strokes"] as? [[String: Any]] else { return }
+            let pick = (try? String(contentsOfFile: dir + "pen-replay-pick.txt", encoding: .utf8))?.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            let dx = Double((try? String(contentsOfFile: dir + "pen-replay-dx.txt", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "0") ?? 0
+            let dy = Double((try? String(contentsOfFile: dir + "pen-replay-dy.txt", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "0") ?? 0
+            var start = 0.0
+            for (si, st) in list.enumerated() where pick == nil || pick!.contains(si) {
+                guard let rows = st["pts"] as? [[Double]], let first = rows.first else { continue }
+                let P = { (r: [Double]) in SIMD3(r[1] + dx, r[2] + dy, min(1, max(0.05, r[3] < 0 ? 0.5 : r[3]))) }
+                let at = { (ms: Double, f: @escaping () -> Void) in DispatchQueue.main.asyncAfter(deadline: .now() + (start + ms) / 1000, execute: f) }
+                inkOverlay.onHold = nil
+                at(0) { [weak self] in self?.inkBegin(P(first)) }
+                var groups: [Int: [[Double]]] = [:]
+                for r in rows.dropFirst() where r[6] == 1 || r[6] == 2 || r[6] == 3 { groups[Int(r[5]), default: []].append(r) }
+                var lastMs = 0.0
+                for e in groups.keys.sorted() {
+                    let g = groups[e]!, mv = g.filter { $0[6] == 1 }, pr = g.filter { $0[6] == 2 }, up = g.first { $0[6] == 3 }
+                    let ms = (mv.last ?? g.last!)[0]; lastMs = max(lastMs, ms)
+                    if let up { at(up[0]) { [weak self] in self?.inkMove([P(up)], []); self?.inkEnd() } }
+                    else { at(ms) { [weak self] in self?.inkMove(mv.map(P), pr.map(P)) } }
+                }
+                start += lastMs + 400
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + start / 1000 + 0.5) { [weak self] in self?.inkOverlay.onHold = { [weak self] pts in self?.handleHold(pts) } }
+        case "lumen.pen4", "lumen.pen5":
+            // 지나간 자리가 다시 움직이는지 (12/9): 작은 ㅇ·ㄱ을 반쯤 쓰고 멈춤(pen4) → 나머지를 쓰고 뗌(pen5). 두 화면의 앞부분 픽셀을 비교해요
+            let ox = Double(cx) - 150, oy = Double(cy) + 20, r = inkConfig.width * Double(inkConfig.scale) * 1.6
+            var b = (0...80).map { i -> SIMD3<Double> in let t = -Double.pi / 2 + Double(i) / 80 * 2.05 * .pi; return SIMD3(ox + r * cos(t), oy + r * sin(t), 0.45) }
+            b += (1...30).map { i in SIMD3(ox + r * 0.9 + Double(i) * 1.5, oy - r - 10, 0.45) }
+            b += (1...30).map { i in SIMD3(ox + r * 0.9 + 45, oy - r - 10 + Double(i) * 1.5, 0.45) }
+            let half = 60
+            inkOverlay.onHold = nil
+            if k == "lumen.pen4" { inkBegin(b[0]); for q in b[1..<half] { inkMove([q], []) } }
+            else { for q in b[half...] { inkMove([q], []) }; inkEnd(); inkOverlay.onHold = { [weak self] pts in self?.handleHold(pts) } }
         case "lumen.lasso":
             let pts = (0...60).map { i -> SIMD3<Double> in let t = Double(i) / 60 * 2 * .pi * 1.05; return SIMD3(Double(cx) + 300 * cos(t), Double(cy) + 200 * sin(t), 0.5) }
             inkBegin(pts[0])
@@ -732,7 +829,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         if relaying { relay("up", [inkLastPoint ?? SIMD3(0, 0, 0.5)]); relaying = false; return }
         do {
             let q: Double = inkOverlay.shaped ? 100 : 10 // 도형(원)은 더 촘촘하게 (확대 시 지글거림)
-            let pts = inkOverlay.pts.map { [($0.x * q).rounded() / q, ($0.y * q).rounded() / q, ($0.z * 100).rounded() / 100] }
+            let pts = inkOverlay.keptPts.map { [($0.x * q).rounded() / q, ($0.y * q).rounded() / q, ($0.z * 100).rounded() / 100] }
             guard let data = try? JSONSerialization.data(withJSONObject: pts), let json = String(data: data, encoding: .utf8) else { inkOverlay.clear(); return }
             // 웹이 노트에 넣어 다시 그린 다음에 지워서 깜빡이지 않게
             let shaped = inkOverlay.shaped
@@ -742,7 +839,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             inkTokSeq += 1
             let tok = inkTokSeq
             inkTok[tok] = kept
-            webView?.evaluateJavaScript("window.lumenibInk && window.lumenibInk(\(json), {shape: \(shaped), tok: \(tok)})") { [weak self] r, _ in
+            webView?.evaluateJavaScript("window.lumenibInk && window.lumenibInk(\(json), {shape: \(shaped), tok: \(tok), fix: 4})") { [weak self] r, _ in
                 guard let self else { return }
                 if (r as? Bool) == false { self.inkTok[tok] = nil; self.inkOverlay.drop(kept); return } // 웹이 못 받았어요(예: 종이 밖)
                 if (r as? String) == "tok" {
@@ -843,6 +940,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     @objc private func webSliderDone(_ s: UISlider) { js("window.lumenibSlider && window.lumenibSlider('\(s.accessibilityIdentifier ?? "")', \(webSliderValue(s)), true)") }
 
     private func js(_ code: String) { webView?.evaluateJavaScript(code, completionHandler: nil) }
+    private lazy var membership = Membership(send: { [weak self] code in self?.js(code) })
 
     private func presentPenSettings(_ b: [String: Any]) {
         let keys = Self.styleKeys
@@ -895,7 +993,12 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
         if message.name == "lumenibCanvas" { noteCanvasMessage(body); return }
+        if message.name == "lumenibStore" { membership.scene = view.window?.windowScene; membership.handle(body); return }
         if action == "appleSignIn" { startAppleSignIn(); return }
+        if action == "mail", let s = body["url"] as? String, let u = URL(string: s) {
+            UIApplication.shared.open(u, options: [:]) { [weak self] ok in if !ok { self?.js("window.lumenibMailFailed && window.lumenibMailFailed()") } }
+            return
+        }
         if action == "oauth", let s = body["url"] as? String, let u = URL(string: s) { startWebAuth(u, scheme: (body["scheme"] as? String) ?? "lumenib"); return }
         if action == "topBar" {
             topBar.update(body); if let web = webView { web.bringSubviewToFront(topBar) }
@@ -922,7 +1025,27 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             let c = WebInkConfig(body)
             inkConfig = c
             inkOverlay.config = c
+            LumenPenLog.shared.on = c.penLog
             applyUIHoles()
+            return
+        }
+        // 펜 입력 기록 (12/9 베타 점검): 개수 알려 주기 · 파일로 보내기 · 지우기
+        if action == "penLog" {
+            let op = body["op"] as? String ?? "count"
+            if op == "clear" { LumenPenLog.shared.clear() }
+            if op == "share" {
+                let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+                if let d = LumenPenLog.shared.json(build: build, screen: view.bounds.size) {
+                    let f = DateFormatter(); f.dateFormat = "MMdd-HHmm"
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("lumenib-pen-\(f.string(from: Date())).json")
+                    try? d.write(to: url)
+                    let ac = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                    ac.popoverPresentationController?.sourceView = view
+                    ac.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+                    (presentedViewController ?? self).present(ac, animated: true)
+                }
+            }
+            webView?.evaluateJavaScript("window.lumenibPenLog && window.lumenibPenLog(\(LumenPenLog.shared.strokes.count))")
             return
         }
         if action == "theme", let t = body["value"] as? String {
@@ -1285,9 +1408,15 @@ final class NativeTopBar: UIView {
             } else { dimView.isHidden = true; dimView.alpha = 0; ctls.values.forEach { $0.cap.isHidden = true; $0.cap.alpha = 0 } }
             return
         }
-        dimView.backgroundColor = c
+        // 막이 겹치거나 하나 닫혀 진하기만 바뀔 때도 웹 막처럼 0.15초에 걸쳐 바꿔요 (12/8: 한 번에 바뀌어 경계가 보였어요, 125~)
+        let shown = !dimView.isHidden && dimView.alpha > 0, was = dimColor
         dimColor = c
-        for e in ctls.values { e.cap.backgroundColor = c; if e.cap.isHidden { e.cap.alpha = dimView.isHidden ? 0 : dimView.alpha; e.cap.isHidden = false } }
+        if shown, let was, !was.isEqual(c) {
+            UIViewPropertyAnimator(duration: 0.15, controlPoint1: CGPoint(x: 0.25, y: 0.1), controlPoint2: CGPoint(x: 0.25, y: 1)) {
+                self.dimView.backgroundColor = c; self.ctls.values.forEach { if !$0.cap.isHidden { $0.cap.backgroundColor = c } }
+            }.startAnimation()
+        } else { dimView.backgroundColor = c }
+        for e in ctls.values { if e.cap.isHidden { e.cap.backgroundColor = c; e.cap.alpha = dimView.isHidden ? 0 : dimView.alpha; e.cap.isHidden = false } else if !(shown && was != nil) { e.cap.backgroundColor = c } }
         dimView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
         dimView.autoresizingMask = [.flexibleWidth]
         if dimView.isHidden || dimView.alpha < 1 { // 닫히며 흐려지는 중에 다시 열려도 다시 진해지게
@@ -2046,7 +2175,7 @@ extension PencilBridgeViewController {
             btn?.removeFromSuperview()
             if let n = next, self?.ctxNextShown() == false { n() }
             next = nil
-            if let id = picked { self?.js("window.lumenibMenuPick && window.lumenibMenuPick('\(id)')") }
+            if let id = picked { self?.menuPicked(id) } // 사진 보관함 · 사진 찍기는 앱이 바로 띄우고, 나머지는 웹으로(예전과 같은 lumenibMenuPick) (설정 '사진 바꾸기', 120~)
             self?.js("window.lumenibCtxMenuDone && window.lumenibCtxMenuDone(true)")
         }
         web.addSubview(btn)
