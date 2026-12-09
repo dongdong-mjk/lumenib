@@ -1643,15 +1643,17 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     }
   }));
 
-  await check('앱 최소 빌드(12/5): 웹은 안내 없음 · 기준보다 낮은 앱 빌드는 켤 때 한 번 업데이트 안내 · 기능별 최소 빌드 · 지금 기준 95', async () => {
+  await check('앱 최소 빌드(12/5): 웹은 안내 없음 · 기준보다 낮은 앱 빌드는 켤 때 한 번 업데이트 안내 · 기능별 최소 빌드 · 지금 기준 132(12/9 외부 테스터 132 열림)', async () => {
     const U = window.__lumenibUpdate, v0 = window.__lumenibVersion, f0 = window.__lumenibForceApp;
     if (!U) return '최소 빌드 점검 함수가 없어요';
     const shown = () => $('#toast')?.classList.contains('show') && $('#toast').textContent === U.MSG;
     try {
       if (U.appBuild() !== Infinity || U.checkMinBuild(1e9)) return '웹에서 업데이트 안내가 떠요';
       window.__lumenibForceApp = true;
-      window.__lumenibVersion = '1.0 (95)'; U.reset();
-      if (U.appBuild() !== 95 || U.checkMinBuild()) return '95 앱에 지금 기준(95)으로 안내가 떠요';
+      window.__lumenibVersion = '1.0 (132)'; U.reset();
+      if (U.appBuild() !== 132 || U.checkMinBuild()) return '132 앱에 지금 기준(132)으로 안내가 떠요';
+      window.__lumenibVersion = '1.0 (116)'; U.reset();
+      if (!U.checkMinBuild()) return '116 앱에 업데이트 안내가 안 떠요 (기준 132)';
       window.__lumenibVersion = '1.0 (104)'; U.reset();
       if (!U.checkMinBuild(105)) return '104 앱에 기준 105면 안내가 떠야 해요';
       await wait(700);
