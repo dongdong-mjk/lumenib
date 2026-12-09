@@ -839,7 +839,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             inkTokSeq += 1
             let tok = inkTokSeq
             inkTok[tok] = kept
-            webView?.evaluateJavaScript("window.lumenibInk && window.lumenibInk(\(json), {shape: \(shaped), tok: \(tok), fix: true})") { [weak self] r, _ in
+            webView?.evaluateJavaScript("window.lumenibInk && window.lumenibInk(\(json), {shape: \(shaped), tok: \(tok), fix: 4})") { [weak self] r, _ in
                 guard let self else { return }
                 if (r as? Bool) == false { self.inkTok[tok] = nil; self.inkOverlay.drop(kept); return } // 웹이 못 받았어요(예: 종이 밖)
                 if (r as? String) == "tok" {

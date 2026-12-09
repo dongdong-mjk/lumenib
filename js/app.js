@@ -2313,7 +2313,7 @@ function Pick(arg = {}) {
         <button class="link-more" data-act="nopassage">본문 없이 먼저 쓰기 ${icon.arrowRight.replace('width="24" height="24"', 'width="18" height="18"')}</button>` : `
       <div class="pick-body">
         ${B.groupRefs(texts).map((g) => { const i0 = texts.indexOf(g[0]); return `<div class="pick-ref">${esc(B.groupText(g))} <button class="x-btn" data-rm="${i0}" data-rmn="${g.length}" aria-label="빼기">${icon.x.replace('width="24" height="24"', 'width="14" height="14"')}</button></div>
-          <div class="pick-verses">${g.map((p, k) => p.text.map((v, j) => `<div><span class="vn">${k && !j ? `${p.ch}:${v.n}` : v.n}</span><span class="vt">${esc(v.t)}</span></div>`).join('')).join('')}</div>`; }).join('<div style="height:16px"></div>')}
+          <div class="pick-verses">${g.map((p, k) => p.text.map((v, j) => `<div><span class="vn">${v.n}</span><span class="vt">${esc(v.t)}</span></div>`).join('')).join('')}</div>`; }).join('<div style="height:16px"></div>')}
         ${bp.selections.length ? `<div><button class="pick-addmore" data-act="addmore">${icon.plus.replace('width="24" height="24"', 'width="16" height="16"')}본문 추가</button></div>` : ''}
         ${others.length ? `<div class="pick-sub">이 본문이 포함된 노트 ${others.length}개</div>
           <div class="note-cards">${others.map((n) => `<button class="note-card" data-old="${n.id}"><div class="meta num">${fmtShort(n.date)} · ${esc(refList(n))} · ${esc(n.preacher || '')}</div><div class="ttl">${esc(n.title || '제목 없음')} →</div></button>`).join('')}</div>` : ''}

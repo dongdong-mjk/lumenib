@@ -602,7 +602,7 @@ export class Paper {
       if (c.w) { el.style.right = 'auto'; el.style.width = c.w + 'px'; } // 너비를 바꾼 인용 (세로는 내용만큼)
       if (c.x != null) el.style.left = c.x + 'px';
       citeEls.set(c, el);
-      el.innerHTML = `<h5>${esc(refText(c))}${trTag(c)}</h5>${(c.text || []).map((v) => `<div class="row"><span class="vn${String(v.n).includes(':') ? ' vn-ch' : ''}">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}`;
+      el.innerHTML = `<h5>${esc(refText(c))}${trTag(c)}</h5>${(c.text || []).map((v) => `<div class="row"><span class="vn">${String(v.n).split(':').pop()}</span><span>${esc(v.t)}</span></div>`).join('')}`;
       page.inner.appendChild(el);
       if (!this.readonly) this.addCiteHandle(page, c, el);
     });
@@ -1312,7 +1312,7 @@ export class Paper {
       if (cur && e.pointerType === 'touch') return;
       if (t === 'pen' || t === 'hl') {
         const s = t === 'pen'
-          ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: 3, pts: [x, y, pr] }
+          ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: 4, pts: [x, y, pr] }
           : { tool: 'hl', color: HL_COLORS[tool.hlColor], w: HL_SIZES[tool.hlSize], a: settings.hlAlpha, st: settings.hlStab, pts: [x, y, 0.5] };
         cur = { kind: 'draw', s };
         this.drawLive(page, s);
@@ -2431,7 +2431,7 @@ export class Paper {
     const [x0, y0, p0] = loc(pts[0]);
     const shaped = !!opts?.shape;
     const s = tool.type === 'pen'
-      ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: opts?.fix ? 3 : 2, pts: [x0, y0, p0] }
+      ? { tool: 'pen', color: PEN_COLORS[tool.penColor], w: PEN_SIZES[tool.penSize], ps: settings.penStyle, po: { ...settings.penOpts[settings.penStyle] }, sv: opts?.fix === 4 ? 4 : opts?.fix ? 3 : 2, pts: [x0, y0, p0] }
       : { tool: 'hl', color: HL_COLORS[tool.hlColor], w: HL_SIZES[tool.hlSize], a: settings.hlAlpha, st: settings.hlStab, pts: [x0, y0, 0.5] };
     for (let i = 1; i < pts.length; i++) {
       const [x, y, pr] = loc(pts[i]);
@@ -2700,7 +2700,7 @@ function passagesHTML(items) {
     if (it.slot) return '<div class="pe-slot">왼쪽 성경에서 추가할 구절을 골라주세요</div>';
     const title = g.length > 1 ? groupText(g.map((i) => items[i].p)) : refText(it.p);
     return `<h4 data-pi="${g[0]}" data-pn="${g.length}"><span class="pb-t">${esc(title)}</span>${trTag(it.p)}</h4>
-        ${g.map((i, k) => `<div class="passage-verses${items[i].dash ? ' pe-dash' : ''}${k ? ' pv-join' : ''}">${(items[i].p.text || []).map((v, j) => `<div class="row">${k && !j ? `<span class="vn vn-ch">${items[i].p.ch}:${v.n}</span>` : `<span class="vn">${v.n}</span>`}<span>${esc(v.t)}</span></div>`).join('')}</div>`).join('')}`;
+        ${g.map((i, k) => `<div class="passage-verses${items[i].dash ? ' pe-dash' : ''}${k ? ' pv-join' : ''}">${(items[i].p.text || []).map((v, j) => `<div class="row"><span class="vn">${v.n}</span><span>${esc(v.t)}</span></div>`).join('')}</div>`).join('')}`;
   }).join('<div style="height:14px"></div>');
 }
 const citeRs = new WeakMap();
@@ -3061,10 +3061,10 @@ function penPrep(s) {
   // 펜이 막 닿아 점이 하나뿐일 때 (12/9 민정님: 첫 점이 튐): 다듬기 계산은 점 하나면 오른쪽 아래로 (펜 굵기 쯤) 가짜 점을 붙여서
   // 첫 프레임에 늘 대각선 덩어리가 생겼다가 다음 점이 오면 사라졌어요. 새 획은 제자리 점으로 (앱 lumenPenPath 와 같음)
   if (s.sv >= 3 && pts.length === 1) pts.push([pts[0][0] + 0.001, pts[0][1], pts[0][2]]);
-  if (s.sv) pts = cleanPenEnd(pts, s.sv >= 3); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
+  if (s.sv) pts = cleanPenEnd(pts, s.sv >= 3, s.sv >= 4); // 펜을 멈출 때 끝에 몰린 점·되돌아온 잔떨림 정리 (세로 획 끝이 잘록했다 뭉치던 것, 11/23)
   if (st === 'ball') pts = pts.map((q) => [q[0], q[1], 0.5]); // 볼펜은 힘과 상관없이 같은 굵기 (끝 정리에는 실제 힘을 써요)
   if (s.po && !o.legacy && st !== 'ball' && !s.sh) startPressure(pts);
-  if (o.sigma && !s.sh) { gaussSmooth(pts, o.sigma, s.sv >= 3); smoothPressure(pts); }
+  if (o.sigma && !s.sh) { gaussSmooth(pts, o.sigma, s.sv >= 3, s.sv >= 4 ? 0 : FIX_AHEAD); smoothPressure(pts); }
   if (o.flat) applyFlatNib(pts, o.flat);
   return { st, o, k, pts };
 }
@@ -3173,8 +3173,9 @@ export const slipCuts = (s, mode = penTrim()) => {
   return s.pts.length / 3 - h - t >= 2 ? [h, t] : [0, 0];
 };
 const slipPts = (s) => { const [h, t] = slipCuts(s); return h || t ? s.pts.slice(h * 3, s.pts.length - t * 3) : s.pts; };
-function cleanPenEnd(pts, fixed = false) {
-  if (pts.length < 4) return pts;
+// v4 (sv 4, 12/9): 처음 몇 점도 늘 같은 규칙으로 솎아요. 예전엔 점이 4개가 될 때까지 안 솎다가 갑자기 솎아서 획 시작이 움직였어요
+function cleanPenEnd(pts, fixed = false, v4 = false) {
+  if (pts.length < (v4 ? 2 : 4)) return pts;
   const gap = REF_SIZE * 0.12, out = [pts[0]];
   for (let i = 1; i < pts.length; i++) {
     const l = out[out.length - 1], q = pts[i];
@@ -3182,6 +3183,7 @@ function cleanPenEnd(pts, fixed = false) {
     // 새 획(sv 3, 12/9): 펜 끝은 늘 지금 펜 자리까지. 빼면 굵은 펜에서 끝이 펜보다 늦게 따라오다 한 번에 튀었어요 (프레임마다 끝 모양이 바뀜)
     else if (i === pts.length - 1 && fixed && Math.hypot(q[0] - l[0], q[1] - l[1]) > 0.01) out.push(q);
   }
+  if (v4) return out; // 새 획은 끝을 자르지 않아요(아래는 fixed 면 어차피 안 잘라요)
   if (out.length < 4) return out.length >= 2 ? out : pts;
   // 끝 쪽 진행 방향: 끝에서 REF_SIZE*2 만큼 앞의 점 → 끝에서 REF_SIZE*0.8 앞의 점
   const n = out.length, len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -3209,11 +3211,15 @@ function cleanPenEnd(pts, fixed = false) {
 // 예전(sv 2)은 앞뒤 R(보정 50%면 6)점을 섞어서, 새 점이 올 때마다 펜 끝에서 6점 뒤까지 자리가 계속 바뀌었어요.
 // 새 획(sv 3)은 뒤쪽은 그대로 섞고 앞쪽은 2점까지만 봐요: 펜 끝 2점 뒤부터는 자리가 정해져 다시 안 움직여요 (앱 lumenGauss 와 같음)
 const FIX_AHEAD = 2;
-function gaussSmooth(pts, sigma, fixed = false) {
-  if (sigma < 0.5 || pts.length < 3) return;
+// sv 4 (12/9 민정님: 보정 0인데도 앞 글씨가 움직임): 앞쪽 점은 아예 안 봐요(ahead 0). 펜 끝 2점 뒤까지 펜 떨림만큼 흔들리던 게 없어져요
+// 보정이 약하면(sigma 1.5 이하 · 보정 25% 이하) 펜 끝 점도 같은 규칙으로 다듬어요: 그래야 끝점이 다음 점이 올 때 '그제야 다듬어져' 옮겨지지 않아요.
+// 보정이 세면 끝을 다듬으면 펜보다 늦게 따라와서, 끝은 펜 자리 그대로 둬요
+function gaussSmooth(pts, sigma, fixed = false, ahead = FIX_AHEAD) {
+  const tipToo = fixed && ahead === 0 && sigma <= 1.5;
+  if (sigma < 0.5 || pts.length < (tipToo ? 2 : 3)) return;
   const n = pts.length, R = Math.ceil(sigma * 2), src = pts.map((q) => [q[0], q[1]]);
-  for (let i = 1; i < n - 1; i++) {
-    const r = Math.min(R, i, n - 1 - i), a = fixed ? Math.min(R, i) : r, b = fixed ? Math.min(FIX_AHEAD, n - 1 - i) : r;
+  for (let i = 1; i < (tipToo ? n : n - 1); i++) {
+    const r = Math.min(R, i, n - 1 - i), a = fixed ? Math.min(R, i) : r, b = fixed ? Math.min(ahead, n - 1 - i) : r;
     let sx = 0, sy = 0, sw = 0;
     for (let j = -a; j <= b; j++) { const w = Math.exp(-(j * j) / (2 * sigma * sigma)); sx += src[i + j][0] * w; sy += src[i + j][1] * w; sw += w; }
     pts[i][0] = sx / sw; pts[i][1] = sy / sw;

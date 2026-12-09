@@ -2770,7 +2770,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (!/말라기 2:10-17/.test($('.pick-ref')?.textContent || '')) return '장 끝까지 고르고 다음 장으로 가니 선택이 풀려요';
       $('.verse[data-n="1"]')?.click(); await wait(400);
       if (!/말라기 2:10-3:1/.test($('.pick-ref')?.textContent || '')) return '다음 장 1절을 눌러도 이어 붙지 않아요: ' + $('.pick-ref')?.textContent;
-      if (!$$('.pick-verses .vn').some((v) => v.textContent === '3:1')) return '이어 붙은 절에 장 표시(3:1)가 없어요';
+      if ($$('.pick-verses .vn').some((v) => v.textContent.includes(':'))) return '이어 붙은 절에 장 표시(3:1)가 남아 있어요 (절 번호만)';
       $('.verse[data-n="3"]')?.click(); await wait(300);
       if (!/말라기 2:10-3:3/.test($('.pick-ref')?.textContent || '')) return '다음 장에서 3절을 누르면 3:3까지가 아니에요';
       // 노트에는 장마다 본문으로
@@ -2815,7 +2815,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (ps.length !== 2 || !ps[1].join || ps[0].to !== 17 || ps[1].ch !== 3) return '노트 본문이 장마다(뒤는 이어짐 표시) 안 들어갔어요: ' + JSON.stringify(ps.map((p) => [p.ch, p.from, p.to, !!p.join]));
       const hs = $$('.passage-block h4');
       if (hs.length !== 1 || !/말라기 2:10-3:1/.test(hs[0].textContent)) return '이어진 본문이 한 칸(제목 하나)이 아니에요: ' + hs.map((h) => h.textContent).join('|');
-      if ($$('.passage-block .passage-verses').length !== 2 || !$('.passage-block .pv-join') || !$$('.passage-block .vn').some((v) => v.textContent === '3:1')) return '한 칸 안에 이어진 장이 안 붙어요';
+      if ($$('.passage-block .passage-verses').length !== 2 || !$('.passage-block .pv-join') || $$('.passage-block .vn').some((v) => v.textContent.includes(':'))) return '한 칸 안에 이어진 장이 안 붙어요';
       if ($$('.pb-edit').length !== 1 || $$('.pb-trb').length !== 1) return '한 칸인데 본문 편집·역본 단추가 둘이에요';
       if (!/말라기 2:10-3:1/.test($('.pb-ref')?.textContent || '')) return '본문 제목 단추가 묶음이 아니에요';
       // 인용도 장을 넘겨 한 상자로
@@ -2829,7 +2829,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       const c = S.getNote(nid).citations.slice(-1)[0];
       if (!c || c.ch !== 2 || c.toCh !== 3 || c.to !== 2) return '장을 넘는 인용이 한 상자(toCh)로 안 들어갔어요';
       const cb = $$('.cite-block').slice(-1)[0];
-      if (!/말라기 2:16-3:2/.test(cb?.querySelector('h5')?.textContent || '') || !$$('.vn', cb).some((v) => v.textContent === '3:1')) return '인용 상자 제목·장 표시가 달라요';
+      if (!/말라기 2:16-3:2/.test(cb?.querySelector('h5')?.textContent || '') || $$('.vn', cb).some((v) => v.textContent.includes(':'))) return '인용 상자 제목·절 번호(장 빼고)가 달라요';
       // 예전에 따로 넣은 두 본문(이어짐 표시 없음)은 두 칸 그대로 (손글씨 자리가 안 바뀌게)
       const old = S.newNote({ date: '2026-12-09', title: '두 칸 점검', passages: [{ book: 39, ch: 2, from: 10, to: 17 }, { book: 39, ch: 3, from: 1, to: 1 }] }).id; ids.push(old);
       window.__lumenibGo?.('note', { noteId: old }); await W(1500);
@@ -2855,6 +2855,32 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       window.__lumenibGo?.('home'); await wait(400);
       ids.forEach((id) => S.deleteNote(id));
     }
+  });
+  await check('앞 글씨 안 움직임(12/9 민정님: 보정 0인데도 앞 글씨가 움직임): 새 획(sv 4)은 펜 끝 둥근 머리 밖의 이미 그린 가운데 선이 한 번도 안 움직임(획 시작도) · 앱이 fix 4로 넘기면 sv 4 · 예전 획(sv 3)은 그대로', async () => {
+    const I = await import('../js/ink.js');
+    let sd = 7; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+    const jit = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd()) * 0.4;
+    const P = [];
+    for (let i = 0; i < 120; i++) { const a = i / 120 * Math.PI * 1.6; P.push(100 + 14 * Math.cos(a) + jit(), 100 + 14 * Math.sin(a) + jit(), 0.45); }
+    const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy; let t = l ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+    const moved = (sv, w, stab) => {
+      let prev = null, m = 0;
+      for (let n = 4; n <= 120; n++) {
+        const c = I.penCenterForTest({ tool: 'pen', w, ps: 'ball', po: { stab, pressure: 50, sharp: 0, flat: 0 }, sv, pts: P.slice(0, n * 3) });
+        const tip = c[c.length - 1]; // 펜 끝 둥근 머리(펜 굵기 0.6배) 안은 펜과 같이 움직이는 게 맞아요
+        if (prev) for (const q of prev) { if (Math.hypot(q[0] - tip[0], q[1] - tip[1]) < w * 0.6) continue; let b = c.length === 1 ? Math.hypot(q[0] - c[0][0], q[1] - c[0][1]) : Infinity; for (let i = 1; i < c.length; i++) b = Math.min(b, segD(q, c[i - 1], c[i])); m = Math.max(m, b); } // 새 선(마디)에서 떨어진 거리
+        prev = c;
+      }
+      return m;
+    };
+    for (const [w, stab] of [[22, 0], [4, 0], [2, 0], [8, 50]]) {
+      const a = moved(4, w, stab), b = moved(3, w, stab);
+      if (a > 0.001) return `새 획(굵기 ${w} · 보정 ${stab}): 이미 그린 선이 ${a.toFixed(2)} 움직여요`;
+      if (w <= 8 && b < 0.05) return `예전 획(sv 3) 계산이 바뀐 것 같아요 (${b.toFixed(2)})`;
+    }
+    const src = await (await fetch('js/ink.js', { cache: 'reload' })).text();
+    if (!src.includes('sv: opts?.fix === 4 ? 4 : opts?.fix ? 3 : 2')) return '앱이 fix 4로 넘긴 획이 sv 4가 안 돼요';
+    return true;
   });
   await check('온보딩: 5장(환영 · 필기 · 인용 끌어오기 · 예전 노트 · 보관) · 건너뛰기 · 동의해야 로그인 버튼', async () => {
     const W = wait;

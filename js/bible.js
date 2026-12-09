@@ -87,7 +87,7 @@ export async function getRange(p, tr) {
   const parts = splitRange(p), out = [];
   for (const [k, q] of parts.entries()) {
     const vs = await getVerses(q.book, q.ch, q.from, q.to, tr);
-    vs.forEach((v, j) => out.push(k && !j ? { ...v, n: `${q.ch}:${v.n}` } : v));
+    vs.forEach((v) => out.push(v)); // 다음 장도 절 번호만 (12/9 민정님: 앞에 장 빼고)
   }
   return out;
 }
