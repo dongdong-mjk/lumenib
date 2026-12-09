@@ -345,7 +345,7 @@ export class BiblePanel {
       f.querySelector('.bp-bar-cancel, .bp-bar-clear')?.addEventListener('click', () => bar.onCancel());
       f.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => { const a = acts[+b.dataset.a]; if (!a.disabled) a.onClick(sel); }));
       // 그래도 글자가 넘치면(좁은 판 · 긴 범위 '말 2:10-3:1') 짧은 이름으로 (예: '본문으로 넣기'). 글자는 자르지 않아요
-      f.querySelectorAll('[data-a]').forEach((b) => { const a = acts[+b.dataset.a]; if (a.short && b.scrollWidth > b.clientWidth + 1) b.textContent = a.short; });
+      f.querySelectorAll('[data-a]').forEach((b) => { const a = acts[+b.dataset.a]; if (a.short && b.scrollWidth > b.clientWidth + 1) { b.textContent = a.short; b.setAttribute('aria-label', a.label); b.title = a.label; } }); // 읽어 주기·길게 누르기엔 전체 이름
       bar.bind?.(f);
       return;
     }

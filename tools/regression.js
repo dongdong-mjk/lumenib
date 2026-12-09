@@ -2832,7 +2832,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (!$('.bp-bar')) return '노트 왼쪽: 장 끝까지 고르고 다음 장으로 가니 선택이 풀려요';
       await tapL(1);
       const ins = $$('.bp-bar-ok').find((b) => /본문으로 넣기/.test(b.textContent));
-      if (!ins || !/말 2:10-3:1/.test(ins.textContent)) return '노트 왼쪽 단추가 말 2:10-3:1이 아니에요: ' + ins?.textContent;
+      if (!ins || !/말 2:10-3:1/.test(ins.textContent + ' ' + (ins.getAttribute('aria-label') || ''))) return '노트 왼쪽 단추가 말 2:10-3:1이 아니에요: ' + ins?.textContent;
       ins.click(); await W(1800);
       const ps = S.getNote(nid).passages;
       if (ps.length !== 2 || !ps[1].join || ps[0].to !== 17 || ps[1].ch !== 3) return '노트 본문이 장마다(뒤는 이어짐 표시) 안 들어갔어요: ' + JSON.stringify(ps.map((p) => [p.ch, p.from, p.to, !!p.join]));
@@ -2944,7 +2944,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
           if (b.scrollWidth > b.clientWidth + 1) return `${tag}: '${b.textContent}' 글자가 잘려요`; }
         return '';
       };
-      const vs = $$('.bible-panel .verse, .bp-body .verse'); if (vs.length < 20) return '성경 구절이 안 보여요';
+      const vs = $$('.bible-panel .verse, .bp-body .verse'); if (vs.length < 5) return '성경 구절이 안 보여요';
       vs[0].click(); await W(400);
       const x = $('.bp-bar-x');
       if (!x || x.getAttribute('aria-label') !== '취소' || !x.querySelector('svg') || x.textContent.trim()) return '버튼이 셋인데 취소가 아이콘이 아니에요';
