@@ -10,7 +10,7 @@ function openTrMenu(anchor, onDone) { openMenu(anchor, trMenuItems(), (id) => { 
 import { screen as trackScreen, track, tag, isTracking, trackingPref, setTrackingPref } from './analytics.js';
 import * as L from './legal.js';
 import * as C from './cloud.js';
-import { MIN_APP_BUILD, FEATURE_MIN_BUILD, LATEST_APP_BUILD, MEMBERSHIP, FREE_LIMIT_ENABLED, FREE_NOTES } from './config.js';
+import { MIN_APP_BUILD, FEATURE_MIN_BUILD, LATEST_APP_BUILD, MEMBERSHIP, FREE_LIMIT_ENABLED, FREE_NOTES, LAUNCH_DATE, TESTER_FREE_UNTIL } from './config.js';
 import * as M from './membership.js';
 
 const app = document.getElementById('app');
@@ -398,6 +398,7 @@ function go(screen, arg) {
   curScreen = screen;
   if (leftNote) localNotesNudge(); // 노트 화면에서 나온 직후에만 로그인 안내 (쓰는 중엔 방해돼서, 12/7 민정님)
   if (screen === 'home' && C.currentUser() && Date.now() - C.syncStatus().lastSync > 30000) C.sync();
+  if (screen === 'home') setTimeout(testerEndingNotice, 600); // 테스터 무료가 한 달 안에 끝나면 한 번 안내 (12/9)
   trackScreen(screen === 'note' && arg?.noteId ? 'note_view' : screen);
   ({ home: Home, pick: Pick, note: NoteScreen, notes: NotesScreen, bible: BibleScreen, bookmarks: BookmarksScreen, settings: SettingsScreen, onboarding: OnboardingScreen })[screen](arg);
   window.__lumenibGo = go; // 회귀 점검(tools/regression.js)에서 화면을 바로 옮길 때 씀
@@ -786,7 +787,7 @@ function NotesScreen() {
       id = id.replace(/!$/, '');
       const run = {
         'tr:delete': () => { S.eraseNotes(ids); track('notes_trash_erase'); st.tsel = null; render(); toast(`노트 ${k}개를 완전히 삭제했어요`); },
-        'tr:restore': () => { S.untrashNotes(ids); track('notes_trash_restore'); st.tsel = null; render(); toast(`노트 ${k}개를 복구했어요`); },
+        'tr:restore': () => { if (blockRestore(ids.length)) return; S.untrashNotes(ids); track('notes_trash_restore'); st.tsel = null; render(); toast(`노트 ${k}개를 복구했어요`); },
       }[id];
       if (!run) return;
       if (confirmed) { run(); return; }
@@ -878,11 +879,10 @@ function NotesScreen() {
     app.querySelector('[data-act="del"]')?.addEventListener('click', () => {
       const ids = [...st.sel];
       if (!ids.length) return;
-      if (blockDelete()) return; // 무료는 노트를 지울 수 없어요 (12/8)
       const snap = S.trashNotes(ids);
       track('notes_delete');
       st.selecting = false; st.sel.clear(); render();
-      toastAction(`노트 ${ids.length}개를 삭제했어요`, '되돌리기', () => { S.restoreNotes(snap); track('notes_delete_undo'); if (curScreen === 'notes') render(); }); // 휴지통으로 가요 (30일 뒤 완전히 삭제)
+      toastAction(`노트 ${ids.length}개를 삭제했어요`, '되돌리기', () => { if (blockRestore(ids.length)) return; S.restoreNotes(snap); track('notes_delete_undo'); if (curScreen === 'notes') render(); }); // 휴지통으로 가요 (30일 뒤 완전히 삭제)
     });
     bindCards();
   }
@@ -1213,20 +1213,63 @@ const versionLine = () => {
 
 // 멤버십 (12/8 피그마 1093:41141 · 1090:43863 · 가입 안내 1093:44957). 결제는 앱(121~)의 App Store 결제로만.
 // 웹·Safari·예전 앱은 가입 단추 없이 안내만 (한국 스토어는 바깥 결제 링크 안 돼요)
-// 무료 노트 제한 (11/26 정책): 멤버십이 아니면 노트 3개까지 · 지우기 안 됨. 이미 있는 노트는 그대로 보고 고쳐요(새로 만들기만 막아요).
+// 무료 노트 제한 (11/26 정책 · 12/9 바뀜): 멤버십이 아니면 지우지 않은 노트 3개까지(휴지통은 안 세요) · 지우기는 돼요. 이미 있는 노트는 그대로 보고 고쳐요(새로 만들기만 막아요).
 // config FREE_LIMIT_ENABLED가 꺼져 있으면 아무도 안 막아요. 베타 주소에서는 이 기기만 켜 볼 수 있어요 (설정 → 베타 점검)
 const FREE_KEY = 'lumenib.freeLimitTest';
 const freeLimitTest = () => (IS_BETA || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && localStorage.getItem(FREE_KEY) === '1';
 const freeLimitOn = () => FREE_LIMIT_ENABLED || freeLimitTest();
-const freeLimited = () => freeLimitOn() && !M.isMember();
+// 테스터 무료 (12/9 민정님): 출시 기준일 전에 가입한 계정(Supabase가 정한 가입 시각이라 기기 시계로 못 바꿔요)이나
+// 그 전에 이 기기에서 노트를 쓴 사람은 무료 기간(출시 + 1년)이 끝날 때까지 제한 없이 써요. 끝나면 저절로 일반 사용자와 같아져요.
+// 베타 주소에서는 설정 → 베타 점검 → '테스터 상태 시험'으로 이 기기만 테스터 · 곧 끝남 · 끝남을 골라 볼 수 있어요
+const TESTER_KEY = 'lumenib.testerTest';
+const TESTER_TEST = [['', '자동(실제 기준)'], ['tester', '테스터'], ['soon', '테스터 · 곧 끝남'], ['expired', '테스터 기간 끝남']];
+const kstDay = (ymd) => (ymd ? Date.parse(ymd + 'T00:00:00+09:00') || 0 : 0);
+const launchMs = () => kstDay(LAUNCH_DATE);
+function testerUntilMs() {
+  if (TESTER_FREE_UNTIL) return kstDay(TESTER_FREE_UNTIL);
+  const l = launchMs(); if (!l) return 0;
+  const d = new Date(l); d.setFullYear(d.getFullYear() + 1); return d.getTime();
+}
+const testerTest = () => ((IS_BETA || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && localStorage.getItem(TESTER_KEY)) || '';
+// 테스터면 { until: 끝나는 시각(이 시각 0시에 끝나요), soon: 한 달 안에 끝남 }, 아니면 null
+function testerInfo() {
+  const m = testerTest();
+  let until = 0;
+  if (m === 'tester') until = Date.now() + 200 * DAY;
+  else if (m === 'soon') until = Date.now() + 20 * DAY;
+  else if (m === 'expired') return null;
+  else {
+    const l = launchMs(); until = testerUntilMs();
+    if (!l || !until || Date.now() >= until) return null;
+    const joined = Date.parse(C.currentUser()?.created_at || '');
+    if (!(joined < l) && !S.hasNoteBefore(l)) return null;
+  }
+  return { until, soon: until - Date.now() < 30 * DAY };
+}
+const freeLimited = () => freeLimitOn() && !M.isMember() && !testerInfo();
+// 무료 기간이 한 달 안에 끝나면 한 번 알려 드려요 (기기마다 한 번)
+function testerEndingNotice() {
+  if (!freeLimitOn() || M.isMember()) return;
+  const t = testerInfo(); if (!t?.soon) return;
+  const key = 'lumenib.testerNotice.' + ymd(t.until);
+  if (localStorage.getItem(key)) return;
+  localStorage.setItem(key, '1');
+  track('tester_ending_notice');
+  modal(`<div class="modal ms-limit" role="alertdialog"><h3>테스터 무료 기간이 곧 끝나요</h3><p class="desc">${ymd(t.until - DAY)}까지 노트를 제한 없이 쓸 수 있어요. 그 뒤에는 무료로 노트 ${FREE_NOTES}개까지 쓸 수 있고, 멤버십에 가입하면 계속 제한 없이 써요. 지금 있는 노트는 그대로 보고 고칠 수 있어요.</p>
+    <div class="modal-actions">${M.canBuy() ? '<button class="btn" data-a="ok">확인</button><button class="btn btn-primary" data-a="join">멤버십 보기</button>' : '<button class="btn btn-primary" data-a="ok">확인</button>'}</div></div>`, (d, close) => {
+    d.querySelector('[data-a="ok"]').addEventListener('click', close);
+    d.querySelector('[data-a="join"]')?.addEventListener('click', () => { close(); openMembershipJoin(); });
+  });
+}
 function blockNewNote(then) {
   if (!freeLimited() || S.userNoteCount() < FREE_NOTES) return false;
   openFreeLimit('new', then); return true;
 }
-function blockDelete() { if (!freeLimited()) return false; openFreeLimit('delete'); return true; }
+// 무료도 노트를 지울 수 있어요 (12/9 민정님). 대신 휴지통에서 꺼내 3개를 넘게 되면 꺼내기 전에 멤버십 안내
+function blockRestore(k) { if (!freeLimited() || S.userNoteCount() + k <= FREE_NOTES) return false; openFreeLimit('restore'); return true; }
 const FREE_COPY = {
   new: { title: `무료 노트 ${FREE_NOTES}개를 다 썼어요`, sub: '멤버십에 가입하면 노트를 개수 제한 없이 쓸 수 있어요.' },
-  delete: { title: '노트를 지우려면 멤버십이 필요해요', sub: '무료로는 노트를 지울 수 없어요. 멤버십에 가입하면 다 쓴 노트를 정리할 수 있어요.' },
+  restore: { title: `무료로는 노트 ${FREE_NOTES}개까지 둘 수 있어요`, sub: `꺼내면 노트가 ${FREE_NOTES}개를 넘어요. 다른 노트를 지우거나, 멤버십에 가입하면 개수 제한 없이 쓸 수 있어요.` },
 };
 function openFreeLimit(kind, then) {
   track('free_limit_' + kind);
@@ -1251,7 +1294,13 @@ function membershipGroup() {
     const sub = ms.willRenew ? `${ymd(ms.expires)}까지 · ${planWord(ms.plan)}마다 자동으로 갱신돼요` : `${ymd(ms.expires)}까지 쓸 수 있어요 · 자동 갱신을 해지했어요`;
     return stGroup('멤버십', [stRow({ act: 'go-membership', title: '멤버십 이용 중', sub, chev: true })]);
   }
-  const freeSub = freeLimitOn() ? `노트 ${FREE_NOTES}개 중 ${Math.min(S.userNoteCount(), FREE_NOTES)}개를 썼어요` : '멤버십에 가입하면 노트를 개수 제한 없이 쓰고 지울 수 있어요';
+  const tester = freeLimitOn() && testerInfo();
+  if (tester) {
+    const end = ymd(tester.until - DAY);
+    const tsub = tester.soon ? `${end}에 무료 기간이 끝나요 · 그 뒤에는 노트 ${FREE_NOTES}개까지 무료예요` : `${end}까지 노트를 제한 없이 쓸 수 있어요`;
+    return stGroup('멤버십', [stRow({ title: '테스터 무료로 쓰는 중', sub: tsub, ...(M.canBuy() ? { btn: '멤버십 가입', btnAct: 'join', primary: tester.soon } : {}) })]);
+  }
+  const freeSub = freeLimitOn() ? `노트 ${FREE_NOTES}개 중 ${Math.min(S.userNoteCount(), FREE_NOTES)}개를 썼어요` : '멤버십에 가입하면 노트를 개수 제한 없이 쓸 수 있어요';
   if (M.canBuy()) return stGroup('멤버십', [stRow({ title: '무료로 쓰는 중', sub: freeSub, btn: '멤버십 가입', btnAct: 'join', primary: true })]);
   const sub = C.isNativeApp() ? '앱을 최신 버전으로 업데이트하면 멤버십에 가입할 수 있어요' : '멤버십은 iPad 앱에서 App Store로 가입할 수 있어요';
   return stGroup('멤버십', [stRow({ title: '무료로 쓰는 중', sub: freeLimitOn() ? `${freeSub} · ${sub}` : sub })]);
@@ -1378,6 +1427,7 @@ function SettingsScreen(arg = {}) {
               stRow({ act: 'pen-log-share', title: '파일로 보내기', chev: true })] : []),
           ] : []),
           ...(!FREE_LIMIT_ENABLED ? [stRow({ act: 'free-test', title: `무료 노트 ${FREE_NOTES}개 제한 시험`, sub: '이 기기에서만 켜져요. 출시 전까지 다른 사람에게는 꺼져 있어요.', toggle: freeLimitTest() })] : []),
+          ...(!FREE_LIMIT_ENABLED || testerTest() ? [stRow({ act: 'tester-test', title: '테스터 상태 시험', sub: '제한 시험을 켠 채로 골라 보세요. 누를 때마다 바뀌어요.', value: TESTER_TEST.find((x) => x[0] === testerTest())?.[1] || '자동' })] : []),
           ...(M.canBuy() ? [stRow({ title: 'App Store 나라', sub: '결제 가격은 이 나라 스토어 기준으로 Apple이 정해요.', value: M.storeInfo() ? `${M.storeInfo().country || '?'} · ${M.storeInfo().currency || '?'}` : (M.productsLoaded() ? '앱 업데이트 필요' : '불러오는 중') })] : []),
         ]) : '')
         + `<section class="st-group"><div class="st-card st-app"><i class="st-logo" aria-hidden="true"></i><span class="st-rt"><span class="st-pname">lumenib 루메닙</span><span class="st-rts">말씀의 빛을 필기로 남기다</span><span class="st-ver">${esc(versionLine())}</span>${IS_BETA && S.storeInfo ? `<span class="st-ver st-diag">${esc(S.storeInfo())}${C.currentUser() && C.downloadInfo ? ' · ' + esc(C.downloadInfo()) : ''}</span>` : ''}</span></div></section>`;
@@ -1471,6 +1521,7 @@ function SettingsScreen(arg = {}) {
     on('pen-log', () => { S.settings.penLog = !S.settings.penLog; S.saveSettings(); window.__lumenibInkCfg?.(); penLogAsk('count'); render(); });
     on('pen-log-share', () => penLogAsk('share'));
     on('pen-log-clear', () => penLogAsk('clear'));
+    on('tester-test', () => { const i = TESTER_TEST.findIndex((x) => x[0] === testerTest()); const next = TESTER_TEST[(i + 1) % TESTER_TEST.length][0]; if (next) localStorage.setItem(TESTER_KEY, next); else localStorage.removeItem(TESTER_KEY); render(); });
     on('free-test', () => { if (freeLimitTest()) localStorage.removeItem(FREE_KEY); else localStorage.setItem(FREE_KEY, '1'); track('free_limit_test_' + (freeLimitTest() ? 'on' : 'off')); render(); });
     on('go-membership', () => goPage('membership'));
     on('ms-manage', () => { track('membership_manage'); M.manage(); });

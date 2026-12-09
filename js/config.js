@@ -33,6 +33,11 @@ export const LATEST_APP_BUILD = 131;
 // 꺼져 있어도 베타 주소에서는 설정 맨 아래 '베타 점검'에서 이 기기만 켜 볼 수 있어요.
 export const FREE_LIMIT_ENABLED = false;
 export const FREE_NOTES = 3;
+// 테스터 무료 (12/9 민정님): 출시 기준일 전에 가입한 계정(서버가 정한 가입 시각)이나, 그 전에 이 기기에서 노트를 쓴 사람은
+// 무료 기간이 끝날 때까지 노트 제한 없이 써요. 날짜는 'YYYY-MM-DD'(한국 시간 0시). 출시일을 정하면 채워요.
+// TESTER_FREE_UNTIL을 비워 두면 출시 기준일 + 1년이에요 (이 날 0시에 끝나요).
+export const LAUNCH_DATE = '';
+export const TESTER_FREE_UNTIL = '';
 
 export const MEMBERSHIP = {
   monthly: { id: 'io.github.dongdongmjk.lumenib.membership.monthly', price: 3300, label: '월간' },
