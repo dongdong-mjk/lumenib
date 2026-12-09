@@ -4,7 +4,7 @@ import { icon, esc, toast, toastAction, copyText, firstCho, todayISO, fmtFull, f
 import * as B from './bible.js';
 import * as S from './store.js';
 import { Paper, tool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE, MODERN_WEBKIT, PEN_TRIM, penTrim } from './ink.js';
-import { BiblePanel, trBase, trCmp, trChipHTML, trMenuItems, pickTr, verseBodyHTML, nextVerseSel } from './biblepanel.js';
+import { BiblePanel, trBase, trCmp, trChipHTML, trMenuItems, pickTr, verseBodyHTML, nextVerseSel, absV, relV } from './biblepanel.js';
 // 역본 메뉴 (12/8): 웹 메뉴로 띄워요 (기본 역본 · 대조 역본 머리글과 부제가 있어서). 고르면 onDone()
 function openTrMenu(anchor, onDone) { openMenu(anchor, trMenuItems(), (id) => { if (pickTr(id)) { track('tr_' + id.replace(':', '_')); onDone(); } }); }
 import { screen as trackScreen, track, tag, isTracking, trackingPref, setTrackingPref } from './analytics.js';
@@ -77,7 +77,7 @@ const refList = (n, short = true) => (n.passages.length ? B.refsText(n.passages,
 
 async function withText(p) {
   if (p.text) return p;
-  return { ...p, text: await B.getVerses(p.book, p.ch, p.from, p.to, B.trOf(p)) };
+  return { ...p, text: await B.getRange(p, B.trOf(p)) }; // 장을 넘는 인용(toCh)이면 여러 장 (12/9)
 }
 async function fillTexts(note) {
   note.passages = await Promise.all(note.passages.map(withText));
@@ -1879,30 +1879,40 @@ function BibleScreen(arg = {}) {
     return set;
   }
   // ---------- 오른쪽 머리줄 ----------
+  // 장을 넘는 선택 (12/9 민정님): 권 안 절 차례 번호로 범위(st.span)를 두고, 지금 장에 보이는 부분이 st.sel
+  function spanParts() {
+    const s = st.span; if (!s) return [];
+    const a = relV(st.book, s.from), z = relV(st.book, s.to), out = [];
+    for (let c = a.ch; c <= z.ch; c++) out.push({ book: st.book, ch: c, from: c === a.ch ? a.v : 1, to: c === z.ch ? z.v : B.verseCount(st.book, c), tr: s.tr, ...(c > a.ch ? { join: true } : {}) });
+    return out;
+  }
   function renderHead() {
     const b = bookOf(st.book);
-    if (st.sel) {
-      const p = { book: st.book, ch: st.ch, from: st.sel.from, to: st.sel.to, tr: st.sel.tr || trBase() };
+    const parts = spanParts();
+    if (parts.length) {
+      const multi = parts.length > 1, a0 = parts[0], z0 = parts[parts.length - 1];
+      const p = multi ? { book: st.book, ch: a0.ch, from: a0.from, toCh: z0.ch, to: z0.to, tr: a0.tr } : { book: st.book, ch: a0.ch, from: a0.from, to: a0.to, tr: a0.tr };
       // 북마크는 고른 범위 그대로 묶어서 저장 (11/26 민정님 결정). 성경 탭은 추가만, 지우기는 북마크 탭에서.
       // 겹치는 범위(1-3절이 있는데 1절만)는 따로 또 저장돼요. 똑같은 범위만 이미 저장됨으로 막아요
-      const saved = !!S.findBookmark(p);
+      const saved = parts.every((q) => !!S.findBookmark({ ...q, join: undefined })); // 장을 넘으면 장마다 북마크
       headEl.innerHTML = `<div class="bt-htitle"><b>${esc(ref(p))}</b><span>선택</span></div>
         <div class="bt-hacts"><button data-a="bm"${saved ? ' disabled aria-disabled="true" title="이미 북마크했어요"' : ''}>북마크</button><button data-a="copy">복사</button><button data-a="write">노트 쓰기</button><button class="x" data-a="x" aria-label="선택 취소">${bIco('close')}</button></div>`;
-      headEl.querySelector('[data-a="x"]').addEventListener('click', () => setSel(null));
+      headEl.querySelector('[data-a="x"]').addEventListener('click', () => setSpan(null));
       headEl.querySelector('[data-a="copy"]').addEventListener('click', async () => {
         // 출처 먼저, 한 줄 띄우고 절마다 "1. 말씀" (11/26 민정님)
-        const src = p.tr === trBase() ? verses : await B.getVerses(p.book, p.ch, 1, undefined, p.tr).catch(() => verses);
-        const lines = src.filter((v) => v.n >= p.from && v.n <= p.to).map((v) => `${v.n}. ${v.t}`).join('\n');
+        const src = multi ? await B.getRange(p, p.tr).catch(() => []) : p.tr === trBase() ? verses : await B.getVerses(p.book, p.ch, 1, undefined, p.tr).catch(() => verses);
+        const lines = (multi ? src : src.filter((v) => v.n >= p.from && v.n <= p.to)).map((v) => `${v.n}. ${v.t}`).join('\n');
         const ok = await copyText(`${ref(p)}${p.tr !== B.TRANSLATION ? ' ' + B.trName(p.tr) : ''}\n\n${lines}`); // 역본은 개역한글이 아닐 때만 (필요할 때 표기)
-        track(ok ? 'bible_copy' : 'bible_copy_fail'); setSel(null);
+        track(ok ? 'bible_copy' : 'bible_copy_fail'); setSpan(null);
         const r = ref(p, true); rtoast(ok ? `${r}${objJosa(r)} 복사했어요` : '복사하지 못했어요. 다시 눌러 주세요');
       });
       headEl.querySelector('[data-a="bm"]').addEventListener('click', () => {
         if (saved) return;
-        S.addBookmark(p); track('bible_bookmark'); setSel(null);
-        rtoastAct('북마크에 저장했어요', '되돌리기', () => { S.removeBookmark(p); track('bible_bookmark_undo'); const sc = scrollEl.scrollTop; renderText().then(() => { scrollEl.scrollTop = sc; }); }); // 지우기는 북마크 탭에서 (탭은 아직)
+        const bms = parts.map(({ join, ...q }) => q).filter((q) => !S.findBookmark(q));
+        bms.forEach((q) => S.addBookmark(q)); track('bible_bookmark'); setSpan(null);
+        rtoastAct('북마크에 저장했어요', '되돌리기', () => { bms.forEach((q) => S.removeBookmark(q)); track('bible_bookmark_undo'); const sc = scrollEl.scrollTop; renderText().then(() => { scrollEl.scrollTop = sc; }); }); // 지우기는 북마크 탭에서 (탭은 아직)
       });
-      headEl.querySelector('[data-a="write"]').addEventListener('click', () => { track('bible_write_note'); go('pick', { passage: p }); });
+      headEl.querySelector('[data-a="write"]').addEventListener('click', () => { track('bible_write_note'); go('pick', multi ? { passages: parts } : { passage: p }); });
       return;
     }
     headEl.innerHTML = `<div class="bt-htitle"><b>${esc(b.name)} ${chLabel(st.book, st.ch)}</b></div><div class="bt-hacts">${trChipHTML('data-a="tr"')}<button class="aa" data-a="aa">Aa</button></div>`;
@@ -1953,18 +1963,30 @@ function BibleScreen(arg = {}) {
     }
   }
   function tapVerse(n, tr = trBase()) {
-    const next = nextVerseSel(st.sel, n); // 노트 왼쪽 성경과 같은 규칙 (12/8)
-    setSel(next && { ...next, tr: st.sel?.tr || tr });
+    const next = nextVerseSel(st.span, absV(st.book, st.ch, n)); // 노트 왼쪽 성경과 같은 규칙 (12/8) · 장을 넘어 이어 고르기 (12/9)
+    setSpan(next && { ...next, tr: st.span?.tr || tr });
   }
-  function setSel(sel) {
+  function setSpan(span) {
+    st.span = span;
+    const part = spanParts().find((q) => q.ch === st.ch);
+    setSel(part ? { from: part.from, to: part.to, tr: part.tr } : null, !!span);
+  }
+  // 다른 장으로 갈 때: 고른 범위가 그 장 마지막 절까지 닿아 있으면 다음 장에서 이어 고를 수 있게 둬요
+  function keepSpan(book, ch) {
+    const s = st.span; if (!s || book !== st.book) return false;
+    const a = relV(book, s.from), z = relV(book, s.to);
+    return (ch >= a.ch && ch <= z.ch) || (ch === z.ch + 1 && z.v === B.verseCount(book, z.ch));
+  }
+  function setSel(sel, keep = false) {
     st.sel = sel;
+    if (!sel && !keep) st.span = null;
     // 고른 표시만 바꿔요 (목록을 다시 만들지 않아 스크롤이 그대로)
     colEl.querySelectorAll('.bt-v').forEach((v) => {
       const n = +v.dataset.n, inS = !!sel && n >= sel.from && n <= sel.to;
       v.classList.toggle('sel', inS); v.classList.toggle('first', inS && n === sel.from); v.classList.toggle('last', inS && n === sel.to);
     });
     renderHead();
-    if (!sel) { const sc = scrollEl.scrollTop; renderText().then(() => { scrollEl.scrollTop = sc; }); } // 북마크 표시 반영
+    if (!sel && !keep) { const sc = scrollEl.scrollTop; renderText().then(() => { scrollEl.scrollTop = sc; }); } // 북마크 표시 반영
   }
 
   // ---------- 장 끝 (읽기 전 · 방금 읽음 · 이미 읽은 장 · 권을 다 읽음) ----------
@@ -2016,7 +2038,9 @@ function BibleScreen(arg = {}) {
   }
   function openChapter(book, ch, verse = 1) {
     if (book !== st.book || ch !== st.ch) { st.justRead = null; st.notesOpen = false; }
-    st.book = book; st.ch = ch; st.sel = null; st.scrollTo = verse; st.bookMarked = true;
+    if (!keepSpan(book, ch)) st.span = null;
+    st.book = book; st.ch = ch; st.scrollTo = verse; st.bookMarked = true;
+    { const part = spanParts().find((q) => q.ch === ch); st.sel = part ? { from: part.from, to: part.to, tr: part.tr } : null; }
     saveLoc(verse);
     renderLeft(); renderHead(); renderText();
   }
@@ -2208,10 +2232,11 @@ function openLogin() {
 // T2 · T3 본문 고르기
 // =========================================================
 function Pick(arg = {}) {
+  if (arg.passages?.length && !arg.passage) arg = { ...arg, passage: arg.passages[0] }; // 성경 탭에서 장을 넘겨 고른 본문 (12/9)
   // 성경 탭 "노트 쓰기": 고른 구절을 본문으로 정해서 열어요 (정책 14)
   // 돌아갈 곳: 성경 탭 "노트 쓰기"면 성경, 노트 탭 펜 버튼이면 노트 목록, 그 밖엔 홈 (11/26)
   const backTo = arg.back || (arg.passage ? 'bible' : 'home');
-  const st = { info: { date: todayISO(), title: '', preacher: '' }, infoOpen: true, passages: arg.passage ? [arg.passage] : [], paper: PAPERS.some((p) => p[0] === S.settings.lastPaper) ? S.settings.lastPaper : 'lined' }; // 마지막에 고른 종이로 시작
+  const st = { info: { date: todayISO(), title: '', preacher: '' }, infoOpen: true, passages: arg.passages?.length ? arg.passages.map((p) => ({ ...p })) : arg.passage ? [arg.passage] : [], paper: PAPERS.some((p) => p[0] === S.settings.lastPaper) ? S.settings.lastPaper : 'lined' }; // 마지막에 고른 종이로 시작
   app.innerHTML = `<div class="screen">
     <header class="topbar"><div class="left"><button class="pill-back" data-act="home" data-glass="pick-back" data-glass-icon="cl" data-glass-iw="9" data-glass-ih="18">${bIco('cl')}${({ home: '홈', bible: '성경', notes: '노트' })[backTo]}</button></div>
       <div class="title">오늘 설교 기록하기</div><div class="right"></div></header>
@@ -2289,7 +2314,7 @@ function Pick(arg = {}) {
       <div class="pick-body">
         ${B.groupRefs(texts).map((g) => { const i0 = texts.indexOf(g[0]); return `<div class="pick-ref">${esc(B.groupText(g))} <button class="x-btn" data-rm="${i0}" data-rmn="${g.length}" aria-label="빼기">${icon.x.replace('width="24" height="24"', 'width="14" height="14"')}</button></div>
           <div class="pick-verses">${g.map((p, k) => p.text.map((v, j) => `<div><span class="vn">${k && !j ? `${p.ch}:${v.n}` : v.n}</span><span class="vt">${esc(v.t)}</span></div>`).join('')).join('')}</div>`; }).join('<div style="height:16px"></div>')}
-        ${bp.selection ? `<div><button class="pick-addmore" data-act="addmore">${icon.plus.replace('width="24" height="24"', 'width="16" height="16"')}본문 추가</button></div>` : ''}
+        ${bp.selections.length ? `<div><button class="pick-addmore" data-act="addmore">${icon.plus.replace('width="24" height="24"', 'width="16" height="16"')}본문 추가</button></div>` : ''}
         ${others.length ? `<div class="pick-sub">이 본문이 포함된 노트 ${others.length}개</div>
           <div class="note-cards">${others.map((n) => `<button class="note-card" data-old="${n.id}"><div class="meta num">${fmtShort(n.date)} · ${esc(refList(n))} · ${esc(n.preacher || '')}</div><div class="ttl">${esc(n.title || '제목 없음')} →</div></button>`).join('')}</div>` : ''}
       </div>
@@ -2658,6 +2683,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   // ----- 왼쪽 성경 -----
   const bp = new BiblePanel(leftEl, {
     mode: 'note',
+    crossChapter: true, // 장을 넘는 선택 (12/9 민정님): 본문 넣기 · 본문 편집 · 인용 넣기 · 끌기
     viewStyle: bibleViewStyle,
     onAa: () => openViewSheet(() => bp.applyView()),
     // 노트 왼쪽에도 역본 칩 (피그마 1040:45783 T4 · 12/8 민정님: 2차 수정 때 잘못 빼서 다시 넣음). 넣은 블록 역본은 블록 제목 옆에서 따로 바꿔요
@@ -3393,7 +3419,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       onChange: (info) => { S.touch(n); flashSaved(); if (n === main && info?.structure) bp.render({ keepScroll: true }); },
       onHistory: () => renderToolbar(),
       onLayout: () => sendInkConfig(),
-      onPassageEdit: (i, btn) => passageMenu(i, btn),
+      onPassageEdit: (i, btn, n) => passageMenu(i, btn, n),
       onPassageOpen: (p) => openCiteInBible(p),
       onCiteOpen: (c) => openCiteInBible(c),
       onBlockTr: (t, btn) => blockTrMenu(t, btn),
@@ -3463,8 +3489,9 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   function openCiteInBible(c) {
     track('cite_open_in_bible');
     if (!ns.leftOpen) app.querySelector('[data-act="side"]')?.click(); // 성경 패널이 접혀 있으면 펼쳐요
+    const multi = c.toCh && c.toCh !== c.ch; // 장을 넘는 본문·인용은 첫 장으로 가서 그 장 끝까지 깜빡여요
     bp.setLocation(c.book, c.ch, null, c.from);
-    requestAnimationFrame(() => bp.flash(c.from, c.to));
+    requestAnimationFrame(() => bp.flash(c.from, multi ? B.verseCount(c.book, c.ch) : c.to));
   }
 
   // ----- 본문 편집 (12/4 피그마 '노트 쓰기 · 본문 바꾸기' 아래 줄 A~D) -----
@@ -3472,7 +3499,8 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   // 바꾸기·추가 중엔 종이에 점선 미리 보기, 왼쪽 아래 [취소] [적용]. 펜 도구는 흐리게 막아요. 적용하면 되돌리기 토스트
   const josaRo = (t) => /[036]$/.test(t) ? '으로' : '로'; // 숫자로 끝나는 구절: 삼·육·영(십)은 '으로'
   const josaEul = (t) => /[013678]$/.test(t) ? '을' : '를'; // 일·삼·육·칠·팔·영(십)은 받침 → '을'
-  function passageMenu(i, anchor) {
+  // n: 장을 넘는 본문 묶음이면 묶인 본문 수 (12/9) — 범위 바꾸기 · 추가 · 삭제를 묶음째로
+  function passageMenu(i, anchor, n = 1) {
     if (pe || ns.active !== main.id || !main.passages[i]) return;
     track('passage_edit_menu');
     openMenu(anchor, [
@@ -3480,7 +3508,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       { id: 'add', title: '다른 본문 추가', icon: 'plus' },
       { divider: true },
       { id: 'del', title: '본문 삭제' },
-    ], (id) => (id === 'del' ? deletePassage(i) : startPassageEdit(i, id)));
+    ], (id) => (id === 'del' ? deletePassage(i, n) : startPassageEdit(i, id, n)));
     sendInkConfig(); // 메뉴 자리는 앱 글씨 판에서 비워요
   }
   // 본문·인용 블록의 역본 바꾸기 (12/8 민정님): 메뉴에서 고르면 그 블록만 바꿔요. 블록 위에 글씨가 있으면 한 번 묻고, 바꾼 뒤엔 되돌리기
@@ -3488,16 +3516,18 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     const paper = ns.paper;
     if (!paper || paper.readonly || pe) return;
     const blk = t.kind === 'cite' ? t.c : paper.note.passages[t.i];
+    const grp = t.kind === 'cite' ? [] : paper.note.passages.slice(t.i, t.i + (t.n || 1)); // 장을 넘는 본문 묶음은 같이 바꿔요
     if (!blk) return;
     const cur = B.trOf(blk);
     track('block_tr_menu');
     openMenu(anchor, B.TR_IDS.map((id) => ({ id, title: B.TR[id].name, sub: B.TR[id].sub, on: id === cur })), (id) => {
       if (id === cur) return;
       const go = async () => {
-        const text = await B.getVerses(blk.book, blk.ch, blk.from, blk.to, id).catch(() => null);
-        if (!text?.length || ns.paper !== paper) { if (!text?.length) toast('본문을 불러오지 못했어요. 잠시 뒤 다시 해 주세요'); return; }
+        const texts = t.kind === 'cite' ? [await B.getRange(blk, id).catch(() => null)] : await Promise.all(grp.map((p) => B.getVerses(p.book, p.ch, p.from, p.to, id).catch(() => null)));
+        const text = texts[0];
+        if (texts.some((x) => !x?.length) || ns.paper !== paper) { if (texts.some((x) => !x?.length)) toast('본문을 불러오지 못했어요. 잠시 뒤 다시 해 주세요'); return; }
         if (t.kind === 'cite') { if (!paper.note.citations.includes(blk)) return; paper.setCiteTr(blk, id, text); }
-        else { const i = paper.note.passages.indexOf(blk); if (i < 0) return; paper.setPassageTr(i, id, text); }
+        else { const i = paper.note.passages.indexOf(blk); if (i < 0) return; if (grp.length > 1) paper.setPassagesTr(i, id, texts); else paper.setPassageTr(i, id, text); }
         track('block_tr_' + id);
         renderToolbar();
         if (paper.note === main) bp.render({ keepScroll: true });
@@ -3511,21 +3541,23 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   function undoToast(msg) {
     toastAction(msg, '되돌리기', () => { if (ns.paper && ns.active === main.id) { ns.paper.undo(); bp.render({ keepScroll: true }); renderToolbar(); } });
   }
-  function deletePassage(i) {
+  function deletePassage(i, n = 1) {
     const p = main.passages[i]; if (!p) return;
     track('passage_delete');
-    ns.paper.setPassages(main.passages.filter((_, k) => k !== i));
-    const r = B.refText(p, true);
+    const r = n > 1 ? B.groupText(main.passages.slice(i, i + n), true) : B.refText(p, true);
+    ns.paper.setPassages(main.passages.filter((_, k) => k < i || k >= i + n));
     undoToast(`${r}${josaEul(r)} 본문에서 뺐어요`);
   }
-  function startPassageEdit(i, mode) {
+  function startPassageEdit(i, mode, n = 1) {
     if (pe || ns.active !== main.id) return;
     const cur = main.passages[i]; if (!cur) return;
     track(mode === 'range' ? 'passage_range_open' : 'passage_add_open');
-    pe = { mode, i, orig: main.passages.map((p) => ({ ...p })) };
+    pe = { mode, i, n, orig: main.passages.map((p) => ({ ...p })) };
     app.querySelector('.screen')?.classList.add('pe-mode');
     // 범위 바꾸기: 그 본문 장으로 가서 지금 범위가 골라진 채 (마지막 절이 보이게). 추가: 왼쪽은 지금 자리 그대로, 아무것도 안 고름
-    if (mode === 'range') bp.setLocation(cur.book, cur.ch, { from: cur.from, to: cur.to }, cur.to, true);
+    const last = main.passages[i + n - 1];
+    if (mode === 'range' && n > 1) bp.setRange({ book: cur.book, ch: cur.ch, from: cur.from, toCh: last.ch, to: last.to, tr: cur.tr });
+    else if (mode === 'range') bp.setLocation(cur.book, cur.ch, { from: cur.from, to: cur.to }, cur.to, true);
     else bp.clearSel();
     bp.renderFloat();
     drawPE();
@@ -3541,27 +3573,27 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   let peSeq = 0;
   async function drawPE() {
     if (!pe) return;
-    const seq = ++peSeq, sel = bp.selection;
-    const pend = sel ? await withText(sel) : null;
+    const seq = ++peSeq, sel = bp.combined;
+    const pend = sel ? await Promise.all(B.splitRange(sel).map(withText)) : null; // 장을 넘으면 장마다 (12/9)
     if (!pe || seq !== peSeq) return; // 그 사이 또 바뀌었으면 마지막 것만
-    const items = pe.orig.map((p) => ({ p }));
-    if (pe.mode === 'range') items[pe.i] = { p: pend || pe.orig[pe.i], dash: true };
-    else items.splice(pe.i + 1, 0, pend ? { p: pend, dash: true } : { slot: true });
+    const items = pe.orig.map((p) => ({ p })), n = pe.n || 1;
+    if (pe.mode === 'range') items.splice(pe.i, n, ...(pend || pe.orig.slice(pe.i, pe.i + n)).map((p) => ({ p, dash: true })));
+    else items.splice(pe.i + n, 0, ...(pend ? pend.map((p) => ({ p, dash: true })) : [{ slot: true }]));
     ns.paper?.passageEditor({ items });
   }
   async function endPassageEdit(apply) {
     if (!pe) return;
-    const sel = apply ? bp.selection : null;
+    const sel = apply ? bp.combined : null;
     if (apply && !sel) return;
-    const np = sel ? await withText(sel) : null;
+    const nps = sel ? await Promise.all(B.splitRange(sel).map(withText)) : null, np = sel ? { ...sel } : null;
     if (!pe) return;
-    const { mode, i, orig } = pe;
+    const { mode, i, orig } = pe, n = pe.n || 1;
     pe = null;
     ns.paper?.passageEditor(null);
     app.querySelector('.screen')?.classList.remove('pe-mode');
     if (np && ns.paper) {
       const list = orig.map((p) => ({ ...p }));
-      if (mode === 'range') list[i] = np; else list.splice(i + 1, 0, np);
+      if (mode === 'range') list.splice(i, n, ...nps); else list.splice(i + n, 0, ...nps);
       const key = (l) => JSON.stringify(l.map((p) => [p.book, p.ch, p.from, p.to]));
       if (key(list) !== key(main.passages)) {
         ns.paper.setPassages(list);
@@ -3570,7 +3602,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
         else { track('passage_add_done'); undoToast(`${full}${josaEul(full)} 본문에 추가했어요`); } // 추가한 본문 주황 깜빡임은 뺐어요 (12/4 민정님)
       }
     }
-    bp.sel = null; // 바꾸는 동안 골라 둔 구절은 풀어요
+    bp.sel = null; bp.span = null; // 바꾸는 동안 골라 둔 구절은 풀어요
     bp.render({ keepScroll: true });
     syncTopBar(); sendInkConfig(); renderToolbar();
   }
@@ -3579,18 +3611,18 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   async function ensureMainTab() { if (ns.active !== main.id) await switchTab(main.id); }
   async function setPassage(sel, silent) {
     await ensureMainTab();
-    const p = await withText(sel);
-    ns.paper.setPassage(p);
+    const parts = await Promise.all(B.splitRange(sel).map(withText)), p = { ...sel };
+    if (parts.length > 1) ns.paper.setPassages(parts); else ns.paper.setPassage(parts[0]); // 장을 넘으면 장마다 본문, 화면엔 한 칸 (12/9)
     track('passage_set_in_note');
-    bp.sel = null; bp.render({ keepScroll: true });
+    bp.sel = null; bp.span = null; bp.render({ keepScroll: true });
     if (!silent) toast(`${B.refText(p, true)}을 오늘 본문으로 넣었어요`);
   }
   async function insertCite(sel, at) {
     await ensureMainTab();
     const c = await withText(sel);
-    ns.paper.insertCitation({ book: c.book, ch: c.ch, from: c.from, to: c.to, tr: B.trOf(c), text: c.text }, at);
+    ns.paper.insertCitation({ book: c.book, ch: c.ch, from: c.from, to: c.to, ...(c.toCh && c.toCh !== c.ch ? { toCh: c.toCh } : {}), tr: B.trOf(c), text: c.text }, at); // 장을 넘는 인용은 한 상자 (toCh)
     track(at ? 'task3_cite_drag' : 'task3_cite_button');
-    bp.sel = null; bp.render({ keepScroll: true });
+    bp.sel = null; bp.span = null; bp.render({ keepScroll: true });
   }
 
   function dragHandlers() {
@@ -3672,7 +3704,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       cands.push({ p: s ? { book: bp.book, ch: bp.ch, ...s } : { book: bp.book, ch: bp.ch, from: 1, to: B.verseCount(bp.book, bp.ch) }, why: '지금 보고 있는 곳' });
     }
     main.citations.forEach((c) => {
-      const p = { book: c.book, ch: c.ch, from: c.from, to: c.to };
+      const p = { book: c.book, ch: c.ch, from: c.from, to: c.to, ...(c.toCh ? { toCh: c.toCh } : {}) };
       if (!cands.some((x) => B.refText(x.p) === B.refText(p))) cands.push({ p, why: '노트에 인용한 구절' });
     });
     let pick = cands.length ? 0 : -1;

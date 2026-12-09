@@ -67,12 +67,30 @@ export function refText(p, short = false) {
   const b = book(p.book);
   const name = short ? b.abbr : b.name;
   if (!p.from) return `${name} ${p.ch}장`;
+  if (p.toCh && p.toCh !== p.ch) return `${name} ${p.ch}:${p.from}-${p.toCh}:${p.to}`; // 장을 넘는 인용 (12/9)
   return `${name} ${p.ch}:${p.from}${p.to && p.to !== p.from ? '-' + p.to : ''}`;
 }
 
 // 장을 넘는 본문 (12/9 민정님: 말라기 2:10~3:1): 노트에는 장마다 한 본문으로 들어가요(2:10-17, 3:1).
 // 앞 본문이 그 장 끝 절까지이고 뒤 본문이 다음 장 1절부터면 한 덩어리로 묶어 '말라기 2:10-3:1'로 보여 줘요
-export const continues = (a, b) => !!(a && b && a.book === b.book && b.ch === a.ch + 1 && a.from && b.from === 1 && (a.to || a.from) === verseCount(a.book, a.ch) && (a.tr || '') === (b.tr || ''));
+// 묶음은 장을 넘겨 이어 고른 본문(뒤 본문에 join 표시)만이에요. 예전 노트에 따로 넣은 두 본문은 그대로 두 칸 (손글씨 자리가 안 바뀌게)
+export const continues = (a, b) => !!(a && b && b.join && a.book === b.book && b.ch === a.ch + 1 && a.from && b.from === 1 && (a.to || a.from) === verseCount(a.book, a.ch) && (a.tr || '') === (b.tr || ''));
+// 장을 넘는 범위(toCh가 있는 인용 · 고른 범위)를 장마다 나눠요. 뒤 장에는 join 표시
+export function splitRange(p) {
+  if (!p.toCh || p.toCh === p.ch) { const { toCh, ...r } = p; return [r]; }
+  const { toCh, ...base } = p, out = [];
+  for (let c = p.ch; c <= toCh; c++) out.push({ ...base, ch: c, from: c === p.ch ? p.from : 1, to: c === toCh ? p.to : verseCount(p.book, c), ...(c > p.ch ? { join: true } : {}) });
+  return out;
+}
+// 여러 장 범위의 구절 (뒤 장 첫 절 번호는 '3:1'처럼)
+export async function getRange(p, tr) {
+  const parts = splitRange(p), out = [];
+  for (const [k, q] of parts.entries()) {
+    const vs = await getVerses(q.book, q.ch, q.from, q.to, tr);
+    vs.forEach((v, j) => out.push(k && !j ? { ...v, n: `${q.ch}:${v.n}` } : v));
+  }
+  return out;
+}
 export function groupRefs(ps) {
   const out = [];
   ps.forEach((p, i) => { const g = out[out.length - 1]; if (g && continues(ps[i - 1], p)) g.push(p); else out.push([p]); });

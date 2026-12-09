@@ -38,8 +38,8 @@ export function nextVerseSel(s, n) {
   return { from: s.from, to: n };
 }
 // 장을 넘는 선택 (12/9 민정님): 권 안에서 절에 차례 번호를 매겨(1장 1절 = 1) 한 범위로 다뤄요. 누르기 규칙은 nextVerseSel 그대로
-const absV = (b, c, v) => { let n = v; for (let i = 1; i < c; i++) n += B.verseCount(b, i); return n; };
-function relV(b, n) { let c = 1; while (c < B.chapterCount(b) && n > B.verseCount(b, c)) { n -= B.verseCount(b, c); c++; } return { ch: c, v: n }; }
+export const absV = (b, c, v) => { let n = v; for (let i = 1; i < c; i++) n += B.verseCount(b, i); return n; };
+export function relV(b, n) { let c = 1; while (c < B.chapterCount(b) && n > B.verseCount(b, c)) { n -= B.verseCount(b, c); c++; } return { ch: c, v: n }; }
 export const verseBodyHTML = (t, c) => `<span class="vb"><span class="vt">${esc(t)}</span>${c ? `<span class="vc">${esc(c)}</span>` : ''}</span>`;
 
 
@@ -110,8 +110,26 @@ export class BiblePanel {
     const s = this.span;
     if (!this.o.crossChapter || !s) return this.selection ? [this.selection] : [];
     const a = relV(s.book, s.from), z = relV(s.book, s.to), out = [];
-    for (let c = a.ch; c <= z.ch; c++) out.push({ book: s.book, ch: c, from: c === a.ch ? a.v : 1, to: c === z.ch ? z.v : B.verseCount(s.book, c), tr: s.tr });
+    for (let c = a.ch; c <= z.ch; c++) out.push({ book: s.book, ch: c, from: c === a.ch ? a.v : 1, to: c === z.ch ? z.v : B.verseCount(s.book, c), tr: s.tr, ...(c > a.ch ? { join: true } : {}) });
     return out;
+  }
+  // 고른 범위 하나로 (장을 넘으면 toCh): 아래 막대 · 노트에 넣기 · 끌기에서 써요
+  get combined() {
+    if (!this.o.crossChapter) return this.selection;
+    const ps = this.selections; if (!ps.length) return null;
+    if (ps.length === 1) { const { join, ...p } = ps[0]; return p; }
+    const a = ps[0], z = ps[ps.length - 1];
+    return { book: a.book, ch: a.ch, from: a.from, toCh: z.ch, to: z.to, tr: a.tr };
+  }
+  // 장을 넘는 범위를 골라 둔 채로 열기 (본문 범위 바꾸기). 보이는 곳은 마지막 장
+  setRange(p, scrollEnd = true) {
+    const z = p.toCh || p.ch;
+    this.book = p.book; this.ch = z; this.view = 'verses'; this.picked = true;
+    this.span = { book: p.book, from: absV(p.book, p.ch, p.from), to: absV(p.book, z, p.to), tr: p.tr || trBase() };
+    this.syncSpan();
+    this._scrollEnd = scrollEnd;
+    this.render({ scrollTo: p.to });
+    this.o.onChange?.();
   }
   // 지금 장에 보이는 부분(this.sel)을 범위(this.span)에서 다시 계산해요
   syncSpan() {
@@ -303,7 +321,7 @@ export class BiblePanel {
   renderFloat() {
     const f = this.el.querySelector('.bp-float');
     if (!f) return;
-    const sel = this.selection;
+    const sel = this.combined; // 장을 넘는 범위면 하나로 (말 2:10-3:1)
     // 아래 막대 (12/8 민정님 통일): 늘 바탕을 깐 막대 = 안내 문장 + 버튼.
     //  · 본문 바꾸기 모드: [취소] [적용]   · 구절만 고르는 화면: [선택 해제] 한 개 (예전 왼쪽 X만)
     //  · 노트에 넣기 등: [취소] [버튼] (예전 바탕 없는 X + 버튼)
@@ -408,7 +426,7 @@ export class BiblePanel {
         if (Math.hypot(dx, dy) < 8) return;
         drag.mode = dy > dx * 1.7 || this.o.onDrag.enabled?.() === false ? 'scroll' : 'drag'; // 거의 세로일 때만 스크롤. 끌기를 꺼 둔 때(본문 편집 중)는 늘 스크롤
         suppressClick = true;
-        if (drag.mode === 'drag') { body._dragging = true; this.o.onDrag.start?.(this.selection); }
+        if (drag.mode === 'drag') { body._dragging = true; this.o.onDrag.start?.(this.combined); }
       }
       if (drag.mode === 'scroll') { // 고른 구절은 touch-action: none 이라 막을 필요 없어요
         const dt = Math.max(1, e.timeStamp - drag.lt);
@@ -418,7 +436,7 @@ export class BiblePanel {
         return;
       }
       drag.lx = e.clientX; drag.ly2 = e.clientY;
-      this.o.onDrag.move(e.clientX, e.clientY, this.selection);
+      this.o.onDrag.move(e.clientX, e.clientY, this.combined);
     };
     // 터치 번호를 기억해 두고(포인터가 끊길 때 이어 받기), 포인터가 끊긴 뒤엔 터치로 끌기를 이어가요
     const tOf = (e) => drag && [...e.changedTouches].find((t) => t.identifier === drag.touchId);
@@ -433,7 +451,7 @@ export class BiblePanel {
       const t = drag?.viaTouch && tOf(e); if (!t) return;
       clearTimeout(drag.tmo); drag.tmo = null;
       drag.lx = t.clientX; drag.ly2 = t.clientY;
-      this.o.onDrag.move(t.clientX, t.clientY, this.selection);
+      this.o.onDrag.move(t.clientX, t.clientY, this.combined);
     };
     const tEnd = (e) => { const t = drag?.viaTouch && tOf(e); if (t) finish({ clientX: t.clientX, clientY: t.clientY }); };
     const tCancel = (e) => { if (drag?.viaTouch && tOf(e)) finish(null); };
@@ -456,7 +474,7 @@ export class BiblePanel {
       if (!d) return;
       clearTimeout(d.tmo);
       if (d.mode) setTimeout(() => (suppressClick = false), 300);
-      if (d.mode === 'drag') this.o.onDrag.drop(e ? e.clientX : null, e ? e.clientY : null, this.selection);
+      if (d.mode === 'drag') this.o.onDrag.drop(e ? e.clientX : null, e ? e.clientY : null, this.combined);
       if (d.mode === 'scroll' && Math.abs(d.vy) > 0.05) {
         // 손을 떼면 미끄러지듯 조금 더 스크롤
         let v = d.vy * 16, last = performance.now();

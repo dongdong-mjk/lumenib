@@ -368,7 +368,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       const m1 = msgs.filter((m) => m.action === 'notePage').pop();
       if (!m1 || m1.ids.length !== total) return '고른 글씨가 앱 판에서 빠져요 (웹이 따로 그리면 형광펜 겹친 곳 색이 달라져요) ' + (m1 && m1.ids.length) + '/' + total;
       sel.ex = true; msgs.length = 0;
-      P.nativeSync(pg); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))));
+      P.nativeSync(pg); await new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))); setTimeout(r, 400); }); // 숨은 창은 rAF가 멈춰요
       const m2 = msgs.filter((m) => m.action === 'notePage').pop();
       if (!m2 || m2.ids.length !== total - sel.set.size) return '옛 앱에서 옮길 때 고른 글씨를 판에서 안 빼요';
       sel.ex = false;
@@ -2276,7 +2276,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
 
   await check('헤더 막과 콘텐츠 막을 같은 순간에(12/8): 앱 헤더 막은 웹 막이 화면에 나온 뒤에 알리고 웹 막도 그때 흐려지기 시작 · 닫힐 때도 웹 막이 흐려지기 시작한 뒤', async () => {
     const hs = window.webkit.messageHandlers, nat0 = hs.lumenibNative, d0 = window.__lumenibDim, sent = [];
-    const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+    const frame = () => new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 100); });
     hs.lumenibNative = { postMessage: (m) => { if (m.action === 'topBar') sent.push({ m, pre: document.querySelectorAll('.dim.pre').length, out: document.querySelectorAll('.dim.out').length }); } };
     window.__lumenibDim = true;
     try {
@@ -2795,6 +2795,65 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     } finally {
       window.__lumenibGo?.('home'); await wait(400);
       made.forEach((id) => S.deleteNote(id));
+    }
+  });
+  await check('장을 넘는 본문 · 노트와 성경 탭(12/9): 노트 왼쪽에서 장을 넘겨 본문 넣기 → 한 칸(제목 하나 · 2:10-3:1) · 인용도 한 상자 · 예전에 따로 넣은 두 본문은 두 칸 그대로 · 성경 탭 이어 고르기 → 북마크 장마다 · 노트 쓰기', async () => {
+    const W = wait, ids = [], bms = [];
+    try {
+      // 노트 왼쪽 성경
+      const nid = S.newNote({ date: '2026-12-09', title: '장 넘김 점검', passages: [] }).id; ids.push(nid);
+      window.__lumenibGo?.('note', { noteId: nid, start: { book: 39, ch: 2, verse: 10 } }); await W(1500);
+      const tapL = async (n) => { $(`.bible-panel .verse[data-n="${n}"]`)?.click(); await W(250); };
+      await tapL(10); await tapL(17);
+      $('.bible-panel .bp-body [data-ch="3"]')?.click(); await W(700);
+      if (!$('.bp-bar')) return '노트 왼쪽: 장 끝까지 고르고 다음 장으로 가니 선택이 풀려요';
+      await tapL(1);
+      const ins = $$('.bp-bar-ok').find((b) => /본문으로 넣기/.test(b.textContent));
+      if (!ins || !/말 2:10-3:1/.test(ins.textContent)) return '노트 왼쪽 단추가 말 2:10-3:1이 아니에요: ' + ins?.textContent;
+      ins.click(); await W(1800);
+      const ps = S.getNote(nid).passages;
+      if (ps.length !== 2 || !ps[1].join || ps[0].to !== 17 || ps[1].ch !== 3) return '노트 본문이 장마다(뒤는 이어짐 표시) 안 들어갔어요: ' + JSON.stringify(ps.map((p) => [p.ch, p.from, p.to, !!p.join]));
+      const hs = $$('.passage-block h4');
+      if (hs.length !== 1 || !/말라기 2:10-3:1/.test(hs[0].textContent)) return '이어진 본문이 한 칸(제목 하나)이 아니에요: ' + hs.map((h) => h.textContent).join('|');
+      if ($$('.passage-block .passage-verses').length !== 2 || !$('.passage-block .pv-join') || !$$('.passage-block .vn').some((v) => v.textContent === '3:1')) return '한 칸 안에 이어진 장이 안 붙어요';
+      if ($$('.pb-edit').length !== 1 || $$('.pb-trb').length !== 1) return '한 칸인데 본문 편집·역본 단추가 둘이에요';
+      if (!/말라기 2:10-3:1/.test($('.pb-ref')?.textContent || '')) return '본문 제목 단추가 묶음이 아니에요';
+      // 인용도 장을 넘겨 한 상자로
+      window.__lumenibGo?.('note', { noteId: nid, start: { book: 39, ch: 2, verse: 16 } }); await W(1500);
+      await tapL(16); await tapL(17);
+      $('.bible-panel .bp-body [data-ch="3"]')?.click(); await W(700);
+      await tapL(2);
+      const put = $$('.bp-bar-ok').find((b) => /노트에 넣기/.test(b.textContent));
+      if (!put || !/말 2:16-3:2/.test(put.textContent)) return '인용 단추가 말 2:16-3:2가 아니에요: ' + put?.textContent;
+      put.click(); await W(1500);
+      const c = S.getNote(nid).citations.slice(-1)[0];
+      if (!c || c.ch !== 2 || c.toCh !== 3 || c.to !== 2) return '장을 넘는 인용이 한 상자(toCh)로 안 들어갔어요';
+      const cb = $$('.cite-block').slice(-1)[0];
+      if (!/말라기 2:16-3:2/.test(cb?.querySelector('h5')?.textContent || '') || !$$('.vn', cb).some((v) => v.textContent === '3:1')) return '인용 상자 제목·장 표시가 달라요';
+      // 예전에 따로 넣은 두 본문(이어짐 표시 없음)은 두 칸 그대로 (손글씨 자리가 안 바뀌게)
+      const old = S.newNote({ date: '2026-12-09', title: '두 칸 점검', passages: [{ book: 39, ch: 2, from: 10, to: 17 }, { book: 39, ch: 3, from: 1, to: 1 }] }).id; ids.push(old);
+      window.__lumenibGo?.('note', { noteId: old }); await W(1500);
+      if ($$('.passage-block h4').length !== 2) return '예전에 따로 넣은 두 본문이 한 칸으로 묶였어요';
+      // 성경 탭
+      window.__lumenibGo?.('bible', { book: 39, ch: 2 }); await W(800);
+      $('.bt-v[data-n="10"]').click(); await W(100); $('.bt-v[data-n="17"]').click(); await W(100);
+      $$('.bt-nav > button').find((b) => /3장/.test(b.textContent))?.click(); await W(800);
+      if (!/말라기 2:10-17/.test($('.bt-htitle')?.textContent || '')) return '성경 탭: 장 끝까지 고르고 다음 장으로 가니 선택이 풀려요: ' + $('.bt-htitle')?.textContent;
+      $('.bt-v[data-n="1"]').click(); await W(150);
+      if (!/말라기 2:10-3:1/.test($('.bt-htitle')?.textContent || '')) return '성경 탭: 다음 장 1절이 이어 붙지 않아요: ' + $('.bt-htitle')?.textContent;
+      const n0 = S.bookmarks().length;
+      $('[data-a="bm"]').click(); await W(300);
+      const nb = S.bookmarks().filter((b) => b.book === 39 && ((b.ch === 2 && b.from === 10 && b.to === 17) || (b.ch === 3 && b.from === 1 && b.to === 1)));
+      bms.push(...nb);
+      if (S.bookmarks().length !== n0 + 2 || nb.length !== 2) return '성경 탭: 북마크가 장마다 두 개로 안 생겨요';
+      $('.bt-v[data-n="1"]').click(); await W(150);
+      $('[data-a="write"]').click(); await W(900);
+      if (!/말라기 2:10-3:1|말라기 3:1/.test($('.pick-ref')?.textContent || '')) return '성경 탭 노트 쓰기 본문이 달라요: ' + $('.pick-ref')?.textContent;
+      return true;
+    } finally {
+      bms.forEach((b) => S.removeBookmark(b));
+      window.__lumenibGo?.('home'); await wait(400);
+      ids.forEach((id) => S.deleteNote(id));
     }
   });
   await check('온보딩: 5장(환영 · 필기 · 인용 끌어오기 · 예전 노트 · 보관) · 건너뛰기 · 동의해야 로그인 버튼', async () => {
