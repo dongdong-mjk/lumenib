@@ -73,7 +73,7 @@ export class Paper {
     this.readonly = !!opts.readonly;
     // 아이패드 앱: 글씨는 앱이 처음부터 끝까지 그려요 (쓸 때와 뗄 때 똑같게, 11/24). 웹은 저장·지우개·올가미 계산만
     // iPadOS 18 이하(웹 엔진이 옛것)에서는 앱 글씨 판에 획이 안 보이고 사라졌어요 (12/1 테스터 제보, 26·27은 정상). 그 기기는 예전처럼 웹이 그려요
-    this.nativeCanvas = !this.readonly && !!window.webkit?.messageHandlers?.lumenibCanvas && MODERN_WEBKIT; // 이 통로는 글씨 판을 가진 새 앱에만 있어요
+    this.nativeCanvas = this._nativeAtStart = !this.readonly && !!window.webkit?.messageHandlers?.lumenibCanvas && MODERN_WEBKIT; // 이 통로는 글씨 판을 가진 새 앱에만 있어요
     // 인용을 끌 때 같이 가는 글씨를 앱이 직접 옮기는 새 앱(11/25~). 옛 빌드는 웹이 따로 그린 판으로 옮겨요
     this.nativeSelX = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibSelXform; // 고른 글씨를 앱 판 안에서 옮겨요 (새 빌드)
     this.nativeLasso = this.nativeCanvas && !!window.webkit?.messageHandlers?.lumenibLasso; // 올가미 메뉴를 앱이 글씨 판 위에 그려요 (새 빌드)
@@ -164,6 +164,7 @@ export class Paper {
       }
     };
     this._onScroll = () => {
+      this.bgWinCheck();
       if (this.pages?.[0]?.tiles?.some((q) => q.dirty)) this.flushPages(); // 아직 안 그린 조각이 보이면 바로 그려요
       cancelAnimationFrame(this._sbRaf); this._sbRaf = requestAnimationFrame(() => this.updateBars());
       if (this.lassoMenu) this.positionLassoMenu(); // 선택 메뉴는 스크롤과 같이 바로 (화면 밖으로 밀려나지 않게)
@@ -176,6 +177,7 @@ export class Paper {
   }
 
   destroy() {
+    this._bounceStop?.(); this._bounceDone = this._bounceStop = null;
     if (this.nativeCanvas) window.webkit.messageHandlers.lumenibCanvas.postMessage({ action: 'noteClear' });
     this._ro.disconnect();
     cancelAnimationFrame(this._flushRaf);
@@ -189,7 +191,17 @@ export class Paper {
 
   // ---------- 확대 · 축소 ----------
   // 손가락을 움직이는 동안은 CSS로만 키웠다가, 손을 떼면 그 배율로 다시 선명하게 그려요
+  // 최대 배율: 앱이 글씨를 그리면(벡터라 크게 키워도 선명) 6배, 웹만이면 3배 (웹 캔버스는 크게 키우면 흐려져요)
+  maxZoom() { return this._nativeAtStart ? 6 : 3; }
+  // 최대·최소를 넘겨 벌리면 끈끈하게 조금 더 커졌다가(고무줄), 손을 떼면 부드럽게 돌아와요 (12/9 굿노트처럼)
+  rubberZoom(Z) {
+    const M = this.maxZoom();
+    if (Z > M) return M * Math.pow(Z / M, 0.35);
+    if (Z < 1) return Math.pow(Z, 0.35);
+    return Z;
+  }
   startPinch(cx, cy, dist) {
+    this._bounceDone?.(); // 돌아오는 중에 다시 잡으면 그 자리에서 끝내고 새로 시작
     const r = this.scrollEl.getBoundingClientRect();
     this._pan = { cx, cy, dist, ox: cx - r.left, oy: cy - r.top, z: 1, sl: this.scrollEl.scrollLeft, st: this.scrollEl.scrollTop };
     if (this.nativeZoom) return; // 앱이 종이 칸째로 키워요
@@ -199,10 +211,13 @@ export class Paper {
   }
   movePinch(cx, cy, dist) {
     const p = this._pan;
-    const z = Math.min(3 / this.zoom, Math.max(1 / this.zoom, dist / p.dist));
+    p.lx = cx; p.ly = cy;
+    this.applyPinch(p, this.rubberZoom(this.zoom * dist / p.dist) / this.zoom);
+  }
+  applyPinch(p, z) {
+    const cx = p.lx ?? p.cx, cy = p.ly ?? p.cy;
     p.z = z;
     if (!this.nativeZoom) this.pagesEl.style.transform = `translate(${cx - p.cx}px, ${cy - p.cy}px) scale(${z})`;
-    p.lx = cx; p.ly = cy;
     if (this.nativeCanvas) {
       // 앱 글씨 판도 같은 변환으로 (기준점 = 종이 묶음 안 기준점, 종이 스크롤 안쪽 좌표)
       if (!p.org) { const pr = this.pagesEl.getBoundingClientRect(), sr = this.scrollEl.getBoundingClientRect(); p.org = [pr.left - sr.left + this.scrollEl.scrollLeft + (p.cx - pr.left), pr.top - sr.top + this.scrollEl.scrollTop + (p.cy - pr.top)]; }
@@ -211,10 +226,29 @@ export class Paper {
   }
   endPinch() {
     const p = this._pan; this._pan = null;
+    if (!p) return;
+    const z0 = this.zoom, want = Math.min(this.maxZoom(), Math.max(1, z0 * p.z)) / z0;
+    if (Math.abs(want - p.z) < 0.003) return this.finishPinch(p);
+    // 고무줄 구간이면 손 뗀 모습에서 한계 배율까지 짧게 줄어들며 돌아와요 (끝나면 그 배율로 다시 선명하게)
+    const from = p.z, t0 = performance.now(), dur = 240;
+    let raf = 0;
+    const done = () => { cancelAnimationFrame(raf); this._bounceDone = this._bounceStop = null; this.applyPinch(p, want); this.finishPinch(p); };
+    this._bounceDone = done; this._bounceStop = () => cancelAnimationFrame(raf);
+    const step = () => {
+      const k = Math.min(1, (performance.now() - t0) / dur);
+      if (k >= 1) return done();
+      const e = 1 - Math.pow(1 - k, 3);
+      this.applyPinch(p, from + (want - from) * e);
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    setTimeout(() => { if (this._bounceDone === done) done(); }, dur + 150); // 화면 그리기가 멈춰 있어도(가려진 창) 꼭 끝나게
+  }
+  finishPinch(p) {
     const el = this.scrollEl;
     this.pagesEl.style.transform = ''; this.pagesEl.style.transformOrigin = ''; this.pagesEl.style.willChange = '';
     this.nativePinch(null);
-    const z0 = this.zoom, z1 = Math.min(3, Math.max(1, z0 * p.z));
+    const z0 = this.zoom, z1 = Math.min(this.maxZoom(), Math.max(1, z0 * p.z));
     // 손가락 가운데 있던 종이 위치가 그대로 그 자리에 오게
     const offL = this.pagesEl.offsetLeft, offT = this.pagesEl.offsetTop;
     const contentX = (p.sl + p.ox - offL) / z0, contentY = (p.st + p.oy - offT) / z0;
@@ -907,7 +941,7 @@ export class Paper {
     this.pagesEl.style.width = w + 'px';
     for (const p of this.pages) {
       if (!p) continue;
-      p._w = w; p.dpr = dpr;
+      p._w = w; p.dpr = dpr; p._bgWin = null;
       p.el.style.width = w + 'px';
       p.inner.style.transform = p.ui.style.transform = `scale(${this.scale})`;
       this.sizeSheet(p);
@@ -946,9 +980,9 @@ export class Paper {
     });
   }
   // 장의 캔버스에 실제 화소를 잡아요 (보이기 직전에)
+  // 종이 줄 캔버스(bg)는 drawBackground가 크기를 잡아요. 앱이 글씨를 그리면 글씨 캔버스(base·ink)는 화소를 안 잡아요 (안 쓰니까, 크게 확대해도 메모리 아끼게)
   allocTile(t) {
-    if (!t.released) return;
-    for (const c of [t.bg, t.base, t.ink]) { if (c.width !== t.pw) c.width = t.pw; if (c.height !== t.ph) c.height = t.ph; }
+    if (!this.nativeCanvas) for (const c of [t.base, t.ink]) { if (c.width !== t.pw) c.width = t.pw; if (c.height !== t.ph) c.height = t.ph; }
     t.released = false;
   }
   releaseTile(t) {
@@ -981,17 +1015,48 @@ export class Paper {
     return ctx;
   }
 
+  // 종이 줄을 선명하게 그릴 창 (종이 안 좌표): 보이는 곳에서 사방으로 반 화면씩 더
+  bgWin(page) {
+    if (page._bgWin) return page._bgWin;
+    const r = this.scrollEl.getBoundingClientRect(), pr = page.el.getBoundingClientRect();
+    const x0 = r.left - pr.left, y0 = r.top - pr.top;
+    return (page._bgWin = [x0 - r.width * 0.5, y0 - r.height * 0.5, x0 + r.width * 1.5, y0 + r.height * 1.5]);
+  }
+  // 스크롤로 창 끝에 가까워지면 창을 옮겨 다시 그려요
+  bgWinCheck() {
+    const page = this.pages?.[0], w = page?._bgWin;
+    if (!w || this._pan) return;
+    const r = this.scrollEl.getBoundingClientRect(), pr = page.el.getBoundingClientRect();
+    const x0 = r.left - pr.left, y0 = r.top - pr.top, mx = r.width * 0.15, my = r.height * 0.15;
+    if (x0 - mx >= w[0] && y0 - my >= w[1] && x0 + r.width + mx <= w[2] && y0 + r.height + my <= w[3]) return;
+    page._bgWin = null;
+    for (const t of page.tiles) if (!t.released) this.drawBackground(page, t);
+  }
   // 종이 줄 · 모눈 · 점: 화면 픽셀에 딱 맞춰 그려서 간격이 고르게
   drawBackground(page, t) {
     if (!t) { for (const q of page.tiles) this.drawBackground(page, q); return; }
     if (t.released) { t.dirty = true; return; }
-    const c = t.bg, ctx = c.getContext('2d');
+    const c = t.bg;
+    // 크게 확대하면 조각 전체를 화면 선명도로 잡기엔 너무 커요: 화면 둘레(창)만 선명하게 그리고, 스크롤로 창을 벗어나면 다시 그려요 (12/9 최대 6배)
+    let ox = 0, oy = t.off, cw = page._w, ch = t.hc, d = page.dpr;
+    const D = Math.min(window.devicePixelRatio || 1, 2);
+    if (this.nativeCanvas && cw * ch * D * D > BG_WIN_PX) {
+      const win = this.bgWin(page);
+      const x0 = Math.max(0, win[0]), x1 = Math.min(page._w, win[2]), y0 = Math.max(t.off, win[1]), y1 = Math.min(t.off + t.hc, win[3]);
+      if (x1 - x0 < 1 || y1 - y0 < 1) { c.width = 1; c.height = 1; c.style.width = '0px'; c.style.height = '0px'; return; }
+      ox = Math.floor(x0); oy = Math.floor(y0); cw = Math.ceil(x1) - ox; ch = Math.ceil(y1) - oy; d = D;
+    }
+    const W = Math.round(cw * d), H = Math.round(ch * d);
+    if (c.width !== W) c.width = W;
+    if (c.height !== H) c.height = H;
+    c.style.left = ox + 'px'; c.style.top = oy + 'px'; c.style.width = cw + 'px'; c.style.height = ch + 'px';
+    const ctx = c.getContext('2d');
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, c.width, c.height);
-    const d = page.dpr, k = d * this.scale;
+    const k = d * this.scale;
     const type = this.note.paper || 'lined';
-    const px = (v) => Math.round(v * k);
-    const py = (v) => Math.round((v * this.scale - t.off) * d);
+    const px = (v) => Math.round(v * k - ox * d);
+    const py = (v) => Math.round((v * this.scale - oy) * d);
     // 줄·모눈은 긴 종이 한 장 기준 자리에 그려요 (조각 경계에서 끊기지 않게)
     const firstAt = (y0, step) => (t.y0 <= y0 ? y0 : y0 + Math.ceil((t.y0 - y0) / step) * step);
     const last = t === page.tiles[page.tiles.length - 1];
@@ -1032,6 +1097,7 @@ export class Paper {
   }
   drawTile(page, t, rect = null) {
     if (t.released) { this.allocTile(t); t.dirty = true; }
+    else if (!this.nativeCanvas && t.ink.width !== t.pw) { this.allocTile(t); t.dirty = true; } // PDF처럼 웹이 잠깐 직접 그릴 때
     if (t.dirty) { t.dirty = false; this.drawBackground(page, t); rect = null; }
     if (this.nativeCanvas) return; // 글씨는 앱이 그려요
     const ctx = this.tctx(page, t, t.base), ictx = this.tctx(page, t, t.ink);
@@ -1108,7 +1174,9 @@ export class Paper {
     this.nativeCanvas = true;
     for (const pg of this.pages || []) {
       if (!pg) continue;
-      for (const t of pg.tiles) for (const cv of [t.base, t.ink]) { const c = cv?.getContext('2d'); if (c) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); c.restore(); } }
+      for (const t of pg.tiles) for (const cv of [t.base, t.ink]) { cv.width = 1; cv.height = 1; } // 비우고 화소도 돌려줘요
+      pg._bgWin = null;
+      for (const t of pg.tiles) if (!t.released) this.drawBackground(pg, t);
       this.nativeSync(pg);
     }
   }
@@ -3078,6 +3146,7 @@ const slipW = (s) => (s.w || 2) * 1.25; // 펜 굵기(종이 단위, 그릴 때 
 export const PEN_TRIM = [['off', '끔'], ['weak', '끝만(약하게)'], ['tail', '끝만'], ['both', '시작+끝']];
 export const penTrim = () => (PEN_TRIM.some((x) => x[0] === settings.penTrim) ? settings.penTrim : 'off');
 // 펜 획에서 뺄 점 수 [앞, 뒤]: 닿으며·떼며 미끄러진 머리와 꼬리. 남는 점이 2개 아래면 안 빼요
+const BG_WIN_PX = 8e6; // 종이 줄 캔버스 한 장이 이보다 크면 화면 둘레만 그려요
 export const slipCuts = (s, mode = penTrim()) => {
   if (mode === 'off' || s.tool !== 'pen' || s.sh) return [0, 0];
   const w = slipW(s);
