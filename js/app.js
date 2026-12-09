@@ -73,7 +73,7 @@ function applyTheme() {
 darkMQ.addEventListener?.('change', () => { if (S.settings.theme === 'system') applyTheme(); });
 const otherNotesFor = (passages, exceptId) =>
   S.allNotes().filter((n) => n.id !== exceptId && n.passages.some((p) => passages.some((q) => B.overlaps(p, q))));
-const refList = (n, short = true) => (n.passages.length ? n.passages.map((p) => B.refText(p, short)).join(', ') : '본문 없음');
+const refList = (n, short = true) => (n.passages.length ? B.refsText(n.passages, short) : '본문 없음'); // 장을 넘는 본문은 '말 2:10-3:1'로 묶어요 (12/9)
 
 async function withText(p) {
   if (p.text) return p;
@@ -2222,6 +2222,7 @@ function Pick(arg = {}) {
   const right = app.querySelector('.right-panel');
   const bp = new BiblePanel(app.querySelector('.bible-panel'), {
     mode: 'pick',
+    crossChapter: true, // 장을 넘는 본문 (12/9 민정님: 말라기 2:10~3:1)
     viewStyle: bibleViewStyle,
     onAa: () => openViewSheet(() => bp.applyView()),
     start: arg.passage ? { book: arg.passage.book, ch: arg.passage.ch, verse: arg.passage.from } : null,
@@ -2238,14 +2239,14 @@ function Pick(arg = {}) {
   });
   app.querySelector('[data-act="home"]').addEventListener('click', () => go(backTo)); // 온 곳으로 (성경 탭이면 읽던 성경)
 
-  const current = () => [...st.passages, ...(bp.selection ? [bp.selection] : [])];
+  const current = () => [...st.passages, ...bp.selections];
 
   // 예전 노트 탭 (T7): 첫 탭은 고르던 화면 그대로, 노트는 '노트 쓰기'를 눌러야 만들어져요
   const pt = { tabs: [], active: null, paper: null, infoOpen: false };
   function tabsHTML() {
     if (!pt.tabs.length) return '';
     const ps = current();
-    const mine = `${fmtShort(st.info.date)}  ${ps.length ? ps.map((p) => B.refText(p, true)).join(', ') : '새 노트'}`;
+    const mine = `${fmtShort(st.info.date)}  ${ps.length ? B.refsText(ps, true) : '새 노트'}`;
     return `<div class="tabs"><button class="tab ${pt.active ? '' : 'on'}" data-tab=""><span class="tl">${esc(mine)}</span></button>${pt.tabs.map((id) => {
       const n = S.getNote(id);
       return `<button class="tab ${id === pt.active ? 'on' : ''}" data-tab="${id}"><span class="tl">${esc(`${fmtShort(n.date)}  ${refList(n)}`)}</span><span class="tx" data-close="${id}" aria-label="탭 닫기">×</span></button>`;
@@ -2286,8 +2287,8 @@ function Pick(arg = {}) {
       ${!ps.length ? `<div class="pick-empty">← 왼쪽에서 오늘 본문을 골라주세요</div>
         <button class="link-more" data-act="nopassage">본문 없이 먼저 쓰기 ${icon.arrowRight.replace('width="24" height="24"', 'width="18" height="18"')}</button>` : `
       <div class="pick-body">
-        ${texts.map((p, i) => `<div class="pick-ref">${esc(B.refText(p))} <button class="x-btn" data-rm="${i}" aria-label="빼기">${icon.x.replace('width="24" height="24"', 'width="14" height="14"')}</button></div>
-          <div class="pick-verses">${p.text.map((v) => `<div><span class="vn">${v.n}</span><span class="vt">${esc(v.t)}</span></div>`).join('')}</div>`).join('<div style="height:16px"></div>')}
+        ${B.groupRefs(texts).map((g) => { const i0 = texts.indexOf(g[0]); return `<div class="pick-ref">${esc(B.groupText(g))} <button class="x-btn" data-rm="${i0}" data-rmn="${g.length}" aria-label="빼기">${icon.x.replace('width="24" height="24"', 'width="14" height="14"')}</button></div>
+          <div class="pick-verses">${g.map((p, k) => p.text.map((v, j) => `<div><span class="vn">${k && !j ? `${p.ch}:${v.n}` : v.n}</span><span class="vt">${esc(v.t)}</span></div>`).join('')).join('')}</div>`; }).join('<div style="height:16px"></div>')}
         ${bp.selection ? `<div><button class="pick-addmore" data-act="addmore">${icon.plus.replace('width="24" height="24"', 'width="16" height="16"')}본문 추가</button></div>` : ''}
         ${others.length ? `<div class="pick-sub">이 본문이 포함된 노트 ${others.length}개</div>
           <div class="note-cards">${others.map((n) => `<button class="note-card" data-old="${n.id}"><div class="meta num">${fmtShort(n.date)} · ${esc(refList(n))} · ${esc(n.preacher || '')}</div><div class="ttl">${esc(n.title || '제목 없음')} →</div></button>`).join('')}</div>` : ''}
@@ -2297,12 +2298,12 @@ function Pick(arg = {}) {
         <button class="btn btn-primary btn-l" data-act="start">이 본문으로 노트 쓰기</button>
       </div>`}`;
     bindTabs();
-    bindInfo(right, st.info, () => { if (pt.tabs.length) { const t = right.querySelector('.tab.on .tl'); if (t) t.textContent = `${fmtShort(st.info.date)}  ${ps.length ? ps.map((p) => B.refText(p, true)).join(', ') : '새 노트'}`; } }, (open) => { st.infoOpen = open; renderRight(); });
+    bindInfo(right, st.info, () => { if (pt.tabs.length) { const t = right.querySelector('.tab.on .tl'); if (t) t.textContent = `${fmtShort(st.info.date)}  ${ps.length ? B.refsText(ps, true) : '새 노트'}`; } }, (open) => { st.infoOpen = open; renderRight(); });
     right.querySelector('[data-act="nopassage"]')?.addEventListener('click', () => start([]));
-    right.querySelector('[data-act="addmore"]')?.addEventListener('click', () => { st.passages.push(bp.selection); bp.clearSel(); toast('왼쪽에서 다음 본문을 골라주세요'); });
+    right.querySelector('[data-act="addmore"]')?.addEventListener('click', () => { st.passages.push(...bp.selections); bp.clearSel(); toast('왼쪽에서 다음 본문을 골라주세요'); });
     right.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => {
-      const i = +b.dataset.rm;
-      if (i < st.passages.length) { st.passages.splice(i, 1); renderRight(); bp.render({ keepScroll: true }); } else bp.clearSel();
+      const i = +b.dataset.rm, k = +b.dataset.rmn || 1;
+      if (i < st.passages.length) { st.passages.splice(i, k); renderRight(); bp.render({ keepScroll: true }); } else bp.clearSel();
     }));
     right.querySelector('[data-act="start"]')?.addEventListener('click', () => start(current()));
     right.querySelectorAll('[data-old]').forEach((b) => b.addEventListener('click', () => openOldTab(b.dataset.old)));

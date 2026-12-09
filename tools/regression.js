@@ -2754,6 +2754,49 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       made.forEach((id) => S.deleteNote(id));
     }
   });
+  await check('장을 넘는 본문(12/9): 장 끝 절까지 고른 채 다음 장 → 이어서 고르기(말라기 2:10-3:1) · 끝까지 안 닿았으면 다음 장에서 풀림 · 노트엔 장마다 본문 · 목록엔 한 덩어리', async () => {
+    const B = await import('../js/bible.js');
+    const made = [];
+    try {
+      window.__lumenibGo?.('pick'); await wait(700);
+      const btn = (t) => $$('button').find((b) => b.textContent.trim() === t);
+      $('.bible-panel [data-go="books"]')?.click(); await wait(300);
+      btn('말라기')?.click(); await wait(400);
+      btn('2장')?.click(); await wait(600);
+      $('.verse[data-n="10"]')?.click(); await wait(200);
+      $('.verse[data-n="17"]')?.click(); await wait(300);
+      if (!/말라기 2:10-17/.test($('.pick-ref')?.textContent || '')) return '2:10-17을 골라도 오른쪽에 안 나와요: ' + $('.pick-ref')?.textContent;
+      $('.bible-panel .bp-body [data-ch="3"]')?.click(); await wait(600);
+      if (!/말라기 2:10-17/.test($('.pick-ref')?.textContent || '')) return '장 끝까지 고르고 다음 장으로 가니 선택이 풀려요';
+      $('.verse[data-n="1"]')?.click(); await wait(400);
+      if (!/말라기 2:10-3:1/.test($('.pick-ref')?.textContent || '')) return '다음 장 1절을 눌러도 이어 붙지 않아요: ' + $('.pick-ref')?.textContent;
+      if (!$$('.pick-verses .vn').some((v) => v.textContent === '3:1')) return '이어 붙은 절에 장 표시(3:1)가 없어요';
+      $('.verse[data-n="3"]')?.click(); await wait(300);
+      if (!/말라기 2:10-3:3/.test($('.pick-ref')?.textContent || '')) return '다음 장에서 3절을 누르면 3:3까지가 아니에요';
+      // 노트에는 장마다 본문으로
+      const n0 = new Set(S.allNotes().map((n) => n.id));
+      $('[data-act="start"]')?.click(); await wait(1500);
+      const nn = S.allNotes().find((n) => !n0.has(n.id));
+      if (nn) made.push(nn.id);
+      if (!nn || nn.passages.length !== 2 || nn.passages[0].ch !== 2 || nn.passages[0].from !== 10 || nn.passages[0].to !== 17 || nn.passages[1].ch !== 3 || nn.passages[1].to !== 3) return '노트 본문이 장마다 나뉘어 들어가지 않았어요: ' + JSON.stringify(nn?.passages?.map((p) => [p.ch, p.from, p.to]));
+      if (B.refsText(nn.passages, true) !== '말 2:10-3:3') return '목록 표시가 한 덩어리가 아니에요: ' + B.refsText(nn.passages, true);
+      // 끝까지 안 닿은 선택은 다음 장에서 풀려요
+      window.__lumenibGo?.('home'); await wait(300);
+      window.__lumenibGo?.('pick'); await wait(700);
+      $('.bible-panel [data-go="books"]')?.click(); await wait(300);
+      btn('말라기')?.click(); await wait(400);
+      btn('2장')?.click(); await wait(600);
+      $('.verse[data-n="10"]')?.click(); await wait(200);
+      $('.verse[data-n="12"]')?.click(); await wait(300);
+      $('.bible-panel .bp-body [data-ch="3"]')?.click(); await wait(600);
+      if ($('.pick-ref')) return '장 끝까지 안 닿았는데 다음 장에서도 선택이 남아요';
+      if (B.refsText([{ book: 39, ch: 2, from: 10, to: 12 }, { book: 39, ch: 3, from: 1, to: 1 }]) !== '말라기 2:10-12, 말라기 3:1') return '끝이 안 닿은 두 본문을 묶어 버려요';
+      return true;
+    } finally {
+      window.__lumenibGo?.('home'); await wait(400);
+      made.forEach((id) => S.deleteNote(id));
+    }
+  });
   await check('온보딩: 5장(환영 · 필기 · 인용 끌어오기 · 예전 노트 · 보관) · 건너뛰기 · 동의해야 로그인 버튼', async () => {
     const W = wait;
     const ob0 = S.settings.onboarded;

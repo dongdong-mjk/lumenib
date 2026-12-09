@@ -37,6 +37,9 @@ export function nextVerseSel(s, n) {
   if (n - s.from < s.to - n) return { from: n, to: s.to };
   return { from: s.from, to: n };
 }
+// 장을 넘는 선택 (12/9 민정님): 권 안에서 절에 차례 번호를 매겨(1장 1절 = 1) 한 범위로 다뤄요. 누르기 규칙은 nextVerseSel 그대로
+const absV = (b, c, v) => { let n = v; for (let i = 1; i < c; i++) n += B.verseCount(b, i); return n; };
+function relV(b, n) { let c = 1; while (c < B.chapterCount(b) && n > B.verseCount(b, c)) { n -= B.verseCount(b, c); c++; } return { ch: c, v: n }; }
 export const verseBodyHTML = (t, c) => `<span class="vb"><span class="vt">${esc(t)}</span>${c ? `<span class="vc">${esc(c)}</span>` : ''}</span>`;
 
 
@@ -93,6 +96,7 @@ export class BiblePanel {
   // scrollEnd: 그 절의 아래 끝이 화면 아래쪽(70%)에 오게 (본문 편집에서 마지막 절이 보이게, 12/4)
   setLocation(book, ch, sel = null, scrollTo, scrollEnd = false) {
     this.book = book; this.ch = ch; this.view = 'verses'; this.sel = sel; this.picked = true;
+    this.span = sel && this.o.crossChapter ? { book, from: absV(book, ch, sel.from), to: absV(book, ch, sel.to), tr: sel.tr || trBase() } : null;
     this._scrollEnd = scrollEnd;
     this.render({ scrollTo: scrollTo || sel?.from });
     this.o.onChange?.();
@@ -100,6 +104,33 @@ export class BiblePanel {
 
   get selection() {
     return this.sel ? { book: this.book, ch: this.ch, from: this.sel.from, to: this.sel.to, tr: this.sel.tr || trBase() } : null;
+  }
+  // 장을 넘는 선택(opts.crossChapter, 노트 쓰기 본문 고르기): 장마다 한 본문으로 나눠 돌려줘요. 예) 말 2:10-17, 3:1
+  get selections() {
+    const s = this.span;
+    if (!this.o.crossChapter || !s) return this.selection ? [this.selection] : [];
+    const a = relV(s.book, s.from), z = relV(s.book, s.to), out = [];
+    for (let c = a.ch; c <= z.ch; c++) out.push({ book: s.book, ch: c, from: c === a.ch ? a.v : 1, to: c === z.ch ? z.v : B.verseCount(s.book, c), tr: s.tr });
+    return out;
+  }
+  // 지금 장에 보이는 부분(this.sel)을 범위(this.span)에서 다시 계산해요
+  syncSpan() {
+    const s = this.span;
+    if (!this.o.crossChapter) return;
+    if (!s || s.book !== this.book) { this.span = null; this.sel = null; return; }
+    const part = this.selections.find((p) => p.ch === this.ch);
+    this.sel = part ? { from: part.from, to: part.to, tr: s.tr } : null;
+  }
+  // 다른 장으로 갈 때: 고른 범위가 그 장 마지막 절까지 닿아 있으면 다음 장에서 이어 고를 수 있게 그대로 두고, 아니면 풀어요
+  keepSpanFor(book, ch) {
+    const s = this.span;
+    if (!s || s.book !== book) return false;
+    const a = relV(s.book, s.from), z = relV(s.book, s.to);
+    return (ch >= a.ch && ch <= z.ch) || (ch === z.ch + 1 && z.v === B.verseCount(book, z.ch));
+  }
+  goChapter(ch) {
+    if (this.o.crossChapter && this.keepSpanFor(this.book, ch)) { this.ch = ch; this.syncSpan(); }
+    else { this.ch = ch; this.sel = null; this.span = null; }
   }
   // 잠깐 회색으로 강조 (인용 제목을 눌러 그 구절로 왔을 때, 12/3)
   flash(from, to) {
@@ -110,7 +141,7 @@ export class BiblePanel {
       if (n >= from && n <= to) { v.classList.remove('flash'); void v.offsetWidth; v.classList.add('flash'); }
     });
   }
-  clearSel() { this.sel = null; if (!this.paintSel()) this.render({ keepScroll: true }); this.o.onChange?.(); }
+  clearSel() { this.sel = null; this.span = null; if (!this.paintSel()) this.render({ keepScroll: true }); this.o.onChange?.(); }
   // 고른 구절만 바꿀 땐 목록을 다시 만들지 않고 표시만 바꿔요 (다시 만들면 스크롤이 끊기고 무거웠어요)
   paintSel() {
     const body = this.view === 'verses' && this.el.querySelector('.bp-body');
@@ -306,12 +337,12 @@ export class BiblePanel {
     el.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { this.view = b.dataset.go; this.query = ''; this.render({ scrollTo: this.sel?.from }); }));
     el.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('click', () => { this.sort = b.dataset.sort; this.render(); }));
     el.querySelectorAll('[data-book]').forEach((b) => b.addEventListener('click', () => {
-      this.book = +b.dataset.book; this.sel = null; pushRecentBook(this.book); this.picked = true;
+      this.book = +b.dataset.book; this.sel = null; this.span = null; pushRecentBook(this.book); this.picked = true;
       if (B.chapterCount(this.book) === 1) { this.ch = 1; this.view = 'verses'; } else this.view = 'chapters';
       this.render(); this.o.onChange?.();
     }));
     el.querySelectorAll('[data-ch]').forEach((b) => b.addEventListener('click', () => {
-      this.ch = +b.dataset.ch; this.view = 'verses'; this.sel = null; this.render(); this.o.onChange?.();
+      this.goChapter(+b.dataset.ch); this.view = 'verses'; this.render(); this.o.onChange?.();
     }));
     el.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => {
       const [bk, ch, v] = b.dataset.jump.split('|').map((x) => +x || null);
@@ -347,8 +378,14 @@ export class BiblePanel {
       // 누르는 대로 이어서 골라요 (11/21): 9 → 10 → 11 을 누르면 9–11.
       //  고른 범위 밖 절 = 그 절까지 넓히기, 끝 절을 다시 누르면 그 절만 빼기, 하나만 고른 절을 다시 누르면 해제
       //  가운데 절 = 가까운 쪽 끝을 그 절로 옮기기: 위쪽 절이면 그 절부터, 아래쪽 절이면 그 절까지 (12/4 민정님: 위를 짧게 하기가 안 되던 것)
-      const next = nextVerseSel(this.sel, n);
-      this.sel = next && { ...next, tr: this.sel?.tr || tr };
+      if (this.o.crossChapter) {
+        const s = this.span, next = nextVerseSel(s, absV(this.book, this.ch, n));
+        this.span = next && { book: this.book, ...next, tr: s?.tr || tr };
+        this.syncSpan();
+      } else {
+        const next = nextVerseSel(this.sel, n);
+        this.sel = next && { ...next, tr: this.sel?.tr || tr };
+      }
       if (!this.paintSel()) this.render({ keepScroll: true });
       this.o.onChange?.();
     });

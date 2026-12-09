@@ -70,6 +70,21 @@ export function refText(p, short = false) {
   return `${name} ${p.ch}:${p.from}${p.to && p.to !== p.from ? '-' + p.to : ''}`;
 }
 
+// 장을 넘는 본문 (12/9 민정님: 말라기 2:10~3:1): 노트에는 장마다 한 본문으로 들어가요(2:10-17, 3:1).
+// 앞 본문이 그 장 끝 절까지이고 뒤 본문이 다음 장 1절부터면 한 덩어리로 묶어 '말라기 2:10-3:1'로 보여 줘요
+export const continues = (a, b) => !!(a && b && a.book === b.book && b.ch === a.ch + 1 && a.from && b.from === 1 && (a.to || a.from) === verseCount(a.book, a.ch) && (a.tr || '') === (b.tr || ''));
+export function groupRefs(ps) {
+  const out = [];
+  ps.forEach((p, i) => { const g = out[out.length - 1]; if (g && continues(ps[i - 1], p)) g.push(p); else out.push([p]); });
+  return out;
+}
+export function groupText(g, short = false) {
+  if (g.length === 1) return refText(g[0], short);
+  const a = g[0], z = g[g.length - 1], b = book(a.book);
+  return `${short ? b.abbr : b.name} ${a.ch}:${a.from}-${z.ch}:${z.to || z.from}`;
+}
+export const refsText = (ps, short = false) => groupRefs(ps).map((g) => groupText(g, short)).join(', ');
+
 export function overlaps(a, b) {
   if (a.book !== b.book || a.ch !== b.ch) return false;
   const af = a.from || 1, at = a.to || a.from || 999;
