@@ -35,8 +35,8 @@ create table if not exists public.testers (
   decided_at  timestamptz not null default now()
 );
 alter table public.testers enable row level security;
-drop policy if exists "testers: 본인 읽기" on public.testers;
-create policy "testers: 본인 읽기" on public.testers for select using (user_id = auth.uid());
+drop policy if exists "testers: own read" on public.testers;
+create policy "testers: own read" on public.testers for select using (user_id = auth.uid());
 revoke insert, update, delete on public.testers from anon, authenticated;
 
 -- 4) 앱이 출시 뒤 부르는 판단 함수. 테스터면 그 줄을, 아니면 null 을 돌려줘요
