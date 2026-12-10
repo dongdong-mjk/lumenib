@@ -762,7 +762,9 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             // 도형 답이 늦게 올 때 (12/10): 오른쪽 짧은 가로획을 쓰고 0.6초 멈춤 → 뗌 → 왼쪽에 새 가로획. 웹 lumenibSnap 을 일부러 늦춰 두고 봐요
             let at = { (ms: Double, f: @escaping () -> Void) in DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000, execute: f) }
             inkOverlay.onHold = { [weak self] pts in self?.handleHold(pts) }
-            let a = (0...30).map { i in SIMD3(Double(cx) + 150 + Double(i) * 2, Double(cy), 0.4) }
+            let circ = FileManager.default.fileExists(atPath: dir + "race-circle.txt")
+            let a = circ ? (0...60).map { i -> SIMD3<Double> in let t = -Double.pi / 2 + Double(i) / 60 * 2.05 * .pi; return SIMD3(Double(cx) + 150 + 16 * cos(t), Double(cy) + 16 * sin(t), 0.4) }
+                         : (0...30).map { i in SIMD3(Double(cx) + 150 + Double(i) * 2, Double(cy), 0.4) }
             inkBegin(a[0]); for q in a.dropFirst() { inkMove([q], []) }
             at(700) { [weak self] in self?.inkEnd() }
             let b = (0...40).map { i in SIMD3(Double(cx) - 250 + Double(i) * 2, Double(cy) + 4, 0.4) }
