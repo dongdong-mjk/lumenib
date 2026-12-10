@@ -302,7 +302,8 @@ svg { display: block; }
 .pb-trb[hidden] { display: none; }
 .pop.pop-left { transform-origin: top left; }
 .verse.today::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--marker-today); }
-.verse.sel { background: var(--bg-panel-inset); touch-action: none; } /* 세로 = 목록 스크롤, 가로 = 노트로 끌기 (js/biblepanel.js에서 직접 판단) */
+.verse.sel { background: var(--bg-panel-inset); }
+.dragsel .verse.sel { touch-action: none; } /* 세로 = 목록 스크롤, 가로 = 노트로 끌기 (js/biblepanel.js에서 직접 판단) */
 .verse.sel::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--marker-today); }
 .verse.sel.first { border-top-left-radius: 0; border-top-right-radius: 10px; }
 .verse.sel.last { border-bottom-right-radius: 10px; }
