@@ -507,8 +507,11 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         let flat = pts.flatMap { [($0.x * 10).rounded() / 10, ($0.y * 10).rounded() / 10, ($0.z * 100).rounded() / 100] }
         guard let data = try? JSONSerialization.data(withJSONObject: flat), let json = String(data: data, encoding: .utf8) else { return }
         let scale = Double(inkConfig.scale)
+        // 웹 답은 늦게 올 수 있어요(웹이 앞 획을 넣느라 바쁠 때). 그사이 펜을 떼고 새 획을 쓰고 있으면, 앞 획의 도형이 새 획에 붙어
+        // 예전 자리와 지금 펜 사이에 곧은 선이 그어졌어요 (12/10 민정님: 점과 쓰던 글씨가 선으로 이어짐). 같은 획일 때만 바꿔요
+        let seq = inkOverlay.seq
         webView?.evaluateJavaScript("JSON.stringify(window.lumenibSnap ? window.lumenibSnap(\(json), \(scale)) : null)") { [weak self] r, _ in
-            guard let self, let str = r as? String, let d = str.data(using: .utf8),
+            guard let self, self.inkOverlay.seq == seq, let str = r as? String, let d = str.data(using: .utf8),
                   let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                   let arr = obj["pts"] as? [Double], arr.count >= 6 else { return }
             var list: [SIMD3<Double>] = []
@@ -677,7 +680,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     // 시뮬레이터 점검용 (12/7): `simctl spawn booted notifyutil -p lumen.hl1|hl2|hl3|diag` 로 펜슬 없이 형광펜 획을 그려요
     private func hlTestObserve() {
         let c = CFNotificationCenterGetDarwinNotifyCenter()
-        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso", "lumen.pen", "lumen.pen2", "lumen.pen3", "lumen.pen4", "lumen.pen5", "lumen.replay", "lumen.dot"] {
+        for n in ["lumen.hl1", "lumen.hl2", "lumen.hl3", "lumen.diag", "lumen.js", "lumen.many", "lumen.lasso", "lumen.pen", "lumen.pen2", "lumen.pen3", "lumen.pen4", "lumen.pen5", "lumen.replay", "lumen.dot", "lumen.race"] {
             CFNotificationCenterAddObserver(c, Unmanaged.passUnretained(self).toOpaque(), { _, obs, name, _, _ in
                 guard let obs, let name else { return }
                 let me = Unmanaged<PencilBridgeViewController>.fromOpaque(obs).takeUnretainedValue()
@@ -755,6 +758,17 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
                 let b = (0...60).map { i -> SIMD3<Double> in let t = Double(i) / 60 * 2.1 * .pi; return SIMD3(ox + r * cos(t), oy + r * sin(t), 0.4) }
                 stroke(b)
             }
+        case "lumen.race":
+            // 도형 답이 늦게 올 때 (12/10): 오른쪽 짧은 가로획을 쓰고 0.6초 멈춤 → 뗌 → 왼쪽에 새 가로획. 웹 lumenibSnap 을 일부러 늦춰 두고 봐요
+            let at = { (ms: Double, f: @escaping () -> Void) in DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000, execute: f) }
+            inkOverlay.onHold = { [weak self] pts in self?.handleHold(pts) }
+            let a = (0...30).map { i in SIMD3(Double(cx) + 150 + Double(i) * 2, Double(cy), 0.4) }
+            inkBegin(a[0]); for q in a.dropFirst() { inkMove([q], []) }
+            at(700) { [weak self] in self?.inkEnd() }
+            let b = (0...40).map { i in SIMD3(Double(cx) - 250 + Double(i) * 2, Double(cy) + 4, 0.4) }
+            at(760) { [weak self] in self?.inkBegin(b[0]) }
+            for (i, q) in b.dropFirst().enumerated() { at(780 + Double(i) * 16) { [weak self] in self?.inkMove([q], []) } }
+            at(780 + 40 * 16 + 100) { [weak self] in self?.inkEnd() }
         case "lumen.dot": // 펜이 막 닿은 순간 (점 하나, 12/9): 화면을 찍고 lumen.hl3 으로 떼요
             inkOverlay.onHold = nil
             inkBegin(SIMD3(Double(cx) - 150, Double(cy) + 20, 0.3))
