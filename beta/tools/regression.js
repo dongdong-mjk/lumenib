@@ -378,6 +378,34 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     tool('pen'); await settle();
     return true;
   });
+  await check('손바닥 점(12/10 민정님: 쓰는 오른쪽에 점이 생기고 글씨와 선으로 이어짐): 획은 시작한 포인터 하나만 · 펜슬 쓰는 중 손가락·손바닥은 안 써짐', async () => {
+    const P = window.__lumenibPaper, c = base(0), r = c.getBoundingClientRect(), k = P.scale, pg = () => P.note.pages[0].strokes;
+    const ev = (type, x, y, o) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: o.t, pointerId: o.id, isPrimary: true, clientX: r.left + x * k, clientY: r.top + y * k, pressure: 0.5, button: 0, buttons: type === 'pointerup' ? 0 : 1 }));
+    const fd = P.fingerDraw, ni = window.__nativeInk;
+    tool('pen'); await settle();
+    try {
+      P.fingerDraw = true; window.__nativeInk = true; P._penAt = undefined;
+      const n0 = pg().length;
+      // 손바닥(손가락 쓰기 켬)이 먼저 닿고, 앱이 그리는 펜슬 움직임이 웹에도 와요
+      ev('pointerdown', 600, 700, { t: 'touch', id: 41 });
+      for (let x = 200; x <= 260; x += 4) ev('pointermove', x, 700, { t: 'pen', id: 5 });
+      ev('pointerup', 260, 700, { t: 'pen', id: 5 });
+      ev('pointerup', 600, 700, { t: 'touch', id: 41 }); await settle();
+      const added = pg().slice(n0);
+      if (added.some((q) => { const xs = q.pts.filter((_, i) => i % 3 === 0); return Math.min(...xs) < 500; })) return '손바닥 획에 펜슬 움직임이 이어 붙어요 (점과 글씨가 선으로 이어져요)';
+      while (pg().length > n0) { undo(); await settle(); }
+      // 펜슬을 쓴 직후(1.5초 안) 손바닥은 안 써져요
+      ev('pointermove', 200, 760, { t: 'pen', id: 6 });
+      ev('pointerdown', 600, 760, { t: 'touch', id: 42 }); ev('pointermove', 602, 761, { t: 'touch', id: 42 }); ev('pointerup', 602, 761, { t: 'touch', id: 42 }); await settle();
+      if (pg().length !== n0) { while (pg().length > n0) { undo(); await settle(); } return '펜슬을 쓰는 중에 손바닥이 점을 찍어요'; }
+      // 펜슬을 안 쓰면 손가락으로 쓰기는 그대로
+      P._penAt = undefined;
+      ev('pointerdown', 600, 820, { t: 'touch', id: 43 }); for (let x = 600; x <= 640; x += 4) ev('pointermove', x, 820, { t: 'touch', id: 43 }); ev('pointerup', 640, 820, { t: 'touch', id: 43 }); await settle();
+      if (pg().length !== n0 + 1) return '손가락으로 쓰기가 안 돼요';
+      undo(); await settle();
+      return true;
+    } finally { P.fingerDraw = fd; if (ni === undefined) delete window.__nativeInk; else window.__nativeInk = ni; }
+  });
   await check('올가미 선택 중 손가락 톡으로 해제(12/9 민정님): 빈 곳 톡 = 해제 · 손가락 끌기·두 손가락·상자 안·메뉴는 그대로 · 손가락 톡으로 붙여넣기는 안 함', async () => {
     const P = window.__lumenibPaper, c = base(0), r = c.getBoundingClientRect();
     const T = (type, x, y, o = {}) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: o.id ?? 31, isPrimary: o.primary ?? true, clientX: r.left + x, clientY: r.top + y, pressure: 0.5 }));
