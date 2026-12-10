@@ -58,9 +58,11 @@ function refreshScroller(el) {
 // 고른 구절 위에서 시작한 터치는 iPad 스크롤이 가져가지 못하게 막아요 (12/6 민정님 영상: 노트로 끄는 중에 가끔 목록이 스크롤되며 끌던 인용이 사라짐)
 // 세로 스크롤은 biblepanel이 직접 하니까 막아도 돼요. 고른 구절에만 붙여서 다른 곳 스크롤은 지금처럼 가볍게
 const stopTouch = (e) => { if (e.cancelable && e.touches.length === 1) e.preventDefault(); };
-function lockSelTouch(body) {
+function lockSelTouch(body, on = true) {
+  // 노트로 끌기가 없는 곳(본문 고르기 · 성경 탭)은 막지 않아요: 막기만 하고 직접 스크롤하는 코드는 끌기가 있을 때만 있어서 고른 구절 위에서 스크롤이 안 됐어요 (12/10 민정님)
+  body.classList.toggle('dragsel', on);
   for (const v of body.querySelectorAll('.verse')) {
-    const on = v.classList.contains('sel');
+    const on = v.classList.contains('sel') && body.classList.contains('dragsel');
     if (on && !v._lock) { v.addEventListener('touchmove', stopTouch, { passive: false }); v._lock = true; }
     else if (!on && v._lock) { v.removeEventListener('touchmove', stopTouch); v._lock = false; }
   }
@@ -170,7 +172,7 @@ export class BiblePanel {
       c.toggle('sel', inSel); c.toggle('first', inSel && n === s.from); c.toggle('last', inSel && n === s.to);
       c.toggle('today', v.dataset.today === '1' && !inSel);
     }
-    lockSelTouch(body);
+    lockSelTouch(body, !!this.o.onDrag);
     this.renderFloat();
     return true;
   }
@@ -315,7 +317,7 @@ export class BiblePanel {
     refreshScroller(body);
     this.bindCommon();
     this.bindVerses(body);
-    lockSelTouch(body);
+    lockSelTouch(body, !!this.o.onDrag);
   }
 
   renderFloat() {
@@ -412,13 +414,13 @@ export class BiblePanel {
       this.o.onChange?.();
     });
     if (!this.o.onDrag) return;
-    // 고른 구절 위에서: 세로로 움직이면 목록 스크롤, 옆으로(비스듬히 포함) 움직이면 노트로 끌기.
+    // 고른 구절 위에서: 노트 쪽 옆으로 움직이면 노트로 끌기, 그 밖엔 목록 스크롤 (꾹 눌렀다 움직이면 끌기).
     // 브라우저에 맡기면 방향을 잘못 읽어 끌기가 중간에 끊겨서, 방향 판단과 스크롤을 직접 해요 (11/21)
     body.addEventListener('pointerdown', (e) => {
       suppressClick = false;
       const v = e.target.closest('.verse.sel');
       if (!v || e.button > 0) return;
-      drag = { x0: e.clientX, y0: e.clientY, mode: null, id: e.pointerId, ly: e.clientY, lt: e.timeStamp, vy: 0,
+      drag = { x0: e.clientX, y0: e.clientY, t0: e.timeStamp, mode: null, id: e.pointerId, ly: e.clientY, lt: e.timeStamp, vy: 0,
         touchId: e.pointerType !== 'mouse' && lastTouch && Math.abs(e.timeStamp - lastTouch.at) < 80 ? lastTouch.id : null };
       cancelAnimationFrame(this._fling);
       try { body.setPointerCapture(e.pointerId); } catch {}
@@ -428,7 +430,12 @@ export class BiblePanel {
       if (!drag.mode) {
         const dx = Math.abs(e.clientX - drag.x0), dy = Math.abs(e.clientY - drag.y0);
         if (Math.hypot(dx, dy) < 8) return;
-        drag.mode = dy > dx * 1.7 || this.o.onDrag.enabled?.() === false ? 'scroll' : 'drag'; // 거의 세로일 때만 스크롤. 끌기를 꺼 둔 때(본문 편집 중)는 늘 스크롤
+        // 노트 쪽으로 옆으로 끌 때만 인용 끌기, 나머지(세로·비스듬히·반대쪽)는 목록 스크롤 (12/10 민정님: 고른 구절 위에서 스크롤이 안 됨 —
+        // 손가락·펜슬로 밀면 보통 조금 비스듬해서, 예전엔 세로에서 30° 넘게 기울면 끌기로 읽었어요).
+        // 꾹 누르고(0.35초) 움직이면 어느 방향이든 끌기 (비스듬히 노트로 끌고 싶을 때)
+        const pr = body.getBoundingClientRect(), side = pr.left + pr.width / 2 < innerWidth / 2 ? 1 : -1; // 노트가 있는 쪽
+        const toward = (e.clientX - drag.x0) * side > 0, held = e.timeStamp - drag.t0 > 350;
+        drag.mode = this.o.onDrag.enabled?.() === false || !(held || (toward && dx >= dy)) ? 'scroll' : 'drag'; // 끌기를 꺼 둔 때(본문 편집 중)는 늘 스크롤
         suppressClick = true;
         if (drag.mode === 'drag') { body._dragging = true; this.o.onDrag.start?.(this.combined); }
       }

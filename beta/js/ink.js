@@ -115,6 +115,10 @@ export class Paper {
     // 두 손가락 = 확대·축소 (+ 손가락 필기 모드에서는 이동도)
     this._cancels = [];
     this.zoom = 1;
+    // 인용 옮기기·너비 조절 중에 손가락이 하나 더 닿으면(두 손가락 확대·축소) 인용은 제자리로 돌려요 (12/10 민정님)
+    this._citeAborts = new Set();
+    this._citePinch = (e) => { if (e.touches.length >= 2 && this._citeAborts.size) for (const f of [...this._citeAborts]) f(); };
+    scrollEl.addEventListener('touchstart', this._citePinch, { capture: true, passive: true });
     this._touchBlock = (e) => {
       // 버튼(올가미 메뉴, 인용 빼기 등)은 펜슬로 눌러도 클릭이 되게 막지 않아요
       if (e.target.closest && e.target.closest('button, .lasso-menu, .cite-ui, input, a')) return;
@@ -182,6 +186,7 @@ export class Paper {
     this._ro.disconnect();
     cancelAnimationFrame(this._flushRaf);
     this.scrollEl.removeEventListener('touchstart', this._touchBlock);
+    this.scrollEl.removeEventListener('touchstart', this._citePinch, { capture: true });
     this.scrollEl.removeEventListener('scroll', this._onScroll);
     this._bars?.v.remove(); this._bars?.h.remove();
     this.scrollEl.removeEventListener('touchmove', this._touchBlock);
@@ -720,6 +725,8 @@ export class Paper {
       e.preventDefault(); e.stopPropagation();
       try { rs.setPointerCapture(e.pointerId); } catch {}
       rz = { x0: e.clientX, cx: e.clientX, w0: citeW(c), cw0: c.w, id: e.pointerId, cov: this.citeCoverBoxes(page).size };
+      // 두 손가락 확대·축소가 시작되면 너비는 처음대로 (12/10)
+      const r0 = rz; r0.abort = () => { if (rz !== r0) return; if (r0.raf) cancelAnimationFrame(r0.raf); r0.cx = r0.x0; rsApply(); rsEnd({ pointerId: r0.id }); }; this._citeAborts.add(r0.abort);
       this.raiseCite(page, c);
     });
     const rsApply = () => {
@@ -744,6 +751,7 @@ export class Paper {
     });
     const rsEnd = (e) => {
       if (!rz || e.pointerId !== rz.id) return;
+      this._citeAborts.delete(rz.abort);
       if (rz.raf) { cancelAnimationFrame(rz.raf); rsApply(); }
       if (rz.lay) { cancelAnimationFrame(rz.lay); rz.lay = 0; } this.onLayout?.(); // 마지막 자리는 바로
       // 되돌리기 기록은 이 인용 자리·너비만 (노트 전체를 글자로 바꿔 두면 누르는 순간 느렸어요)
@@ -773,6 +781,8 @@ export class Paper {
       const cov0 = this.citeCoverBoxes(page).size;
       if (cov0) { this._coverSkip = c; page._coverCache = null; if (!carry.length || this.nativeCarry) this.drawPage(page); } // 끄는 인용이 원래 자리에서 가리던 아래 글씨를 바로 보이게
       d = { cov0, id: e.pointerId, lastY: e.clientY, lastX: e.clientX, x0: e.clientX, cx: citeX(c), cy: c.y, grab: (e.clientY - pr.top) / this.scale - c.y, cur: page, page0: page.i, page0Ref: page, before: { [page.i]: preStrokes }, moved: false, carry };
+      // 두 손가락 확대·축소가 시작되면(다른 손가락이 닿으면) 옮기던 인용은 제자리로 (12/10 민정님: 손가락 하나가 옮기기 아이콘 위면 인용도 같이 움직였어요)
+      { const dd = d, xOrig = c.x; dd.abort = () => { if (d !== dd) return; c.y = dd.cy; c.x = xOrig; dd.moved = false; up(null); }; this._citeAborts.add(dd.abort); }
       window.addEventListener('pointermove', onMove, true);
       window.addEventListener('pointerup', up, true);
       window.addEventListener('pointercancel', up, true);
@@ -858,6 +868,7 @@ export class Paper {
     };
     const up = (e) => {
       if (!d || (e && e.pointerId !== d.id)) return;
+      this._citeAborts.delete(d.abort);
       this.citeDragging = false; // 놓으면 구멍을 다시 (맨 끝 onLayout에서 새 자리로 알려요)
       cancelAnimationFrame(d.raf);
       if (d.ncRaf) { cancelAnimationFrame(d.ncRaf); d.ncRaf = 0; if (d.ncMsg) window.webkit.messageHandlers.lumenibCanvas.postMessage(d.ncMsg); } // 마지막 자리는 바로
@@ -1887,9 +1898,12 @@ export class Paper {
       k.raf = requestAnimationFrame(tick);
     };
     k.live = true; k.raf = requestAnimationFrame(tick);
-    const move = (ev) => { if (ev.pointerId !== id) return; k.cx = ev.clientX; k.cy = ev.clientY; upd(); };
+    const move = (ev) => { if (ev.pointerId !== id || k.done) return; k.cx = ev.clientX; k.cy = ev.clientY; upd(); };
+    const abort = () => { k.dx = k.dy = 0; end({ pointerId: id }); }; // 두 손가락 확대·축소가 시작되면 제자리로 (12/10)
+    this._citeAborts.add(abort);
     const end = (ev) => {
-      if (ev.pointerId !== id) return;
+      if (ev.pointerId !== id || k.done) return;
+      k.done = true; this._citeAborts.delete(abort);
       k.live = false; cancelAnimationFrame(k.raf);
       window.removeEventListener('pointermove', move, true);
       window.removeEventListener('pointerup', end, true);
