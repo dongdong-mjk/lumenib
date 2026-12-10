@@ -87,6 +87,15 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     $('.bp-bar-cancel, .bp-bar-clear').click(); await wait(300);
     return !$('.verse.sel') || '선택이 안 풀림';
   });
+  await check('본문 고르기·성경 탭(노트로 끌기 없음): 고른 구절 위에서도 그냥 스크롤(12/10 민정님)', async () => {
+    $('.verse[data-n="3"]')?.click(); $('.verse[data-n="5"]')?.click(); await wait(300);
+    const v = $('.verse.sel'); if (!v) return '구절이 안 골라져요';
+    const ta = getComputedStyle(v).touchAction, locked = !!v._lock;
+    $('.bp-bar-cancel, .bp-bar-clear')?.click(); await wait(300);
+    if (ta === 'none') return '고른 구절이 스크롤을 막아요 (touch-action: none)';
+    if (locked) return '고른 구절이 손가락 스크롤을 막아요 (touchmove)';
+    return true;
+  });
   $$('button').find((b) => b.textContent.includes('본문 없이 먼저'))?.click(); await wait(1500);
   if (!base()) { out.push({ 점검: '노트 열기', 결과: '오류', 내용: '노트 화면을 못 열었어요' }); return out; }
   const se = scroller();
@@ -378,6 +387,34 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     tool('pen'); await settle();
     return true;
   });
+  await check('손바닥 점(12/10 민정님: 쓰는 오른쪽에 점이 생기고 글씨와 선으로 이어짐): 획은 시작한 포인터 하나만 · 펜슬 쓰는 중 손가락·손바닥은 안 써짐', async () => {
+    const P = window.__lumenibPaper, c = base(0), r = c.getBoundingClientRect(), k = P.scale, pg = () => P.note.pages[0].strokes;
+    const ev = (type, x, y, o) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: o.t, pointerId: o.id, isPrimary: true, clientX: r.left + x * k, clientY: r.top + y * k, pressure: 0.5, button: 0, buttons: type === 'pointerup' ? 0 : 1 }));
+    const fd = P.fingerDraw, ni = window.__nativeInk;
+    tool('pen'); await settle();
+    try {
+      P.fingerDraw = true; window.__nativeInk = true; P._penAt = undefined;
+      const n0 = pg().length;
+      // 손바닥(손가락 쓰기 켬)이 먼저 닿고, 앱이 그리는 펜슬 움직임이 웹에도 와요
+      ev('pointerdown', 600, 700, { t: 'touch', id: 41 });
+      for (let x = 200; x <= 260; x += 4) ev('pointermove', x, 700, { t: 'pen', id: 5 });
+      ev('pointerup', 260, 700, { t: 'pen', id: 5 });
+      ev('pointerup', 600, 700, { t: 'touch', id: 41 }); await settle();
+      const added = pg().slice(n0);
+      if (added.some((q) => { const xs = q.pts.filter((_, i) => i % 3 === 0); return Math.min(...xs) < 500; })) return '손바닥 획에 펜슬 움직임이 이어 붙어요 (점과 글씨가 선으로 이어져요)';
+      while (pg().length > n0) { undo(); await settle(); }
+      // 펜슬을 쓴 직후(1.5초 안) 손바닥은 안 써져요
+      ev('pointermove', 200, 760, { t: 'pen', id: 6 });
+      ev('pointerdown', 600, 760, { t: 'touch', id: 42 }); ev('pointermove', 602, 761, { t: 'touch', id: 42 }); ev('pointerup', 602, 761, { t: 'touch', id: 42 }); await settle();
+      if (pg().length !== n0) { while (pg().length > n0) { undo(); await settle(); } return '펜슬을 쓰는 중에 손바닥이 점을 찍어요'; }
+      // 펜슬을 안 쓰면 손가락으로 쓰기는 그대로
+      P._penAt = undefined;
+      ev('pointerdown', 600, 820, { t: 'touch', id: 43 }); for (let x = 600; x <= 640; x += 4) ev('pointermove', x, 820, { t: 'touch', id: 43 }); ev('pointerup', 640, 820, { t: 'touch', id: 43 }); await settle();
+      if (pg().length !== n0 + 1) return '손가락으로 쓰기가 안 돼요';
+      undo(); await settle();
+      return true;
+    } finally { P.fingerDraw = fd; if (ni === undefined) delete window.__nativeInk; else window.__nativeInk = ni; }
+  });
   await check('올가미 선택 중 손가락 톡으로 해제(12/9 민정님): 빈 곳 톡 = 해제 · 손가락 끌기·두 손가락·상자 안·메뉴는 그대로 · 손가락 톡으로 붙여넣기는 안 함', async () => {
     const P = window.__lumenibPaper, c = base(0), r = c.getBoundingClientRect();
     const T = (type, x, y, o = {}) => c.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: o.id ?? 31, isPrimary: o.primary ?? true, clientX: r.left + x, clientY: r.top + y, pressure: 0.5 }));
@@ -579,9 +616,57 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     if (body.scrollTop === st0) return '세로 스크롤 안 됨';
     return !!$('.bp-bar-cancel, .bp-bar-clear') || '취소·선택 해제 버튼 없음';
   });
+  await check('노트 화면 성경: 고른 구절은 직접 스크롤(끌기와 나누기)이라 iPad 스크롤 막음 유지', async () => {
+    const v = $('.verse.sel'); if (!v) return '고른 구절 없음';
+    return getComputedStyle(v).touchAction === 'none' || '노트 화면 고른 구절에 touch-action: none 이 없어요 (끄는 중 목록이 스크롤돼 인용이 사라짐, 12/6)';
+  });
+  await check('고른 구절 위 비스듬히 밀어도 스크롤(12/10 민정님): 비스듬히·반대쪽 = 스크롤 · 노트 쪽 옆으로 = 끌기 · 꾹 눌렀다 움직이면 끌기', async () => {
+    const body = $('.verse.sel').closest('.bp-body'), pr = body.getBoundingClientRect(), side = pr.left + pr.width / 2 < innerWidth / 2 ? 1 : -1;
+    const ev = (t, x, y, tg) => (tg || body).dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y, pointerId: 902, pointerType: 'touch', bubbles: true, cancelable: true, button: 0, buttons: t === 'pointerup' ? 0 : 1 }));
+    const ghost = () => $$('body > *').some((e) => /drag|ghost/.test(e.className) && getComputedStyle(e).display !== 'none');
+    const swipe = async (dxs, dys, hold = 0) => {
+      const v = $('.verse.sel'); v.scrollIntoView({ block: 'center' }); await wait(100);
+      const r = v.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + Math.min(20, r.height / 2), st0 = body.scrollTop;
+      ev('pointerdown', x, y, v); if (hold) await wait(hold);
+      let dragged = false;
+      for (let i = 1; i <= 8; i++) { ev('pointermove', x + (dxs * i) / 8, y + (dys * i) / 8); await wait(16); if (body._dragging) dragged = true; }
+      ev('pointercancel', x + dxs, y + dys); await wait(400); // 놓지 않고 취소 (인용이 들어가지 않게)
+      return { scrolled: body.scrollTop !== st0, dragged };
+    };
+    let r = await swipe(70 * side, -100); // 세로에서 35° 기울어짐
+    if (!r.scrolled || r.dragged) return '비스듬히 밀면 스크롤이 안 돼요';
+    r = await swipe(-90 * side, -50); // 노트 반대쪽으로 많이 기울어짐
+    if (!r.scrolled || r.dragged) return '노트 반대쪽으로 밀면 스크롤이 안 돼요';
+    r = await swipe(120 * side, -30); // 노트 쪽 옆으로
+    if (!r.dragged) return '노트 쪽 옆으로 끌어도 인용 끌기가 안 돼요';
+    r = await swipe(40 * side, -110, 450); // 꾹 눌렀다 비스듬히
+    if (!r.dragged) return '꾹 눌렀다 움직여도 인용 끌기가 안 돼요';
+    return true;
+  });
   await check('인용 넣기', async () => {
     $$('.bp-bar button').find((b) => /인용으로|노트에 넣기/.test(b.textContent))?.click(); await wait(800);
     return $$('.cite-block').length === 1 || '인용 개수 ' + $$('.cite-block').length;
+  });
+  await check('확대·축소 중 인용 가만히(12/10 민정님): 옮기기·너비 손잡이 위 손가락 + 다른 손가락 = 인용 제자리 · 되돌리기 기록 없음', async () => {
+    const P = window.__lumenibPaper, c = P.note.citations[0], se = scroller();
+    const y0 = c.y, x0 = c.x, w0 = c.w, h0 = P.undoStack.length;
+    const two = (tg, x, y) => { const t1 = new Touch({ identifier: 71, target: tg, clientX: x, clientY: y }), t2 = new Touch({ identifier: 72, target: se, clientX: x + 200, clientY: y + 150 });
+      tg.dispatchEvent(new TouchEvent('touchstart', { touches: [t1, t2], targetTouches: [t1], changedTouches: [t2], bubbles: true, cancelable: true })); };
+    for (const [sel, what] of [['.cite-grip', '옮기기'], ['.cite-rs', '너비']]) {
+      const h = $(sel); if (!h) return sel + ' 없음';
+      const r = h.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      pe(h, 'pointerdown', x, y, 941); pe(h, 'pointermove', x + 60, y + 80, 941); await wait(80);
+      two(h, x + 60, y + 80); await wait(50);
+      pe(h, 'pointermove', x + 140, y + 160, 941); await wait(80); pe(h, 'pointerup', x + 140, y + 160, 941); await wait(300);
+      if (c.y !== y0 || c.x !== x0 || c.w !== w0) { const m = `${what} 손잡이: 확대·축소가 시작돼도 인용이 바뀌어요 (y ${y0}→${c.y}, x ${x0}→${c.x}, w ${w0}→${c.w})`; while (P.undoStack.length > h0) { undo(); await settle(); } return m; }
+      if (P.undoStack.length !== h0) { while (P.undoStack.length > h0) { undo(); await settle(); } return what + ' 손잡이: 제자리로 돌렸는데 되돌리기 기록이 생겨요'; }
+    }
+    // 한 손가락이면 그대로 옮겨져요
+    const g = $('.cite-grip'), r = g.getBoundingClientRect();
+    pe(g, 'pointerdown', r.left + 5, r.top + 5, 942); pe(g, 'pointermove', r.left + 5, r.top + 85, 942); await wait(80); pe(g, 'pointerup', r.left + 5, r.top + 85, 942); await wait(300);
+    if (c.y === y0) return '한 손가락으로는 인용이 안 옮겨져요';
+    undo(); await settle();
+    return c.y === y0 || '되돌리기로 제자리에 안 와요';
   });
   await check('인용 제목 줄(12/8 3차 피그마 인용구): 제목 줄 18 한 줄 · 가운데가 손잡이·✕ 아이콘과 맞음 · 화살표 칸 20 · 4 · 역본 단추 · 가장 좁게 줄여도 역본 이름이 안 꺾임', async () => {
     const cb = $('.cite-block'), h5 = cb.querySelector('h5'), k = $$('.page')[0].getBoundingClientRect().width / 726;

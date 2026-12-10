@@ -1197,6 +1197,8 @@ final class WebInkOverlay: UIView {
     private var holdTimer: Timer?
     private var holdAnchor: CGPoint = .zero
     private(set) var shaped = false
+    // 획 번호: 새 획을 시작하거나 뗄 때마다 바뀌어요. 도형 답이 늦게 오면 그사이 다른 획에 붙지 않게 (12/10)
+    private(set) var seq = 0
     private var shapeLine = false, shapeBase: [SIMD3<Double>] = [], shapeC = CGPoint.zero, shapeRef = CGPoint.zero
     private var shapeOpen: [CGPoint]? = nil, shapeMerge: Double = 14, shapeRot: Double = 0, shapeJoined = false
     // _c: 펜이 지나간 자리를 고정해 그려요 (12/9, 웹 sv 3 과 같음). 웹에는 획마다 fix 로 알려요
@@ -1265,7 +1267,7 @@ final class WebInkOverlay: UIView {
     }
 
     func begin(_ p: SIMD3<Double>) {
-        shaped = false; holdTimer?.invalidate(); armHold(CGPoint(x: p.x, y: p.y))
+        seq += 1; shaped = false; holdTimer?.invalidate(); armHold(CGPoint(x: p.x, y: p.y))
         // 쓰기 시작한 종이 밖으로 나간 부분은 웹처럼 잘라서 안 보이게 해요 (노트 밖까지 선이 보였다 사라지던 것)
         let pt = CGPoint(x: p.x, y: p.y)
         // 연속 페이지 (12/4): 장 경계를 넘어 계속 쓸 수 있게, 자르는 틀은 종이 전체(모든 장을 합친 자리)
@@ -1343,7 +1345,7 @@ final class WebInkOverlay: UIView {
         live.path = nil
         CATransaction.commit()
         pending.append(l)
-        pts = []
+        pts = []; seq += 1
         holdTimer?.invalidate(); shaped = false
         return l
     }
@@ -1403,7 +1405,7 @@ final class WebInkOverlay: UIView {
         CATransaction.begin(); CATransaction.setDisableActions(true); l.removeFromSuperlayer(); CATransaction.commit()
     }
     func clear() {
-        pts = []; holdTimer?.invalidate(); shaped = false
+        pts = []; seq += 1; holdTimer?.invalidate(); shaped = false
         CATransaction.begin(); CATransaction.setDisableActions(true); live.path = nil; CATransaction.commit()
     }
 
