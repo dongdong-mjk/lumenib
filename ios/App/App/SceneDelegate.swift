@@ -108,7 +108,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         var sysInfo = utsname(); uname(&sysInfo)
         let model = withUnsafePointer(to: &sysInfo.machine) { $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) } }
         let device = (model.hasPrefix("x86") || model.hasPrefix("arm64") ? (ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? model) : model) + " · iPadOS " + UIDevice.current.systemVersion
-        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true; window.__lumenibBarSnap = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true; window.__lumenibBarSnap = true; window.__lumenibPinch2 = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         // 성경 명조 (12/8, 124~): 앱에 들어 있는 글꼴 파일을 웹 글꼴로 바로 넣어요. 처음 설치한 날·인터넷이 느릴 때도 기다림 없이 명조
         // (앱 웹뷰는 서비스 워커가 없어 사이트 글꼴을 기기에 오래 못 둬요). 웹 CSS의 같은 이름 글꼴보다 나중에 넣은 이것이 쓰여요
         if let url = Bundle.main.url(forResource: "NotoSerifKR-Lumenib", withExtension: "woff2", subdirectory: "public/fonts/noto-serif-kr"),
@@ -117,7 +117,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             webView?.configuration.userContentController.addUserScript(WKUserScript(source: src, injectionTime: .atDocumentStart, forMainFrameOnly: true))
             webView?.evaluateJavaScript(src, completionHandler: nil) // 이미 열리기 시작한 첫 화면에도
         }
-        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true; window.__lumenibBarSnap = true;", completionHandler: nil)
+        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true; window.__lumenibBarSnap = true; window.__lumenibPinch2 = true;", completionHandler: nil)
         if let web = webView {
             topBar.frame = web.bounds
             topBar.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -466,7 +466,22 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             noteInk.carryEnd(); carryRects = []; carryLayers = []
         case "notePinch":
             let t = (b["t"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue }
-            if ((b["sv"] as? NSNumber)?.intValue ?? 0) == 1 {
+            let svMode = (b["sv"] as? NSNumber)?.intValue ?? 0
+            if svMode == 2 {
+                // 오므리는 동안 (12/12): 웹이 종이를 직접 줄이고(화면에 새로 들어오는 곳도 웹이 그려요), 앱은 글씨 판만 같은 변환으로 줄여요
+                if let t = t, t.count == 5 {
+                    if landing { finishLanding() }
+                    guard let sv = noteInk.superview as? UIScrollView else { return }
+                    landScroll = sv; zoomingSV = sv
+                    CATransaction.begin(); CATransaction.setDisableActions(true)
+                    sv.layer.sublayerTransform = CATransform3DIdentity
+                    CATransaction.commit()
+                    noteInk.pinch(t)
+                } else { beginLanding() }
+                return
+            }
+            if svMode == 1 {
+                if noteInk.superview != nil { noteInk.resetPinch() } // 키우는 쪽으로 돌아오면 글씨 판 변환은 풀고 종이 칸째로
                 // 종이 스크롤 층 전체(웹 종이·인용·본문 + 앱 글씨 판)를 한 변환으로: 같은 순간에 같이 움직여서 어긋나거나 늦을 수 없어요
                 if let t = t, t.count == 5 {
                     if landing { finishLanding() }
