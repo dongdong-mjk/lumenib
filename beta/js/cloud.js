@@ -456,6 +456,7 @@ export function sync(opts = {}) {
   if (syncing) { if (listed) syncAgain = { ...(syncAgain || {}), ...opts }; return syncing; } // 목록을 읽기 전이면 지금 도는 게 최신을 봐요
   if (!opts.force && Date.now() - lastPull < SYNC_GAP) return Promise.resolve(0);
   syncing = (async () => {
+    await null; // syncing 이 먼저 정해진 뒤에 시작해요 (12/11: 시작하자마자 알린 '불러오는 중'에 화면이 또 sync를 불러 끝없이 겹쳤어요)
     let total = 0, o = opts;
     try {
       for (let i = 0; i < 2 && o; i++) { // 처음 한 번 + 도는 중에 다시 불렸으면 한 번 더
