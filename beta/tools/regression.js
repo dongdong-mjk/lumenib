@@ -1883,6 +1883,43 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       S.ownedBy(uid).forEach((n) => S.removeLocal(uid, n.id)); S.saveNotes(true); await S.notesSaved();
     }
   });
+  await check('로그인 뒤 노트 받기(12/11 민정님): 동시에 여러 개 받기 · 다 받은 뒤 한꺼번에 보임(하나씩 생기지 않음) · 받는 동안 홈에 "노트를 불러오고 있어요" · 빈 안내 안 뜸', async () => {
+    const C = await import('../js/cloud.js');
+    const uid = 'u-pull-' + Date.now(), server = {}; let cur = 0, peak = 0;
+    const q = (table) => { const o = { eq: {} }; const api = { select() { o.op = o.op || 'select'; return api; }, eq(k, v) { o.eq[k] = v; return api; }, maybeSingle() { o.single = true; return api; }, upsert(r) { o.op = 'upsert'; return api; },
+      then(res, rej) { const out = { data: null, error: null }; if (o.op === 'select' && table === 'notes') out.data = o.single ? (server[o.eq.id] || null) : Object.values(server); else if (o.op === 'select') out.data = o.single ? null : []; return new Promise((r) => setTimeout(r, 20)).then(() => out).then(res, rej); } }; return api; };
+    const blob = (id) => new Blob([JSON.stringify({ id, date: '2026-12-11', title: '점검 받기', passages: [], citations: [], pages: [{ strokes: [] }], createdAt: Date.now() })]);
+    const storage = { from: () => ({ download: async (p) => { cur++; peak = Math.max(peak, cur); await wait(80); cur--; return { data: blob(p.split('/')[1].replace('.json.gz', '')), error: null }; }, list: async () => ({ data: [], error: null }), upload: async () => ({ error: null }), remove: async () => ({ error: null }) }) };
+    const N = 16;
+    for (let i = 0; i < N; i++) server['pull' + i + uid] = { id: 'pull' + i + uid, updated_ms: Date.now() + 1000, deleted: false };
+    await C.__syncIdle?.();
+    window.__lumenibGo?.('home'); await wait(300);
+    const old = C.__testSwap({ sb: { from: q, storage }, user: { id: uid } });
+    try {
+      C.__syncReset?.();
+      const t0 = performance.now();
+      const job = C.sync({ force: true });
+      let shownAt = 0; const poll = setInterval(() => { if (!shownAt && S.ownedBy(uid).length === N) shownAt = performance.now(); }, 10);
+      for (let i = 0; i < 100 && !(C.pullState?.()?.total); i++) await wait(20); // 목록을 받을 때까지 (창이 뒤에 있으면 느려요)
+      await wait(50);
+      const mid = { n: S.ownedBy(uid).length, p: C.pullState?.(), line: $('.home .pull-line')?.textContent || '', empty: !!$('.home .recent-empty') };
+      await job; clearInterval(poll); const ms = (shownAt || performance.now()) - t0; await wait(400); // 노트가 다 보일 때까지 걸린 시간
+      if (!mid.p || mid.p.total !== N) return '받는 중 상태가 없어요: ' + JSON.stringify(mid.p);
+      if (mid.n) return '다 받기 전에 노트가 ' + mid.n + '개 먼저 생겨요';
+      if (!/노트를 불러오고 있어요/.test(mid.line)) return '홈에 불러오는 중 표시가 없어요';
+      if (mid.empty) return '불러오는 중에 빈 안내가 떠요';
+      if (peak < 4) return '동시에 받지 않아요 (최대 ' + peak + '개)';
+      if (S.ownedBy(uid).length !== N) return '다 받은 뒤 노트 수가 달라요: ' + S.ownedBy(uid).length;
+      if (C.pullState?.()) return '다 받았는데 불러오는 중 표시가 남아요';
+      if ($('.home .pull-line')) return '다 받았는데 홈에 표시가 남아요';
+      void ms; // 시간은 창이 뒤에 있으면 타이머가 느려져서 재지 않아요. 동시에 받는지(peak)로 봐요
+      return true;
+    } finally {
+      C.__testSwap(old); C.__syncReset?.();
+      S.ownedBy(uid).forEach((n) => S.removeLocal(uid, n.id)); S.saveNotes(true); await S.notesSaved();
+      window.__lumenibGo?.('home'); await wait(300);
+    }
+  });
   await check('앱 밖 웹 막기(12/11 민정님): 스위치 켜짐 · 점검 환경은 안 막힘 · 막는 화면 = iPad 앱 안내 · 노트 있으면 로그인해서 보관하기 · 약관·개인정보·문의 · 결제 단추 없음', async () => {
     const cfg = await import('../js/config.js'), W = window.__lumenibWebBlock;
     if (!cfg.WEB_BLOCK_ENABLED) return 'WEB_BLOCK_ENABLED 가 꺼져 있어요 (12/11 민정님: 지금 켜기)';
@@ -2732,6 +2769,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
   });
   await check('무료 노트 제한(12/8, 꺼 둔 채로): 스위치 꺼져 있으면 아무도 안 막음 · 켜면(베타 시험) 노트 3개 다 쓴 뒤 새 노트 → 안내(결제 없는 곳은 확인만) · 지우기는 돼요(12/9) · 휴지통에서 꺼내 3개를 넘으면 안내 · 있는 노트는 그대로 열림 · 앱 결제 통로가 있으면 가입 안내(제목 바뀜) → 가입하면 이어서 본문 고르기 · 멤버십이면 안 막음', async () => {
     const KEY = 'lumenib.freeLimitTest', keepF = localStorage.getItem(KEY), keepM = localStorage.getItem('lumenib.membership');
+    localStorage.setItem('lumenib.freeLimitReal', '1'); // 12/11: 시험 스위치가 멤버십·테스터를 무시하지 않게 (실제 규칙을 점검)
     const free = { active: false, plan: '', id: '', expires: 0, willRenew: false };
     const made = [], trashed = [];
     const had = !!window.webkit?.messageHandlers?.lumenibStore;
@@ -2802,10 +2840,12 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       window.__lumenibGo?.('home'); await wait(400);
       made.forEach((id) => S.deleteNote(id));
       if (trashed.length) S.untrashNotes(trashed);
+      localStorage.removeItem('lumenib.freeLimitReal');
     }
   });
   await check('테스터 무료(12/9): 테스터면 제한을 켜도 안 막음 · 설정에 끝나는 날 · 한 달 안이면 한 번 안내 · 기간이 끝나면 일반과 같음 · 출시 전 지우지 않은 노트 4개 이상만 · 확인된 뒤엔 지워도 그대로', async () => {
     const KEY = 'lumenib.freeLimitTest', TK = 'lumenib.testerTest', keepF = localStorage.getItem(KEY), keepT = localStorage.getItem(TK), keepM = localStorage.getItem('lumenib.membership');
+    localStorage.setItem('lumenib.freeLimitReal', '1'); // 12/11: 시험 스위치가 멤버십·테스터를 무시하지 않게 (실제 규칙을 점검)
     const free = { active: false, plan: '', id: '', expires: 0, willRenew: false };
     const made = [];
     const memberRow = async () => { window.__lumenibGo?.('settings'); await wait(500); const t = $$('.st-group').find((g) => g.querySelector('h4')?.textContent === '멤버십')?.textContent || ''; closeSettingsSheetForTest(); await wait(300); return t; };
@@ -2879,6 +2919,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       } finally { C.__testSwap(swap); localStorage.removeItem('lumenib.tester.tester-check'); }
       return true;
     } finally {
+      localStorage.removeItem('lumenib.freeLimitReal');
       if (keepF) localStorage.setItem(KEY, keepF); else localStorage.removeItem(KEY);
       if (keepT) localStorage.setItem(TK, keepT); else localStorage.removeItem(TK);
       localStorage.removeItem('lumenib.testerDates'); localStorage.removeItem('lumenib.testerSeen.' + Date.parse('2001-01-01'));

@@ -113,6 +113,7 @@ async function afterLogin(u) {
     // 2) 이 기기에서 로그인 전에 쓴 노트를 내 계정으로
     user = u;
     S.setOwner(u.id);
+    if (!S.ownedBy(u.id).length) pulling = { done: 0, total: 0 }; // 이 기기에 이 계정 노트가 아직 없으면 받기 전부터 '불러오고 있어요' (12/11)
     const moved = S.adoptUnowned(u.id);
     emit('user');
     refreshTester(); // 테스터 무료: 서버에 물어봐요 (기다리지 않아요)
@@ -468,10 +469,16 @@ export function sync(opts = {}) {
 }
 export const __syncReset = () => { lastPull = 0; }; // 회귀 점검용
 export const __syncIdle = () => syncing || Promise.resolve(); // 회귀 점검용: 도는 동기화가 끝날 때까지
+// 계정 노트를 처음 받아 오는 중(이 기기에 그 계정 노트가 아직 없을 때)이면 { done, total }. 화면이 '노트를 불러오고 있어요'를 보여요 (12/11)
+let pulling = null;
+const PULL_PARALLEL = 6;
+export const pullState = () => pulling;
+function setPull(v) { pulling = v; emit('pull'); }
 async function syncOnce({ skipId } = {}) {
   if (!user) return 0;
   if (running) await running;
   setStatus('syncing');
+  if (!S.ownedBy(user.id).length) setPull({ done: 0, total: 0 }); // 목록을 받기 전부터 (빈 화면 대신)
   let changed = 0;
   try { if (await syncCats()) changed++; } catch (e) { console.warn('[cloud] categories', e); }
   try {
@@ -481,17 +488,37 @@ async function syncOnce({ skipId } = {}) {
     const local = new Map(S.ownedBy(user.id).map((n) => [n.id, n]));
     // 열려 있는 노트는 어떤 경우에도 서버 것으로 바꾸지 않아요 (쓰는 중에 바뀌면 획이 사라져요, 12/6 민정님). 닫은 뒤 다음 동기화 때 맞춰요
     const busy = new Set([skipId, ...(ui.openNoteIds?.() || [])].filter(Boolean));
+    const need = [];
     for (const r of rows) {
       if (busy.has(r.id)) continue;
       const l = local.get(r.id);
       const lMs = l ? Number(l.updatedAt) || 0 : -1;
       if (r.updated_ms <= lMs) continue; // 기기 쪽이 같거나 더 새것
       if (r.deleted) { if (l) { S.removeLocal(user.id, r.id); changed++; } continue; }
-      const note = await download(r.id);
-      note.updatedAt = String(r.updated_ms);
-      S.putRemote(user.id, note);
-      changed++;
+      need.push(r);
     }
+    // 받아 오기 (12/11 민정님: 로그인 뒤 노트가 하나씩 생겨서 일부가 사라진 것 같았어요)
+    // 예전: 하나씩 차례로 받으면서 받는 대로 목록에 넣음 → 이제: 동시에 6개씩 받고, 다 받은 뒤 한꺼번에 넣어요. 받는 동안은 '불러오고 있어요' 표시
+    if (need.length) {
+      if (pulling || need.length >= 3) setPull({ done: 0, total: need.length });
+      const got = new Array(need.length);
+      let next = 0, done = 0;
+      const worker = async () => {
+        while (next < need.length) {
+          const i = next++;
+          got[i] = await download(need[i].id);
+          done++; if (pulling) setPull({ done, total: need.length });
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(PULL_PARALLEL, need.length) }, worker));
+      need.forEach((r, i) => {
+        if ((ui.openNoteIds?.() || []).includes(r.id)) return; // 받는 사이에 연 노트는 건드리지 않아요
+        got[i].updatedAt = String(r.updated_ms);
+        S.putRemote(user.id, got[i]);
+        changed++;
+      });
+    }
+    if (pulling) { setPull(null); if (changed) { emit('notes'); changed = 0; S.saveNotes(true); } }
     // 서버에 없는 노트는 올릴 목록에
     const remote = new Set(rows.map((r) => r.id));
     S.ownedBy(user.id).forEach((n) => { if (!remote.has(n.id) && !n.deleted) n._dirty = 1; });
@@ -503,6 +530,7 @@ async function syncOnce({ skipId } = {}) {
     console.warn('[cloud] pull', e);
     setStatus(navigator.onLine === false ? 'offline' : 'error');
   }
+  if (pulling) setPull(null);
   await pushNow();
   if (changed) emit('notes');
   return changed;
