@@ -416,7 +416,8 @@ function Home({ highlight } = {}) {
   // 최근 노트: 내가 쓴 노트를 마지막으로 고친 순서대로 먼저, 남는 칸만 예시 노트로 (11/25)
   // 설교 날짜순으로만 고르면 날짜가 최근인 예시 노트에 밀려 방금 쓴 노트가 안 보였어요
   const mine = notes.filter((n) => !n.seed).sort((a, b) => (Number(b.updatedAt) || b.createdAt || 0) - (Number(a.updatedAt) || a.createdAt || 0));
-  const recent = [...mine, ...notes.filter((n) => n.seed)].slice(0, 4);
+  const loadingMine = pulling() && !mine.length; // 계정 노트를 받는 중: 예시 노트 대신 '불러오고 있어요' (12/11)
+  const recent = loadingMine ? [] : [...mine, ...notes.filter((n) => n.seed)].slice(0, 4);
   B.prefetchBooks([...mine.slice(0, 6).flatMap((n) => n.passages.map((p) => p.book)), loc?.book].filter(Boolean)); // 곧 열 노트의 왼쪽 성경을 미리 (12/8 3차)
   const thisYear = String(new Date().getFullYear());
   const mixedYears = recent.some((n) => !n.date.startsWith(thisYear));
@@ -465,7 +466,7 @@ function Home({ highlight } = {}) {
     </section>
     <section class="home-sec recent-sec">
       <div class="sec-head tall"><h3>최근 노트</h3><button class="more-link" data-act="notes">전체보기 ${chev(12)}</button></div>
-      ${pullLine()}${recent.length || pulling() ? '' : '<div class="recent-empty">설교를 기록하면 여기에 최근 노트가 보여요</div>'}
+      ${loadingMine ? pullLine('recent-empty') : recent.length ? '' : '<div class="recent-empty">설교를 기록하면 여기에 최근 노트가 보여요</div>'}
       <div class="recent-grid">${recent.map((n) => {
         // 피그마 Note Card (12/5): 아래 줄 = [분류 배지] 날짜 · 설교자. '같은 본문 N'은 뺐어요
         return `<button class="recent-card ${n.id === highlight ? 'new' : ''}" data-note="${n.id}">
@@ -715,7 +716,7 @@ function NotesScreen() {
     const emptyMsg = all.length ? `'${esc(st.q.trim())}'에 맞는 노트가 없어요` : '설교를 기록하면 여기에 최근 노트가 보여요';
     return gs.length ? gs.map((g) => `<section class="nl-group">
         <h3 class="nl-gh">${esc(g.label)}<span>${g.notes.length}</span></h3>
-        <div class="nl-grid">${g.notes.map(card).join('')}</div></section>`).join('') : C.pullState() && !st.q.trim() ? '' : `<p class="nl-empty">${emptyMsg}</p>`;
+        <div class="nl-grid">${g.notes.map(card).join('')}</div></section>`).join('') : pulling() && !st.q.trim() ? pullLine('nl-empty') : `<p class="nl-empty">${emptyMsg}</p>`;
   }
   // ---------- 검색 (피그마 T8.노트 검색 · 처음 / 결과, 11/26): 공통 listSearch ----------
   function renderSearch() {
@@ -816,7 +817,6 @@ function NotesScreen() {
       <div class="nl-head">
         ${st.selecting ? `<h1 class="nl-title">${n}개 선택됨</h1>` : `<h1 class="nl-title">노트<span class="nl-count">${all.filter(inCat).length}</span></h1>`}
       </div>
-      ${st.trash ? '' : pullLine()}
       <div class="nl-controls">
         <div class="nl-left">
         <div class="nl-seg${st.selecting ? ' off' : ''}" role="tablist" data-seg="notes">
@@ -2387,9 +2387,9 @@ function paperMenu(anchor, cur, onPick) {
 // 로그인 안 한 사람: 노트가 이 iPad에만 있다는 안내 (12/7 민정님)
 const localNoteCount = () => S.allNotes().filter((n) => !n.seed).length;
 // 계정 노트를 받아 오는 중 (12/11 민정님: 로그인 뒤 노트가 하나씩 생겨 일부가 사라진 것 같았어요). 다 받으면 한꺼번에 보여요
-function pullLine() {
+function pullLine(cls = '') {
   const p = C.currentUser() && C.pullState();
-  return p ? `<div class="pull-line" role="status"><span class="pull-spin" aria-hidden="true"></span><span class="pull-txt">${pullText(p)}</span></div>` : '';
+  return p ? `<div class="pull-line ${cls}" role="status"><span class="pull-spin" aria-hidden="true"></span><span class="pull-txt">${pullText(p)}</span></div>` : '';
 }
 const pulling = () => !!(C.currentUser() && C.pullState()); // 홈은 안에 C(원 둘레)라는 이름이 따로 있어서 이걸 써요
 const pullText = (p) => `노트를 불러오고 있어요${p.total ? ` · ${p.done}/${p.total}` : '…'}`;
