@@ -1431,6 +1431,38 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     if (!(under < 1 && under > 1 / M / 10)) return '1배보다 작게 안 줄어듦 ' + under.toFixed(3);
     return (Math.abs(P.zoom - 1) < 0.01 && !pe.style.transform && !se.classList.contains('zoomed')) || '1배로 안 돌아옴 ' + P.zoom;
   });
+  await check('펜슬이 닿으면 손바닥 확대·이동은 취소(12/11 민정님): 두 손가락 확대 중 펜슬 → 시작 전 모습 · 손 뗄 때까지 다시 확대 안 됨 · 다 떼면 다시 됨 · 스크롤 막대 안 보임', async () => {
+    const P = window.__lumenibPaper, pe = $('.pages'), tgt = se.querySelector('.page'), r = tgt.getBoundingClientRect();
+    const T = (id, x, y, k = 'direct') => new Touch({ identifier: id, target: tgt, clientX: x, clientY: y, touchType: k });
+    const cx = r.left + 250, cy = r.top + 250;
+    const ev = (type, ts, ch) => tgt.dispatchEvent(new TouchEvent(type, { touches: ts, targetTouches: ts, changedTouches: ch || ts, bubbles: true, cancelable: true }));
+    const two = (d) => [T(1, cx - d, cy), T(2, cx + d, cy)];
+    const sc = () => +((pe.style.transform.match(/scale\(([\d.]+)\)/) || [])[1] || 1);
+    for (let k = 0; k < 3 && P.zoom > 1.001; k++) { ev('touchstart', two(300)); ev('touchmove', two(30)); ev('touchend', [], two(30)); await wait(500); }
+    const z0 = P.zoom, st0 = se.scrollTop;
+    ev('touchstart', two(60)); for (let i = 1; i <= 5; i++) { ev('touchmove', two(60 + i * 20)); await wait(16); }
+    if (!(sc() > 1.2)) { ev('touchend', [], two(160)); await wait(400); return '두 손가락 확대가 시작되지 않음 ' + sc(); }
+    // 브라우저 점검 환경은 Touch에 펜슬 종류(touchType)를 못 넣어서, 종이가 받는 터치 처리에 펜슬 터치를 직접 넘겨요
+    const pen = { identifier: 9, clientX: cx + 40, clientY: cy + 120, touchType: 'stylus', radiusX: 1, radiusY: 1 };
+    const pev = (type, ts) => P._touchBlock({ type, touches: ts, target: tgt, preventDefault() {} });
+    pev('touchstart', [...two(160), pen]); await wait(30);
+    const peNow = $('.pages');
+    if (peNow.style.transform || P._pan) { P._touchEnd({ touches: [] }); ev('touchend', [], two(160)); await wait(400); return '펜슬이 닿아도 확대가 남음 ' + JSON.stringify([peNow.style.transform, !!P._pan]); }
+    if (Math.abs(P.zoom - z0) > 0.001 || Math.abs(se.scrollTop - st0) > 1) return '시작 전 모습으로 안 돌아옴 ' + [z0, P.zoom, st0, se.scrollTop];
+    P._touchEnd({ touches: two(160) }); // 펜슬만 떼고 손바닥은 그대로
+    for (let i = 1; i <= 5; i++) { ev('touchmove', two(160 + i * 20)); await wait(16); }
+    const held = !!$('.pages').style.transform;
+    ev('touchend', [], two(260)); await wait(400);
+    if (held) return '펜슬을 뗀 뒤 남은 손바닥으로 확대됨';
+    ev('touchstart', two(60)); for (let i = 1; i <= 3; i++) { ev('touchmove', two(60 + i * 20)); await wait(16); }
+    const again = sc() > 1.1;
+    ev('touchend', [], two(120)); await wait(500);
+    for (let k = 0; k < 3 && P.zoom > 1.001; k++) { ev('touchstart', two(300)); ev('touchmove', two(30)); ev('touchend', [], two(30)); await wait(500); }
+    if (!again) return '손을 다 뗀 뒤 다시 확대가 안 됨';
+    se.scrollTop += 50; se.dispatchEvent(new Event('scroll')); await wait(80);
+    const bar = document.querySelector('.sb-on .sb:not([hidden])');
+    return !bar || '스크롤 막대가 보여요';
+  });
   await check('사이드바 접기·펴기 후 종이 정상', async () => {
     $('[data-act="side"]').click(); await wait(450);
     $('[data-act="side"]').click(); await wait(450);
