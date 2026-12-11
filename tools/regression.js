@@ -1883,7 +1883,22 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       S.ownedBy(uid).forEach((n) => S.removeLocal(uid, n.id)); S.saveNotes(true); await S.notesSaved();
     }
   });
+  await check('앱 밖 웹 막기(12/11 민정님): 스위치 켜짐 · 점검 환경은 안 막힘 · 막는 화면 = iPad 앱 안내 · 노트 있으면 로그인해서 보관하기 · 약관·개인정보·문의 · 결제 단추 없음', async () => {
+    const cfg = await import('../js/config.js'), W = window.__lumenibWebBlock;
+    if (!cfg.WEB_BLOCK_ENABLED) return 'WEB_BLOCK_ENABLED 가 꺼져 있어요 (12/11 민정님: 지금 켜기)';
+    if (!W) return '막기 점검 통로 없음';
+    if (W.blocked()) return '점검 환경(localhost)이 막혀요';
+    W.screen(); await wait(200);
+    const t = $('.ob-webblock')?.textContent || '';
+    const out = !/iPad 앱에서 쓸 수 있어요/.test(t) ? '안내 문구가 없어요'
+      : (window.__lumenibCloud?.currentUser?.() ? false : (await import('../js/store.js')).userNoteCount() > 0 && !$('.ob-webblock [data-a="login"]')) ? '노트가 있는데 로그인해서 보관하기가 없어요'
+      : ['terms.html', 'privacy.html', 'support.html'].some((h) => !$(`.ob-webblock a[href="${h}"]`)) ? '약관·개인정보·문의 링크가 없어요'
+      : /가입|결제|구매/.test(t) ? '막는 화면에 결제 문구가 있어요' : true;
+    window.__lumenibGo?.('home'); await wait(600);
+    return out;
+  });
   await check('로그인 안 한 사람 안내(12/7): 설정 로그인 줄 "지금 노트 N편이 이 iPad에만 있어요" · 노트에서 나온 직후 [로그인] 안내: 3·10·30편 처음 될 때와 14일마다, 하루 한 번까지 (쓰는 중엔 안 뜸)', async () => {
+    const HW = (await import('../js/cloud.js')).isNativeApp() ? '이 iPad' : '이 브라우저'; // 12/11: 웹은 '이 브라우저'
     const made = [];
     const t = $('#toast');
     try {
@@ -1893,23 +1908,23 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       // 12/8 설정 v6 시트: 로그인 줄 설명에 "지금 노트 N편이 이 iPad에만 있어요"
       const row = $$('.st-sheet .st-row').find((r) => /로그인하고 노트 보관하기/.test(r.textContent));
       const line = row?.querySelector('.st-rts')?.textContent || '';
-      if (!line.startsWith(`지금 노트 ${N}편이 이 iPad에만 있어요.`)) return '설정 로그인 줄 설명이 달라요: ' + line;
+      if (!line.startsWith(`지금 노트 ${N}편이 ${HW}에만 있어요.`)) return '설정 로그인 줄 설명이 달라요: ' + line;
       $('.st-sheet [data-ok]').click(); await wait(300);
       if ($('.st-sheet')) return '✓를 눌러도 설정 시트가 안 닫혀요';
       localStorage.removeItem('lumenib.localNudge'); t.classList.remove('show');
       // 노트를 쓰는 중에는 안 떠요
       const nid = S.allNotes().find((n) => !n.seed).id;
       window.__lumenibGo?.('note', { noteId: nid }); await wait(900);
-      if (t.classList.contains('show') && t.textContent.includes('노트가 이 iPad에만')) return '노트 쓰는 중에 안내가 떠요';
+      if (t.classList.contains('show') && t.textContent.includes(`노트가 ${HW}에만`)) return '노트 쓰는 중에 안내가 떠요';
       window.__lumenibGo?.('home'); await wait(900);
-      if (!t.classList.contains('show') || !t.textContent.includes('노트가 이 iPad에만 있어요. 로그인하면 안전하게 보관돼요') || !/로그인/.test(t.querySelector('button')?.textContent || '')) return '노트에서 나온 뒤 안내가 안 떠요: ' + t.textContent;
+      if (!t.classList.contains('show') || !t.textContent.includes(`노트가 ${HW}에만 있어요. 로그인하면 안전하게 보관돼요`) || !/로그인/.test(t.querySelector('button')?.textContent || '')) return '노트에서 나온 뒤 안내가 안 떠요: ' + t.textContent;
       t.classList.remove('show');
       window.__lumenibGo?.('note', { noteId: nid }); await wait(600);
       window.__lumenibGo?.('home'); await wait(900);
-      if (t.classList.contains('show') && t.textContent.includes('노트가 이 iPad에만')) return '같은 날 안내가 또 떠요';
+      if (t.classList.contains('show') && t.textContent.includes(`노트가 ${HW}에만`)) return '같은 날 안내가 또 떠요';
       // 반복 규칙: 3편 단계는 지났고 14일 안 지났으면 안 뜸 · 14일 지나면 뜸 · 10편이 처음 되면 뜸(하루 안이면 안 뜸)
       const K = 'lumenib.localNudge', D = 864e5;
-      const leave = async () => { t.classList.remove('show'); window.__lumenibGo?.('note', { noteId: nid }); await wait(500); window.__lumenibGo?.('home'); await wait(900); const on = t.classList.contains('show') && t.textContent.includes('노트가 이 iPad에만'); t.classList.remove('show'); return on; };
+      const leave = async () => { t.classList.remove('show'); window.__lumenibGo?.('note', { noteId: nid }); await wait(500); window.__lumenibGo?.('home'); await wait(900); const on = t.classList.contains('show') && t.textContent.includes(`노트가 ${HW}에만`); t.classList.remove('show'); return on; };
       localStorage.setItem(K, JSON.stringify({ at: Date.now() - 2 * D, step: 3 }));
       if (await leave()) return '3편 단계가 지났고 14일 전인데 또 떠요';
       localStorage.setItem(K, JSON.stringify({ at: Date.now() - 15 * D, step: 3 }));
