@@ -554,7 +554,25 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     // 맨 위 제목줄(툴바·뒤로·완료)만: 종이·성경 목록 위의 펜슬은 건드리지 않아요
     func isTopBar(_ p: CGPoint) -> Bool { inkConfig.area.isEmpty ? p.y < 100 : p.y < inkConfig.area.minY - 4 }
     func unlockScrollsIfIdle() { lockedScrolls = [] }
-    private func unlockScrolls() { lockedScrolls = [] }
+    private func unlockScrolls() { lockedScrolls = []; palmHold = [] }
+    // 펜슬을 대는 동안 닿아 있던 손(손바닥·손가락)은 펜슬을 뗀 뒤에도 그 손을 다 뗄 때까지 종이를 못 움직여요 (12/11 민정님: 쓰려고 하면 종이가 움직임)
+    private var palmHold: Set<ObjectIdentifier> = []
+    private var activeFingers: [UITouch] = []
+    var palmHolding: Bool { !palmHold.isEmpty }
+    // 창에 오는 모든 터치마다: 펜슬이 닿아 있거나 손이 붙잡혀 있으면, 손으로 끌린 스크롤을 펜슬이 닿은 자리로 바로 되돌려요
+    func touchesSeen(_ all: Set<UITouch>, pencilActive: Bool) {
+        activeFingers = all.filter { $0.type != .pencil && $0.phase != .ended && $0.phase != .cancelled }
+        if !palmHold.isEmpty {
+            for t in all where t.phase == .ended || t.phase == .cancelled { palmHold.remove(ObjectIdentifier(t)) }
+            if palmHold.isEmpty { lockedScrolls = []; return }
+            holdScrolls(); return
+        }
+        if pencilActive && !lockedScrolls.isEmpty { holdScrolls() }
+    }
+    private func endScrollLock() {
+        if !lockedScrolls.isEmpty, !activeFingers.isEmpty { palmHold = Set(activeFingers.map { ObjectIdentifier($0) }) }
+        else { unlockScrolls() }
+    }
     private func holdScrolls() {
         for i in lockedScrolls.indices {
             let sv = lockedScrolls[i].sv
@@ -839,7 +857,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     }
 
     func inkEnd() {
-        unlockScrolls()
+        endScrollLock()
         if erasing { erasing = false; noteInk.eraseEnd() }
         if lassoing { lassoing = false; noteInk.lassoEnd() }
         if relaying { relay("up", [inkLastPoint ?? SIMD3(0, 0, 0.5)]); relaying = false; return }
@@ -1169,7 +1187,8 @@ final class InkWindow: UIWindow {
             b.closePanel(touchAt: t.location(in: nil))
         }
         // 안전장치: 펜슬로 쓰는 중이 아닌데 스크롤이 잠겨 있으면 풀어요 (페이지가 멈추거나 확대가 안 되던 것)
-        if event.type == .touches, tracked == nil, let b = bridge, let all = event.allTouches, all.contains(where: { $0.phase == .began }) { b.unlockScrollsIfIdle() }
+        if event.type == .touches, let b = bridge, let all = event.allTouches { b.touchesSeen(all, pencilActive: tracked != nil) }
+        if event.type == .touches, tracked == nil, let b = bridge, !b.palmHolding, let all = event.allTouches, all.contains(where: { $0.phase == .began }) { b.unlockScrollsIfIdle() }
         if event.type == .touches, let b = bridge, let web = b.webView, let all = event.allTouches,
            let pencil = all.first(where: { $0.type == .pencil }) {
             if let t = tracked, t === pencil {
