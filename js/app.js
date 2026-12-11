@@ -3816,7 +3816,7 @@ async function main() {
   C.on((what) => {
     if (curScreen === 'webblock' && (what === 'user' || what === 'notes')) WebBlockScreen();
     if ((what === 'notes' || what === 'user' || what === 'bible') && curScreen === 'home') { homeDirty = true; redrawHome(); }
-    if (what === 'pull' && curScreen === 'home' && !updatePullLine()) { homeDirty = true; if (C.pullState()) { if (!overlay.querySelector('.dim')) go('home'); } else redrawHome(); }
+    if (what === 'pull' && curScreen === 'home' && !updatePullLine()) { homeDirty = true; if (C.pullState()) setTimeout(() => { if (curScreen === 'home' && !updatePullLine() && !overlay.querySelector('.dim')) go('home'); }, 0); else redrawHome(); } // 알림 안에서 바로 다시 그리지 않아요 (12/11)
     if (what === 'status' && homeDirty) redrawHome();
     if (what === 'bible' && curScreen === 'bible' && !overlay.querySelector('.dim') && !app.querySelector('.bt-v.sel')) go('bible'); // 다른 기기에서 읽은 기록이 들어오면
   });
