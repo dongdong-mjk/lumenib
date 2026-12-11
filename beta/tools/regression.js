@@ -1883,13 +1883,13 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       S.ownedBy(uid).forEach((n) => S.removeLocal(uid, n.id)); S.saveNotes(true); await S.notesSaved();
     }
   });
-  await check('로그인 뒤 노트 받기(12/11 민정님): 동시에 여러 개 받기 · 다 받은 뒤 한꺼번에 보임(하나씩 생기지 않음) · 받는 동안 홈에 "노트를 불러오고 있어요" · 빈 안내 안 뜸', async () => {
+  await check('로그인 뒤 노트 받기(12/11 민정님): 동시에 2개씩 받기 · 다 받은 뒤 한꺼번에 보임(하나씩 생기지 않음) · 받는 동안 홈에 "노트를 불러오고 있어요" · 빈 안내 안 뜸 · 하나가 안 와도 멈추지 않음', async () => {
     const C = await import('../js/cloud.js');
     const uid = 'u-pull-' + Date.now(), server = {}; let cur = 0, peak = 0;
     const q = (table) => { const o = { eq: {} }; const api = { select() { o.op = o.op || 'select'; return api; }, eq(k, v) { o.eq[k] = v; return api; }, maybeSingle() { o.single = true; return api; }, upsert(r) { o.op = 'upsert'; return api; },
       then(res, rej) { const out = { data: null, error: null }; if (o.op === 'select' && table === 'notes') out.data = o.single ? (server[o.eq.id] || null) : Object.values(server); else if (o.op === 'select') out.data = o.single ? null : []; return new Promise((r) => setTimeout(r, 20)).then(() => out).then(res, rej); } }; return api; };
     const blob = (id) => new Blob([JSON.stringify({ id, date: '2026-12-11', title: '점검 받기', passages: [], citations: [], pages: [{ strokes: [] }], createdAt: Date.now() })]);
-    const storage = { from: () => ({ download: async (p) => { cur++; peak = Math.max(peak, cur); await wait(80); cur--; return { data: blob(p.split('/')[1].replace('.json.gz', '')), error: null }; }, list: async () => ({ data: [], error: null }), upload: async () => ({ error: null }), remove: async () => ({ error: null }) }) };
+    const storage = { from: () => ({ download: async (p) => { cur++; peak = Math.max(peak, cur); await wait(80); cur--; if (p.includes('pull3u')) return { data: null, error: new Error('점검: 하나는 못 받음') }; return { data: blob(p.split('/')[1].replace('.json.gz', '')), error: null }; }, list: async () => ({ data: [], error: null }), upload: async () => ({ error: null }), remove: async () => ({ error: null }) }) };
     const N = 16;
     for (let i = 0; i < N; i++) server['pull' + i + uid] = { id: 'pull' + i + uid, updated_ms: Date.now() + 1000, deleted: false };
     await C.__syncIdle?.();
@@ -1899,17 +1899,18 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       C.__syncReset?.();
       const t0 = performance.now();
       const job = C.sync({ force: true });
-      let shownAt = 0; const poll = setInterval(() => { if (!shownAt && S.ownedBy(uid).length === N) shownAt = performance.now(); }, 10);
+      let shownAt = 0; const poll = setInterval(() => { if (!shownAt && S.ownedBy(uid).length === N - 1) shownAt = performance.now(); }, 10);
       for (let i = 0; i < 100 && !(C.pullState?.()?.total); i++) await wait(20); // 목록을 받을 때까지 (창이 뒤에 있으면 느려요)
       await wait(50);
-      const mid = { n: S.ownedBy(uid).length, p: C.pullState?.(), line: $('.home .pull-line')?.textContent || '', empty: !!$('.home .recent-empty') };
+      const mid = { n: S.ownedBy(uid).length, p: C.pullState?.(), line: $('.home .pull-line')?.textContent || '', empty: !!$('.home .recent-empty:not(.pull-line)'), inArea: !!$('.home .recent-sec .pull-line.recent-empty') };
       await job; clearInterval(poll); const ms = (shownAt || performance.now()) - t0; await wait(400); // 노트가 다 보일 때까지 걸린 시간
       if (!mid.p || mid.p.total !== N) return '받는 중 상태가 없어요: ' + JSON.stringify(mid.p);
       if (mid.n) return '다 받기 전에 노트가 ' + mid.n + '개 먼저 생겨요';
       if (!/노트를 불러오고 있어요/.test(mid.line)) return '홈에 불러오는 중 표시가 없어요';
       if (mid.empty) return '불러오는 중에 빈 안내가 떠요';
-      if (peak < 4) return '동시에 받지 않아요 (최대 ' + peak + '개)';
-      if (S.ownedBy(uid).length !== N) return '다 받은 뒤 노트 수가 달라요: ' + S.ownedBy(uid).length;
+      if (!mid.inArea) return '불러오는 중 표시가 최근 노트 칸 안에 있지 않아요';
+      if (peak < 2 || peak > 3) return '동시에 받는 수가 달라요 (최대 ' + peak + '개, 2개여야 해요)';
+      if (S.ownedBy(uid).length !== N - 1) return '하나를 못 받았을 때 나머지가 다 보이지 않아요: ' + S.ownedBy(uid).length; // 못 받은 하나는 다음에 다시
       if (C.pullState?.()) return '다 받았는데 불러오는 중 표시가 남아요';
       if ($('.home .pull-line')) return '다 받았는데 홈에 표시가 남아요';
       void ms; // 시간은 창이 뒤에 있으면 타이머가 느려져서 재지 않아요. 동시에 받는지(peak)로 봐요
@@ -1918,6 +1919,32 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       C.__testSwap(old); C.__syncReset?.();
       S.ownedBy(uid).forEach((n) => S.removeLocal(uid, n.id)); S.saveNotes(true); await S.notesSaved();
       window.__lumenibGo?.('home'); await wait(300);
+    }
+  });
+  await check('동의 버전이 바뀌면 다시 묻기(12/11 만 14세): 예전 버전 동의만 있으면 앱을 열 때 한 번 물어봄 · 같은 버전이면 안 물어봄 · 창 바깥을 눌러도 안 닫힘', async () => {
+    const C = await import('../js/cloud.js'), cfg = await import('../js/config.js');
+    const uid = 'u-consent-' + Date.now(); let serverVer = '2026-12-01', asked = 0;
+    const fake = { from: () => { const api = { select() { return api; }, eq() { return api; }, maybeSingle() { return Promise.resolve({ data: { version: serverVer }, error: null }); } }; return api; } };
+    const keepAsk = C.ui.askConsent, keepPend = localStorage.getItem('lumenib.consentPending');
+    localStorage.removeItem('lumenib.consentPending');
+    C.ui.askConsent = async () => { asked++; return true; };
+    try {
+      if (!(await C.__checkConsent(fake, { id: uid })) || asked !== 1) return '예전 버전 동의인데 안 물어봐요 (' + asked + ')';
+      serverVer = cfg.CONSENT.VERSION; asked = 0;
+      if (!(await C.__checkConsent(fake, { id: uid })) || asked) return '같은 버전 동의인데 또 물어봐요';
+      // 실제 창: 바깥을 눌러도 닫히지 않음
+      C.ui.askConsent = keepAsk;
+      let res = 'pending'; keepAsk({ afterLogin: true, localCount: 0 }).then((v) => { res = v; });
+      await wait(250);
+      const d = $$('.dim').pop(); if (!d || !/만 14세 이상/.test(d.textContent)) return '다시 묻는 창에 만 14세 문구가 없어요';
+      d.dispatchEvent(new MouseEvent('click', { bubbles: true })); await wait(300);
+      if (!document.body.contains(d) || d.classList.contains('out') || res !== 'pending') return '바깥을 누르니 닫혀요';
+      d.querySelector('[data-a="yes"]').click(); await wait(300);
+      return res === true || '동의 버튼이 안 돼요';
+    } finally {
+      C.ui.askConsent = keepAsk;
+      if (keepPend) localStorage.setItem('lumenib.consentPending', keepPend);
+      $$('.dim').forEach((d) => d.remove());
     }
   });
   await check('앱 밖 웹 막기(12/11 민정님): 스위치 켜짐 · 점검 환경은 안 막힘 · 막는 화면 = iPad 앱 안내 · 노트 있으면 로그인해서 보관하기 · 약관·개인정보·문의 · 결제 단추 없음', async () => {
