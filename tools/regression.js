@@ -1889,8 +1889,9 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     const q = (table) => { const o = { eq: {} }; const api = { select() { o.op = o.op || 'select'; return api; }, eq(k, v) { o.eq[k] = v; return api; }, maybeSingle() { o.single = true; return api; }, upsert(r) { o.op = 'upsert'; return api; },
       then(res, rej) { const out = { data: null, error: null }; if (o.op === 'select' && table === 'notes') out.data = o.single ? (server[o.eq.id] || null) : Object.values(server); else if (o.op === 'select') out.data = o.single ? null : []; return new Promise((r) => setTimeout(r, 20)).then(() => out).then(res, rej); } }; return api; };
     const blob = (id) => new Blob([JSON.stringify({ id, date: '2026-12-11', title: '점검 받기', passages: [], citations: [], pages: [{ strokes: [] }], createdAt: Date.now() })]);
-    const storage = { from: () => ({ download: async (p) => { cur++; peak = Math.max(peak, cur); await wait(80); cur--; if (p.includes('pull3u')) return { data: null, error: new Error('점검: 하나는 못 받음') }; return { data: blob(p.split('/')[1].replace('.json.gz', '')), error: null }; }, list: async () => ({ data: [], error: null }), upload: async () => ({ error: null }), remove: async () => ({ error: null }) }) };
+    const storage = { from: () => ({ download: async (p) => { await gate; cur++; peak = Math.max(peak, cur); await wait(80); cur--; if (p.includes('pull3u')) return { data: null, error: new Error('점검: 하나는 못 받음') }; return { data: blob(p.split('/')[1].replace('.json.gz', '')), error: null }; }, list: async () => ({ data: [], error: null }), upload: async () => ({ error: null }), remove: async () => ({ error: null }) }) };
     const N = 16;
+    let release; const gate = new Promise((r) => { release = r; }); // 받는 중 화면을 본 뒤에 받기 시작해요 (창이 뒤에 있으면 금방 끝나 버려요)
     for (let i = 0; i < N; i++) server['pull' + i + uid] = { id: 'pull' + i + uid, updated_ms: Date.now() + 1000, deleted: false };
     await C.__syncIdle?.();
     window.__lumenibGo?.('home'); await wait(300);
@@ -1899,23 +1900,31 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       C.__syncReset?.();
       const t0 = performance.now();
       const job = C.sync({ force: true });
+      let maxTotal = 0; const offPull = C.on?.((w) => { if (w === 'pull') maxTotal = Math.max(maxTotal, C.pullState?.()?.total || 0); }); // 창이 뒤에 있으면 살펴보는 사이에 끝날 수 있어서 알림으로도 봐요
       let shownAt = 0; const poll = setInterval(() => { if (!shownAt && S.ownedBy(uid).length === N - 1) shownAt = performance.now(); }, 10);
       for (let i = 0; i < 100 && !(C.pullState?.()?.total); i++) await wait(20); // 목록을 받을 때까지 (창이 뒤에 있으면 느려요)
-      await wait(50);
+      const localMine = S.allNotes().some((n) => !n.seed); // 로그인 안 한 채 쓴 노트(이 기기)
+      for (let i = 0; i < (localMine ? 10 : 200) && !$('.home .pull-line'); i++) await wait(20); // 홈은 알림 다음 박자에 다시 그려요
       const mid = { n: S.ownedBy(uid).length, p: C.pullState?.(), line: $('.home .pull-line')?.textContent || '', empty: !!$('.home .recent-empty:not(.pull-line)'), inArea: !!$('.home .recent-sec .pull-line.recent-empty') };
+      release();
       await job; clearInterval(poll); const ms = (shownAt || performance.now()) - t0; await wait(400); // 노트가 다 보일 때까지 걸린 시간
-      if (!mid.p || mid.p.total !== N) return '받는 중 상태가 없어요: ' + JSON.stringify(mid.p);
+      if (typeof offPull === 'function') offPull();
+      if (maxTotal !== N) return '받는 중 상태가 없어요: ' + JSON.stringify(mid.p) + ' 최대 ' + maxTotal;
+      if (!mid.p) return '(창이 느려 받는 중 화면을 못 봤어요) 다시 돌려 주세요';
       if (mid.n) return '다 받기 전에 노트가 ' + mid.n + '개 먼저 생겨요';
-      if (!/노트를 불러오고 있어요/.test(mid.line)) return '홈에 불러오는 중 표시가 없어요';
-      if (mid.empty) return '불러오는 중에 빈 안내가 떠요';
-      if (!mid.inArea) return '불러오는 중 표시가 최근 노트 칸 안에 있지 않아요';
+      if (localMine) { if (mid.line) return '로그인 전 노트가 있는데 불러오는 중 표시가 노트를 가려요'; } // 이 기기에 로그인 전 노트가 있으면 그걸 보여 줘요
+      else {
+        if (!/노트를 불러오고 있어요/.test(mid.line)) return '홈에 불러오는 중 표시가 없어요';
+        if (mid.empty) return '불러오는 중에 빈 안내가 떠요';
+        if (!mid.inArea) return '불러오는 중 표시가 최근 노트 칸 안에 있지 않아요';
+      }
       if (peak < 2 || peak > 3) return '동시에 받는 수가 달라요 (최대 ' + peak + '개, 2개여야 해요)';
       if (S.ownedBy(uid).length !== N - 1) return '하나를 못 받았을 때 나머지가 다 보이지 않아요: ' + S.ownedBy(uid).length; // 못 받은 하나는 다음에 다시
       if (C.pullState?.()) return '다 받았는데 불러오는 중 표시가 남아요';
       if ($('.home .pull-line')) return '다 받았는데 홈에 표시가 남아요';
       void ms; // 시간은 창이 뒤에 있으면 타이머가 느려져서 재지 않아요. 동시에 받는지(peak)로 봐요
       return true;
-    } finally {
+    } finally { release();
       C.__testSwap(old); C.__syncReset?.();
       S.ownedBy(uid).forEach((n) => S.removeLocal(uid, n.id)); S.saveNotes(true); await S.notesSaved();
       window.__lumenibGo?.('home'); await wait(300);
