@@ -108,7 +108,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         var sysInfo = utsname(); uname(&sysInfo)
         let model = withUnsafePointer(to: &sysInfo.machine) { $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) } }
         let device = (model.hasPrefix("x86") || model.hasPrefix("arm64") ? (ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? model) : model) + " · iPadOS " + UIDevice.current.systemVersion
-        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true; window.__lumenibBarSnap = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         // 성경 명조 (12/8, 124~): 앱에 들어 있는 글꼴 파일을 웹 글꼴로 바로 넣어요. 처음 설치한 날·인터넷이 느릴 때도 기다림 없이 명조
         // (앱 웹뷰는 서비스 워커가 없어 사이트 글꼴을 기기에 오래 못 둬요). 웹 CSS의 같은 이름 글꼴보다 나중에 넣은 이것이 쓰여요
         if let url = Bundle.main.url(forResource: "NotoSerifKR-Lumenib", withExtension: "woff2", subdirectory: "public/fonts/noto-serif-kr"),
@@ -117,7 +117,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             webView?.configuration.userContentController.addUserScript(WKUserScript(source: src, injectionTime: .atDocumentStart, forMainFrameOnly: true))
             webView?.evaluateJavaScript(src, completionHandler: nil) // 이미 열리기 시작한 첫 화면에도
         }
-        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", completionHandler: nil)
+        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true; window.__lumenibBarSnap = true;", completionHandler: nil)
         if let web = webView {
             topBar.frame = web.bounds
             topBar.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -1016,6 +1016,21 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             return
         }
         if action == "oauth", let s = body["url"] as? String, let u = URL(string: s) { startWebAuth(u, scheme: (body["scheme"] as? String) ?? "lumenib"); return }
+        if action == "barSnap" { // 12/11 시제품: 창이 뜨면 헤더를 사진으로 찍어 웹에 넘기고 앱 헤더는 숨겨요 → 어두운 막이 웹 한 장뿐이라 경계가 없어요
+            let mode = body["mode"] as? String ?? ""
+            if mode == "take", let web = webView {
+                let h = CGFloat((body["h"] as? NSNumber)?.doubleValue ?? 0)
+                guard h > 0 else { return }
+                let fmt = UIGraphicsImageRendererFormat(); fmt.scale = web.window?.screen.scale ?? 2; fmt.opaque = true
+                let img = UIGraphicsImageRenderer(size: CGSize(width: web.bounds.width, height: h), format: fmt).image { _ in
+                    web.drawHierarchy(in: web.bounds, afterScreenUpdates: false)
+                }
+                guard let data = img.pngData() else { return }
+                js("window.lumenibBarSnap && window.lumenibBarSnap('data:image/png;base64,\(data.base64EncodedString())', \(h))")
+            } else if mode == "hide" { topBar.snapHidden = true }
+            else if mode == "show" { topBar.snapHidden = false }
+            return
+        }
         if action == "topBar" {
             topBar.update(body); if let web = webView { web.bringSubviewToFront(topBar) }
             // 페이지를 새로 불러오면 --win-left가 지워져서, 위 줄 소식이 올 때 다시 넣어 줘요 (59~)
@@ -1382,6 +1397,18 @@ final class NativeTopBar: UIView {
     private var dimColor: UIColor?
     // 바텀시트·확인 창이 떠 있을 때 헤더 위에 덮는 어두운 막 (웹 막과 같은 색, 누르면 웹 막을 누른 것처럼 닫혀요, 66~)
     private let dimView = UIView()
+    // 헤더 사진 방식 (12/11 시제품): 웹이 헤더 사진을 깔았으면 앱 헤더(유리 탭·단추)를 숨겨요. 토글·세그먼트(창 안 컨트롤)는 그대로
+    var snapHidden = false { didSet { if snapHidden != oldValue { applySnapHidden() } } }
+    private var snapSaved: [ObjectIdentifier: (UIView, CGFloat)] = [:] // 숨기기 전 투명도 (다시 보일 때 그대로)
+    func applySnapHidden() {
+        if !snapHidden { for (_, (v, a)) in snapSaved { v.layer.removeAllAnimations(); v.alpha = a }; snapSaved = [:]; return }
+        let keep = Set(ctls.values.map { ObjectIdentifier($0.box) })
+        for v in subviews where v !== dimView && !keep.contains(ObjectIdentifier(v)) {
+            let id = ObjectIdentifier(v)
+            if snapSaved[id] == nil { snapSaved[id] = (v, v.alpha) }
+            v.layer.removeAllAnimations(); v.alpha = 0
+        }
+    }
 
     @objc private func appActive() {
         for (_, v) in groupBars { // 앱으로 돌아오면 단추를 다시 넣어요
@@ -1482,7 +1509,7 @@ final class NativeTopBar: UIView {
 
     func update(_ b: [String: Any]) {
         guard (b["show"] as? Bool) == true else { isHidden = true; lastKey = ""; setDim(nil, 0); return }
-        defer { setDim(b["dim"] as? String, CGFloat((b["dimH"] as? NSNumber)?.doubleValue ?? 0), fade: (b["dimFade"] as? Bool) ?? false) }
+        defer { setDim(b["dim"] as? String, CGFloat((b["dimH"] as? NSNumber)?.doubleValue ?? 0), fade: (b["dimFade"] as? Bool) ?? false); if snapHidden { applySnapHidden() } }
         let box = Self.rect(b["box"]) ?? .zero // 탭 묶음이 없는 화면(노트 쓰기 · 본문 고르기)은 유리 버튼만 (48~)
         tabsBox.isHidden = box.width <= 0
         let dark = (b["dark"] as? Bool) ?? false

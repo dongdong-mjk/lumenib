@@ -1515,3 +1515,5 @@ button.cat-chip:active { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--
 @keyframes pull-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .pull-spin { animation-duration: 2.4s; } }
 .modal .desc + .opts { margin-top: 20px; } /* 본문 고르기 창: 설명 → 선택지 20 (12/11) */
+/* 헤더 사진 (12/11 시제품): 창이 떠 있는 동안 앱 헤더 대신. 막(z 60) 바로 아래 */
+.bar-snap { position: fixed; left: 0; top: 0; width: 100vw; z-index: 59; pointer-events: none; user-select: none; -webkit-user-select: none; }

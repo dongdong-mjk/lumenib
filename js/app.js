@@ -149,6 +149,36 @@ function stackDim(css, n) {
   const [r, g, b, a = 1] = m[1].split(',').map((x) => parseFloat(x));
   return `rgba(${r}, ${g}, ${b}, ${+(1 - Math.pow(1 - a, n)).toFixed(3)})`;
 }
+// 헤더 사진 방식 (12/11 시제품, 앱이 __lumenibBarSnap을 줄 때만): 창이 뜨면 앱이 헤더 줄을 사진으로 찍어 주고, 웹이 그 사진을 깔면 앱 헤더를 숨겨요.
+// 그러면 어두운 막이 웹 한 장뿐이라 헤더와 내용 사이 경계·시간 차가 생길 수 없어요. 창이 다 닫히면 앱 헤더를 다시 보이고 사진을 치워요.
+// 바꿔치기는 막이 없을 때(밝을 때) 일어나는데, 사진이 화면 그대로라 티가 안 나요
+const barSnap = { state: 'off', img: null };
+const barSnapOn = () => !!window.__lumenibBarSnap && nativeTop && barSnap.state !== 'fail' && localStorage.getItem('lumenib.barSnapOff') !== '1'; // fail: 사진이 안 오면 이번 창은 예전 방식
+function postBarSnap(mode, h) { window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'barSnap', mode, h }); }
+const unpre = () => overlay.querySelectorAll('.dim.pre').forEach((d) => d.classList.remove('pre'));
+window.lumenibBarSnap = (url, h) => {
+  if (barSnap.state !== 'taking') return;
+  const img = barSnap.img || document.createElement('img');
+  img.className = 'bar-snap'; img.alt = ''; img.style.height = h + 'px';
+  img.onload = () => requestAnimationFrame(() => requestAnimationFrame(() => { // 사진이 화면에 나온 뒤에 앱 헤더를 숨기고 막을 흐리기 시작
+    if (barSnap.state !== 'taking') return;
+    barSnap.state = 'on'; postBarSnap('hide');
+    requestAnimationFrame(unpre);
+  }));
+  img.src = url;
+  if (!img.parentNode) document.body.appendChild(img);
+  barSnap.img = img;
+};
+function barSnapRestore() {
+  if (barSnap.state === 'off') return;
+  if (barSnap.state === 'fail') { barSnap.state = 'off'; return; }
+  barSnap.state = 'off';
+  postBarSnap('show');
+  const img = barSnap.img; barSnap.img = null;
+  if (img) setTimeout(() => { if (barSnap.state === 'off') img.remove(); else barSnap.img = img; }, 120); // 앱 헤더가 다시 그려진 뒤에 치워요
+}
+if (window.__lumenibBarSnap && nativeTop) postBarSnap('show'); // 페이지를 새로 불러왔을 때 앱 헤더가 숨겨진 채 남지 않게
+if (typeof MutationObserver !== 'undefined') new MutationObserver(() => { if (barSnap.state !== 'off' && !overlay.querySelector('.dim:not(.clear)')) barSnapRestore(); }).observe(overlay, { childList: true });
 function sendTopBar() {
   const nav = app.querySelector('.home-nav'), tabs = nav?.querySelector('.home-tabs');
   const gear = nav?.querySelector('[data-act="settings"]');
@@ -171,6 +201,17 @@ function sendTopBar() {
     const els = [...(tb ? [tb] : []), ...glass];
     if (els.length && !splashOn) {
       dimH = Math.ceil(Math.max(...els.map((e) => e.getBoundingClientRect().bottom)) + 12);
+      if (barSnapOn()) { // 헤더 사진 방식: 막은 웹이 화면 전체에 (앱 막 없음)
+        if (barSnap.state === 'off') {
+          barSnap.state = 'taking'; postBarSnap('take', dimH);
+          setTimeout(() => { if (barSnap.state === 'taking') { barSnap.state = 'fail'; postBarSnap('show'); topLast = ''; sendTopBar(); unpre(); } }, 400); // 사진이 안 오면 막이 안 보인 채 멈추지 않게
+        }
+        const snapH = dimH; dimH = 0;
+        glass.forEach((b) => { if (b.getBoundingClientRect().bottom > snapH) b.classList.add('under-dim'); }); // 사진 아래로 내려온 단추는 웹 단추로
+        if (!dimEl.classList.contains('ndim')) dimEl.classList.add('ndim', 'pre');
+        if (barSnap.state === 'on') unpre();
+        dimEl.style.setProperty('--ndim-h', '0px');
+      } else {
       const panel = dimEl.firstElementChild?.getBoundingClientRect();
       if (panel && panel.height && panel.top < dimH) {
         dimH = Math.max(0, Math.floor(panel.top));
@@ -179,13 +220,14 @@ function sendTopBar() {
       }
       if (!dimEl.classList.contains('ndim')) dimEl.classList.add('ndim', 'pre'); // pre: 앱에 알릴 때까지 안 보이게 (같이 흐려지려고)
       dimEl.style.setProperty('--ndim-h', dimH + 'px');
+      }
     }
   }
   if (!splashOn && (dimOn || !overlay.querySelector(':scope > :not(.out):not(.clear)')) && ((nav && tabs && R(tabs)[2] > 0) || glass.length)) {
     const cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim();
     m = {
       winLeft: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--win-left')) || 0,
-      dim: dimH ? stackDim(v('--bg-dim'), overlay.querySelectorAll('.dim.ndim:not(.out):not(.clear)').length) : '', dimH, dimFade: dimOut,
+      dim: (dimH || (dimOn && barSnapOn())) ? stackDim(v('--bg-dim'), overlay.querySelectorAll('.dim.ndim:not(.out):not(.clear)').length) : '', dimH, dimFade: dimOut,
       show: true, box: tabs ? R(tabs) : null, gear: gear ? R(gear) : null, dark: document.documentElement.dataset.theme === 'dark',
       // 오른쪽 아이콘 버튼 전부 (노트 쓰기 · 검색 · 설정): 앱이 같은 유리 버튼으로 그려요 (11/26)
       icons: nativeGlass ? glass.map((b) => {
@@ -222,7 +264,7 @@ function sendTopBar() {
     // 열 때는 창을 그리는 무거운 프레임 다음(rAF 두 번), 닫힐 때는 가벼워서 한 번 (시뮬레이터 녹화로 맞춘 값, 12/8)
     const go = () => {
       const p = topPending; topPending = null;
-      overlay.querySelectorAll('.dim.pre').forEach((d) => d.classList.remove('pre'));
+      if (!barSnapOn() || barSnap.state === 'on') unpre(); // 헤더 사진 방식이면 사진이 깔린 뒤에 (lumenibBarSnap)
       if (p) postTop(p);
     };
     if (first) requestAnimationFrame(m.dimFade ? go : () => requestAnimationFrame(go));
