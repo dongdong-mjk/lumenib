@@ -60,10 +60,10 @@ function withWebMenus(fn) {
     try { return await fn(); } finally { if (mm) { h.lumenibMenu = mm; window.__lumenibGo?.('notes'); } }
   };
 }
-export async function run(only) { // only: 이름에 이 글자가 든 점검만 (고친 곳만 빨리 다시 볼 때)
+export async function run(only) { // only: 이름에 이 글자가 든 점검만 (고친 곳만 빨리 다시 볼 때). 배열이면 그중 하나라도
   const out = [];
   const check = async (name, fn) => {
-    if (only && !name.includes(only) && !name.startsWith('본문 고르기 화면')) return; // 첫 점검은 노트 화면을 여는 길이라 늘
+    if (only && ![].concat(only).some((o) => name.includes(o)) && !name.startsWith('본문 고르기 화면')) return; // only: 글자 하나 또는 여러 개(배열, 베타는 관련 점검만 12/11) // 첫 점검은 노트 화면을 여는 길이라 늘
     try { sessionStorage.setItem('regression.now', out.length + 1 + ' ' + name); } catch {}
     try { const r = await fn(); out.push({ 점검: name, 결과: r === true ? '통과' : '실패', 내용: r === true ? '' : String(r) }); }
     catch (e) { out.push({ 점검: name, 결과: '오류', 내용: e.message }); }
