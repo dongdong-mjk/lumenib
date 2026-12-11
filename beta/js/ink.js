@@ -65,6 +65,18 @@ export const tool = { type: 'pen', penColor: 0, penSize: 1, hlColor: 0, hlSize: 
 // iPadOS 26 이상의 웹 엔진인지 (iPad 앱은 주소창 정보(UA)가 맥처럼 나와서 OS 번호를 못 읽어요. 26에 새로 생긴 CSS 기능으로 가려요)
 export const MODERN_WEBKIT = (() => { try { return CSS.supports('anchor-name: --a'); } catch { return false; } })();
 
+// 메뉴를 여는 종이 위 단추 (12/12 민정님: 본문 편집을 눌렀다 떼면 한 번 깜빡임)
+// 손을 떼는 순간 눌린 색(:active)이 먼저 빠지고, 메뉴가 열려 '열림' 색이 칠해지기까지 몇 화면(약 0.04초) 바탕이 비었어요.
+// 눌린 색을 손 뗀 뒤 클릭이 올 때까지 붙잡아 둬요 (클릭이 안 오면 잠시 뒤 풀어요)
+function holdPress(b) {
+  b.setAttribute('data-press', '');
+  const off = () => { document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', cancel, true); };
+  const up = () => { off(); setTimeout(() => b.removeAttribute('data-press'), 400); };
+  const cancel = () => { off(); b.removeAttribute('data-press'); };
+  document.addEventListener('pointerup', up, true);
+  document.addEventListener('pointercancel', cancel, true);
+}
+
 export class Paper {
   constructor(scrollEl, note, opts = {}) {
     this.scrollEl = scrollEl;
@@ -238,7 +250,19 @@ export class Paper {
   applyPinch(p, z) {
     const cx = p.lx ?? p.cx, cy = p.ly ?? p.cy;
     p.z = z;
-    if (!this.nativeZoom) this.pagesEl.style.transform = `translate(${cx - p.cx}px, ${cy - p.cy}px) scale(${z})`;
+    // 오므리는 동안(시작 때보다 작아질 때)은 웹이 직접 줄여요 (12/12 민정님: 축소하는 도중 본문·인용·줄이 안 보이는 곳이 있음).
+    // 앱이 종이 칸을 사진처럼 줄이면, 웹이 그려 둔 '보이던 부분' 밖은 비어 있어서 화면 안으로 들어오면 빈 곳이 돼요.
+    // 웹이 줄이면 들어오는 곳을 웹이 새로 그려요. 키우는 동안은 그대로 앱이 (빠르게) 키워요. 배율 1에서 두 방식이 같아서 바꿔 탈 때 튀지 않아요
+    const css = !this.nativeZoom || (z < 1 && !!window.__lumenibPinch2);
+    p.css = this.nativeZoom && css;
+    if (css) {
+      if (this.nativeZoom && !p.origin) {
+        p.origin = true; // will-change는 안 붙여요: 붙이면 웹킷이 종이를 따로 층으로 올려 앱 글씨 판을 덮어요 (12/12 시뮬레이터)
+        const pr = this.pagesEl.getBoundingClientRect();
+        this.pagesEl.style.transformOrigin = `${p.cx - pr.left}px ${p.cy - pr.top}px`;
+      }
+      this.pagesEl.style.transform = `translate(${cx - p.cx}px, ${cy - p.cy}px) scale(${z})`;
+    } else if (p.origin) this.pagesEl.style.transform = '';
     if (this.nativeCanvas) {
       // 앱 글씨 판도 같은 변환으로 (기준점 = 종이 묶음 안 기준점, 종이 스크롤 안쪽 좌표)
       if (!p.org) { const pr = this.pagesEl.getBoundingClientRect(), sr = this.scrollEl.getBoundingClientRect(); p.org = [pr.left - sr.left + this.scrollEl.scrollLeft + (p.cx - pr.left), pr.top - sr.top + this.scrollEl.scrollTop + (p.cy - pr.top)]; }
@@ -438,8 +462,8 @@ export class Paper {
         b.textContent = '본문 편집';
         b.dataset.i = i;
         b.style.top = (top + 12 - 18) + 'px'; // 제목 줄(16/24) 가운데에 (높이 36)
-        b.addEventListener('pointerdown', (e) => e.stopPropagation());
-        b.addEventListener('click', () => this.onPassageEdit(i, b, cnt));
+        b.addEventListener('pointerdown', (e) => { e.stopPropagation(); holdPress(b); });
+        b.addEventListener('click', () => { this.onPassageEdit(i, b, cnt); b.removeAttribute('data-press'); });
         if (this.passageEditing) b.hidden = true;
         page.ui.appendChild(b);
       }
@@ -452,8 +476,8 @@ export class Paper {
         t.innerHTML = trBtnHTML(p);
         t.style.left = (box.offsetLeft + lab.offsetLeft - 6) + 'px';
         t.style.top = (top - 4) + 'px';
-        t.addEventListener('pointerdown', (e) => e.stopPropagation());
-        t.addEventListener('click', () => this.onBlockTr({ kind: 'passage', i, n: cnt }, t));
+        t.addEventListener('pointerdown', (e) => { e.stopPropagation(); holdPress(t); });
+        t.addEventListener('click', () => { this.onBlockTr({ kind: 'passage', i, n: cnt }, t); t.removeAttribute('data-press'); });
         if (this.passageEditing) t.hidden = true;
         page.ui.appendChild(t);
       }
@@ -1223,7 +1247,7 @@ export class Paper {
   }
   nativePinch(t) {
     if (!this.nativeCanvas) return;
-    window.webkit.messageHandlers.lumenibCanvas.postMessage({ action: 'notePinch', t, sv: this.nativeZoom ? 1 : 0 });
+    window.webkit.messageHandlers.lumenibCanvas.postMessage({ action: 'notePinch', t, sv: this.nativeZoom ? (this._pan?.css ? 2 : 1) : 0 }); // 2: 웹이 종이를 줄이고 앱은 글씨 판만 (앱 136~)
   }
   // 같은 프레임 안의 여러 번 다시 그리기를 한 번으로 모아요
   drawPageSoon(page, rect = null) {

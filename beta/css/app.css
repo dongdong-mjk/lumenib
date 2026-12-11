@@ -297,7 +297,7 @@ svg { display: block; }
 .pb-tr { margin-left: 30px; font-size: 12px; line-height: 16px; font-weight: 400; color: #767676; } /* 제목 · 화살표 칸 20 · 4 · 역본 단추 안쪽 6 (12/8 피그마 534:8243: 제목과 화살표 칸 사이 간격 없음) */
 .pb-trb, .cite-ui .cite-tr { position: absolute; width: auto; height: 32px; padding: 0 6px; gap: 2px; display: inline-flex; align-items: center; border: 0; border-radius: 8px; background: none; color: #767676; white-space: nowrap; pointer-events: auto; touch-action: none; }
 .pb-trb .pb-tr, .cite-tr .pb-tr { margin: 0; color: transparent; } /* 이름은 종이에 그린 글자가 보이고, 단추는 ⌄만 더해요 */
-.pb-trb:active, .cite-ui .cite-tr:active { background: rgba(17, 17, 17, .16); }
+.pb-trb:active, .pb-trb[data-press], .cite-ui .cite-tr:active { background: rgba(17, 17, 17, .16); }
 .pb-trb[data-pop-open], .cite-ui .cite-tr[data-pop-open] { background: rgba(17, 17, 17, .08); } /* 메뉴가 열려 있는 동안은 hover 8% (12/8 민정님: 눌림 색이 남아 보임) */
 .pb-trb[hidden] { display: none; }
 .pop.pop-left { transform-origin: top left; }
@@ -1364,7 +1364,7 @@ button.st-row:active { background: var(--bg-hover); }
 /* ---------- 본문 바꾸기 (12/3 피그마 T4.노트 쓰기-본문 바꾸기) ---------- */
 .pb-edit { position: absolute; right: 26.7px; height: 36px; padding: 0 8px; border-radius: 8px; border: 0; background: none; font-size: 13px; line-height: 18px; font-weight: 600; color: #111; pointer-events: auto; } /* 본문마다 제목 줄 오른쪽 (12/4 피그마 A). top은 js가 */
 .pb-edit[hidden], .pb-ref[hidden] { display: none; }
-.pb-edit:active { background: rgba(17, 17, 17, .16); }
+.pb-edit:active, .pb-edit[data-press] { background: rgba(17, 17, 17, .16); }
 .pb-edit[data-pop-open] { background: rgba(17, 17, 17, .08); } /* 메뉴 열린 동안 hover 8% (12/8) */ /* 피그마 Button type=text S (12/8): 바탕 없음, 눌림 16% */
 /* 본문 제목 누르면 성경으로 (인용 제목과 같은 방식): 글자는 아래 본문 제목이 보이고, 단추는 겹쳐서 화살표만 더해요 */
 .pb-ref { position: absolute; left: 20.7px; height: 32px; padding: 0 4px 0 6px; gap: 4px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 16px; font-weight: 600; color: #111; white-space: nowrap; pointer-events: auto; } /* 피그마 Passage Block 제목 Callout(Emphasize) 16/24 (12/8) */
