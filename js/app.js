@@ -465,7 +465,7 @@ function Home({ highlight } = {}) {
     </section>
     <section class="home-sec recent-sec">
       <div class="sec-head tall"><h3>최근 노트</h3><button class="more-link" data-act="notes">전체보기 ${chev(12)}</button></div>
-      ${recent.length ? '' : '<div class="recent-empty">설교를 기록하면 여기에 최근 노트가 보여요</div>'}
+      ${pullLine()}${recent.length || pulling() ? '' : '<div class="recent-empty">설교를 기록하면 여기에 최근 노트가 보여요</div>'}
       <div class="recent-grid">${recent.map((n) => {
         // 피그마 Note Card (12/5): 아래 줄 = [분류 배지] 날짜 · 설교자. '같은 본문 N'은 뺐어요
         return `<button class="recent-card ${n.id === highlight ? 'new' : ''}" data-note="${n.id}">
@@ -715,7 +715,7 @@ function NotesScreen() {
     const emptyMsg = all.length ? `'${esc(st.q.trim())}'에 맞는 노트가 없어요` : '설교를 기록하면 여기에 최근 노트가 보여요';
     return gs.length ? gs.map((g) => `<section class="nl-group">
         <h3 class="nl-gh">${esc(g.label)}<span>${g.notes.length}</span></h3>
-        <div class="nl-grid">${g.notes.map(card).join('')}</div></section>`).join('') : `<p class="nl-empty">${emptyMsg}</p>`;
+        <div class="nl-grid">${g.notes.map(card).join('')}</div></section>`).join('') : C.pullState() && !st.q.trim() ? '' : `<p class="nl-empty">${emptyMsg}</p>`;
   }
   // ---------- 검색 (피그마 T8.노트 검색 · 처음 / 결과, 11/26): 공통 listSearch ----------
   function renderSearch() {
@@ -816,6 +816,7 @@ function NotesScreen() {
       <div class="nl-head">
         ${st.selecting ? `<h1 class="nl-title">${n}개 선택됨</h1>` : `<h1 class="nl-title">노트<span class="nl-count">${all.filter(inCat).length}</span></h1>`}
       </div>
+      ${st.trash ? '' : pullLine()}
       <div class="nl-controls">
         <div class="nl-left">
         <div class="nl-seg${st.selecting ? ' off' : ''}" role="tablist" data-seg="notes">
@@ -897,7 +898,7 @@ function NotesScreen() {
   }
 
   // 메뉴 밖을 누르면 정렬 메뉴를 닫아요
-  const off = C.on((w) => { if ((w === 'notes' || w === 'user') && curScreen === 'notes' && !st.selecting && !st.searching && !st.tsel) render(); });
+  const off = C.on((w) => { if ((w === 'notes' || w === 'user' || (w === 'pull' && !updatePullLine())) && curScreen === 'notes' && !st.selecting && !st.searching && !st.tsel) render(); });
   cleanup = () => { off?.(); };
   render();
 }
@@ -1278,7 +1279,9 @@ function testerInfo() {
   }
   return { until, soon: until - Date.now() < 30 * DAY };
 }
-const freeLimited = () => freeLimitOn() && !M.isMember() && !testerInfo();
+// 베타 '무료 노트 3개 제한 시험'(12/11 민정님): 켜면 이 기기를 그냥 무료 사용자로 봐요. 멤버십(구매 시험)·서버 테스터 기록은 무시.
+// '테스터 상태 시험'을 고르면 그 상태를 따라요
+const freeLimited = () => freeLimitOn() && (freeLimitTest() && !testerTest() && localStorage.getItem('lumenib.freeLimitReal') !== '1' ? true : !M.isMember() && !testerInfo()); // freeLimitReal: 회귀 점검이 실제 규칙(멤버십·테스터)을 볼 때
 // 무료 기간이 한 달 안에 끝나면 한 번 알려 드려요 (기기마다 한 번)
 function testerEndingNotice() {
   if (!freeLimitOn() || M.isMember()) return;
@@ -1459,7 +1462,7 @@ function SettingsScreen(arg = {}) {
               stRow({ act: 'pen-log-share', title: '파일로 보내기', chev: true })] : []),
           ] : []),
           ...(!WEB_BLOCK_ENABLED && !C.isNativeApp() ? [stRow({ act: 'web-block-test', title: '앱 밖 웹 막기 시험', sub: '이 브라우저에서만 켜져요. 켜면 바로 막는 화면이 떠요(거기서 끌 수 있어요).', toggle: webBlockTest() })] : []),
-          ...(!FREE_LIMIT_ENABLED ? [stRow({ act: 'free-test', title: `무료 노트 ${FREE_NOTES}개 제한 시험`, sub: '이 기기에서만 켜져요. 출시 전까지 다른 사람에게는 꺼져 있어요.', toggle: freeLimitTest() })] : []),
+          ...(!FREE_LIMIT_ENABLED ? [stRow({ act: 'free-test', title: `무료 노트 ${FREE_NOTES}개 제한 시험`, sub: '이 기기에서만 켜져요. 켜면 멤버십·테스터 기록과 상관없이 무료 사용자로 봐요.' + (M.isMember() || C.testerUntil() > Date.now() ? ` (지금 이 계정: ${[M.isMember() ? '멤버십 가입 상태' : '', C.testerUntil() > Date.now() ? '서버 테스터' : ''].filter(Boolean).join(' · ')})` : ''), toggle: freeLimitTest() })] : []),
           ...(!FREE_LIMIT_ENABLED || testerTest() ? [stRow({ act: 'tester-test', title: '테스터 상태 시험', sub: '제한 시험을 켠 채로 골라 보세요. 누를 때마다 바뀌어요.', value: TESTER_TEST.find((x) => x[0] === testerTest())?.[1] || '자동' })] : []),
           ...(M.canBuy() ? [stRow({ title: 'App Store 나라', sub: '결제 가격은 이 나라 스토어 기준으로 Apple이 정해요.', value: M.storeInfo() ? `${M.storeInfo().country || '?'} · ${M.storeInfo().currency || '?'}` : (M.productsLoaded() ? '앱 업데이트 필요' : '불러오는 중') })] : []),
         ]) : '')
@@ -1694,7 +1697,7 @@ function OnboardingScreen(arg = {}) {
       app.innerHTML = `<div class="ob ob-login"><div class="ob-mid">
         <h1>내 노트를 안전하게 보관할까요?</h1><p>로그인하면 노트를 계정에 보관해서, ${HERE_SWAP()} 그대로 남아요.<br>지금 안 해도 나중에 설정에서 할 수 있어요.</p>
         <ul class="ob-points"><li>손글씨, 제목, 설교자, 본문, 날짜를 보관해요.</li><li>나만 열 수 있어요. 운영자는 노트 수와 용량만 봐요.</li><li>로그인 전에 이 기기에서 쓴 노트도 함께 옮겨요.</li></ul>
-        <label class="agree"><input type="checkbox" class="cbx" data-a="agree"><span>위 내용을 확인했고 <a data-a="privacy">개인정보 처리방침</a>에 동의해요</span></label>
+        <label class="agree"><input type="checkbox" class="cbx" data-a="agree"><span>만 14세 이상이며, 위 내용을 확인했고 <a data-a="privacy">개인정보 처리방침</a>에 동의해요</span></label>
         <div class="ob-logins">
           ${google ? '<button class="btn btn-l ob-lg google" data-p="google" disabled><span class="lg lg-google" aria-hidden="true"></span>구글로 계속하기</button>' : ''}
           ${L.kakao ? '<button class="btn btn-l ob-lg kakao" data-p="kakao" disabled><span class="lg lg-kakao" aria-hidden="true"></span>카카오로 계속하기</button>' : ''}
@@ -2164,6 +2167,7 @@ function consentHTML(localCount) {
     <li>노트는 내 계정으로만 열려요. 운영자는 노트 수와 용량만 확인해요.</li>
     <li>설정에서 언제든 모두 지울 수 있어요.</li>
     <li>로그인에는 이메일, 이름, 프로필 사진만 써요.</li>
+    <li>로그인은 만 14세 이상만 할 수 있어요. 만 14세 미만은 로그인 없이 쓸 수 있어요.</li>
     ${localCount ? `<li>이 기기에서 이미 쓴 노트 ${localCount}편도 함께 보관돼요.</li>` : ''}
   </ul>`;
 }
@@ -2171,8 +2175,9 @@ function consentHTML(localCount) {
 function askConsentAfterLogin({ localCount }) {
   return new Promise((resolve) => {
     modal(`<div class="modal content"><h3>노트 보관 안내</h3><p class="sub">계속 쓰려면 아래 내용에 동의해 주세요</p>${consentHTML(localCount)}
-      <div class="modal-col"><button class="btn btn-l btn-primary" data-a="yes">동의하고 보관</button><button class="btn btn-l btn-text" data-a="no">동의 안 함</button></div></div>`, (d, close) => {
-      d.addEventListener('click', (e) => { if (e.target === d) resolve(false); });
+      <div class="modal-col"><button class="btn btn-l btn-primary" data-a="yes">만 14세 이상이에요 · 동의하고 보관</button><button class="btn btn-l btn-text" data-a="no">동의 안 함</button></div></div>`, (d, close) => {
+      // 바깥을 눌러도 로그아웃되지 않게 (12/11: 동의 버전이 바뀌어 다시 묻는 경우가 있어요). 버튼으로만 정해요
+      d.addEventListener('click', (e) => { if (e.target === d) e.stopImmediatePropagation(); }, true);
       d.querySelector('[data-a="no"]').addEventListener('click', () => { close(); resolve(false); });
       d.querySelector('[data-a="yes"]').addEventListener('click', () => { close(); resolve(true); });
     });
@@ -2190,7 +2195,7 @@ function openLogin() {
     <h3>내 노트를 보관할까요?</h3>
     <p class="sub">로그인하면 ${HERE_GONE()} 노트가 남아요</p>
     ${consentHTML(S.unownedCount())}
-    <label class="agree"><input type="checkbox" class="cbx" data-a="agree"><span>위 내용을 확인했고 동의해요</span></label>
+    <label class="agree"><input type="checkbox" class="cbx" data-a="agree"><span>만 14세 이상이며, 위 내용을 확인했고 동의해요</span></label>
     <div class="login-btns">
       ${google ? `<button class="btn btn-l btn-outline" data-p="google" disabled><span class="lg lg-google" aria-hidden="true"></span>구글로 계속하기</button>` : ''}
       ${L.kakao ? `<button class="btn btn-l btn-outline" data-p="kakao" disabled><span class="lg lg-kakao" aria-hidden="true"></span>카카오로 계속하기</button>` : ''}
@@ -2381,6 +2386,19 @@ function paperMenu(anchor, cur, onPick) {
 
 // 로그인 안 한 사람: 노트가 이 iPad에만 있다는 안내 (12/7 민정님)
 const localNoteCount = () => S.allNotes().filter((n) => !n.seed).length;
+// 계정 노트를 받아 오는 중 (12/11 민정님: 로그인 뒤 노트가 하나씩 생겨 일부가 사라진 것 같았어요). 다 받으면 한꺼번에 보여요
+function pullLine() {
+  const p = C.currentUser() && C.pullState();
+  return p ? `<div class="pull-line" role="status"><span class="pull-spin" aria-hidden="true"></span><span class="pull-txt">${pullText(p)}</span></div>` : '';
+}
+const pulling = () => !!(C.currentUser() && C.pullState()); // 홈은 안에 C(원 둘레)라는 이름이 따로 있어서 이걸 써요
+const pullText = (p) => `노트를 불러오고 있어요${p.total ? ` · ${p.done}/${p.total}` : '…'}`;
+// 줄이 이미 있으면 글자만 바꿔요 (true). 줄이 생기거나 없어져야 하면 false → 화면을 다시 그려요
+function updatePullLine() {
+  const el = app.querySelector('.pull-line .pull-txt'), p = C.currentUser() && C.pullState();
+  if (!el || !p) return false;
+  el.textContent = pullText(p); return true;
+}
 // 노트가 있는 곳 (12/11 민정님): 앱은 'iPad', 웹은 '브라우저'
 const HERE = () => (C.isNativeApp() ? '이 iPad' : '이 브라우저');
 const HERE_GONE = () => (C.isNativeApp() ? 'iPad를 바꾸거나 앱을 지워도' : '기기를 바꾸거나 브라우저 기록을 지워도');
@@ -3793,11 +3811,12 @@ async function main() {
   let homeDirty = false, homeT = 0;
   const redrawHome = () => {
     clearTimeout(homeT);
-    homeT = setTimeout(() => { if (!homeDirty || C.syncStatus().status === 'syncing') return; homeDirty = false; if (curScreen === 'home' && !overlay.querySelector('.dim')) go('home'); }, 150);
+    homeT = setTimeout(() => { if (!homeDirty || C.pullState() || C.syncStatus().status === 'syncing') return; /* 서버 맞추기가 다 끝난 뒤 한 번 (12/6) */ homeDirty = false; if (curScreen === 'home' && !overlay.querySelector('.dim')) go('home'); }, 150);
   };
   C.on((what) => {
     if (curScreen === 'webblock' && (what === 'user' || what === 'notes')) WebBlockScreen();
     if ((what === 'notes' || what === 'user' || what === 'bible') && curScreen === 'home') { homeDirty = true; redrawHome(); }
+    if (what === 'pull' && curScreen === 'home' && !updatePullLine()) { homeDirty = true; if (C.pullState()) { if (!overlay.querySelector('.dim')) go('home'); } else redrawHome(); }
     if (what === 'status' && homeDirty) redrawHome();
     if (what === 'bible' && curScreen === 'bible' && !overlay.querySelector('.dim') && !app.querySelector('.bt-v.sel')) go('bible'); // 다른 기기에서 읽은 기록이 들어오면
   });
