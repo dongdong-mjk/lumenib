@@ -124,6 +124,7 @@ export class Paper {
       if (e.target.closest && e.target.closest('button, .lasso-menu, .cite-ui, input, a')) return;
       const stylus = [...e.touches].some((t) => t.touchType === 'stylus');
       if (stylus) {
+        if (e.type === 'touchstart') this.pencilLanded();
         // 펜슬이 닿으면 방금 손바닥이 만든 '두 손가락 탭'은 되돌리기가 아니에요
         this._lastPencil = performance.now();
         if (this._tap2) this._tap2.ok = false;
@@ -146,6 +147,7 @@ export class Paper {
       }
       if (e.touches.length >= 2) {
         e.preventDefault();
+        if (this._pinchHold) return; // 펜슬을 대는 동안 닿아 있던 손(손바닥)은, 다 뗄 때까지 확대·이동하지 않아요
         const [a, b] = e.touches;
         const cx = (a.clientX + b.clientX) / 2, cy = (a.clientY + b.clientY) / 2;
         const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -154,6 +156,7 @@ export class Paper {
       }
     };
     this._touchEnd = (e) => {
+      if (![...e.touches].some((t) => t.touchType !== 'stylus')) this._pinchHold = false; // 손가락이 다 떨어지면 다시 두 손가락 확대 가능
       if (e.touches.length < 2 && this._pan) this.endPinch();
       if (e.touches.length === 0 && this._tap2) {
         const tp = this._tap2; this._tap2 = null;
@@ -170,7 +173,7 @@ export class Paper {
     this._onScroll = () => {
       this.bgWinCheck();
       if (this.pages?.[0]?.tiles?.some((q) => q.dirty)) this.flushPages(); // 아직 안 그린 조각이 보이면 바로 그려요
-      cancelAnimationFrame(this._sbRaf); this._sbRaf = requestAnimationFrame(() => this.updateBars());
+      // 스크롤 막대는 안 그려요 (12/11 민정님: 확대·축소·이동할 때 막대가 안 보이게)
       if (this.lassoMenu) this.positionLassoMenu(); // 선택 메뉴는 스크롤과 같이 바로 (화면 밖으로 밀려나지 않게)
     };
     scrollEl.addEventListener('scroll', this._onScroll, { passive: true });
@@ -194,6 +197,19 @@ export class Paper {
     this.scrollEl.removeEventListener('touchcancel', this._touchEnd);
   }
 
+  // 펜슬이 종이에 닿은 순간 (12/11 민정님: 쓰려고 하면 종이가 계속 움직이거나 확대·축소됐어요)
+  // - 확대 끝에서 돌아오는 중(고무줄)이면 그 자리에서 바로 끝내요
+  // - 두 손가락 확대·이동이 진행 중이면 그건 펜슬을 쥔 손(손바닥)이 만든 거예요. 펜슬과 두 손가락을 같이 쓸 수는 없으니, 시작 전 모습으로 되돌려요
+  pencilLanded() {
+    this._bounceDone?.();
+    this._pinchHold = true;
+    const p = this._pan;
+    if (!p) return;
+    this._pan = null;
+    p.lx = p.cx; p.ly = p.cy;
+    this.applyPinch(p, 1);
+    this.finishPinch(p);
+  }
   // ---------- 확대 · 축소 ----------
   // 손가락을 움직이는 동안은 CSS로만 키웠다가, 손을 떼면 그 배율로 다시 선명하게 그려요
   // 최대 배율: 앱이 글씨를 그리면(벡터라 크게 키워도 선명) 6배, 웹만이면 3배 (웹 캔버스는 크게 키우면 흐려져요)
