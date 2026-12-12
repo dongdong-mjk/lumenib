@@ -1463,6 +1463,37 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     const bar = document.querySelector('.sb-on .sb:not([hidden])');
     return !bar || '스크롤 막대가 보여요';
   });
+  await check('앱에서 오므리기(12/12 민정님 2차): 앱 글씨 판은 웹 화면이 나간 다음 화면에 · 끝 소식도 같은 방식(2) · 돌아가는 동안도 2 · 줄일 땐 넓게 종이 줄 한 장 · 끝나면 치움', async () => {
+    const P = window.__lumenibPaper, page = P.pages[0], r = se.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const log = [], hs = window.webkit.messageHandlers, had = hs.lumenibCanvas, keep = [P.nativeCanvas, P.nativeZoom, window.__lumenibPinch2];
+    hs.lumenibCanvas = { postMessage: (m) => { if (m.action === 'notePinch') log.push(m); } };
+    P.nativeCanvas = true; P.nativeZoom = true; window.__lumenibPinch2 = true;
+    const raf = () => new Promise((res) => requestAnimationFrame(() => res()));
+    try {
+      P.startPinch(cx, cy, 100); P.movePinch(cx, cy, 300); P.endPinch(); await wait(400); // 키워 두고
+      if (!(P.zoom > 2.5)) return '먼저 키우기가 안 됨 ' + P.zoom;
+      log.length = 0;
+      P.startPinch(cx, cy, 300); P.movePinch(cx, cy, 200);
+      if (log.length) return '오므리자마자 앱에 보냈어요 (웹 화면보다 앞서요) ' + JSON.stringify(log[0]);
+      if (!page._bgLo || !page._bgLo.isConnected) return '줄일 때 넓은 종이 줄이 안 깔림';
+      await raf(); await raf(); await raf();
+      if (!log.length || log.some((m) => m.sv !== 2)) return '웹이 줄일 때 앱에 2로 안 보냄 ' + JSON.stringify(log);
+      P.movePinch(cx, cy, 30); // 1배보다 작게 (고무줄) → 손 떼면 돌아가요
+      P.endPinch(); await raf(); await raf(); await raf();
+      const mid = log.filter((m) => m.t).map((m) => m.sv);
+      await wait(500);
+      const end = log[log.length - 1];
+      if (mid.some((v) => v !== 2)) return '돌아가는 동안 1로 보냈어요 ' + mid.join(',');
+      if (!(end && end.t === null && end.sv === 2)) return '끝 소식이 2가 아니에요 ' + JSON.stringify(end);
+      if (page._bgLo) return '끝났는데 넓은 종이 줄이 남음';
+      return Math.abs(P.zoom - 1) < 0.01 || '1배로 안 돌아옴 ' + P.zoom;
+    } finally {
+      hs.lumenibCanvas = had; [P.nativeCanvas, P.nativeZoom, window.__lumenibPinch2] = keep;
+      if (!had) delete hs.lumenibCanvas;
+      P.layout(); for (const pg of P.pages) if (pg) P.drawPage(pg);
+      await wait(100);
+    }
+  });
   await check('사이드바 접기·펴기 후 종이 정상', async () => {
     $('[data-act="side"]').click(); await wait(450);
     $('[data-act="side"]').click(); await wait(450);
