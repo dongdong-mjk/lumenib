@@ -286,21 +286,40 @@ export class Paper {
     const p = this._pan; this._pan = null;
     if (!p) return;
     const z0 = this.zoom, want = Math.min(this.maxZoom(), Math.max(1, z0 * p.z)) / z0;
-    if (Math.abs(want - p.z) < 0.003) return this.finishPinch(p);
+    // 손 뗀 자리가 새 배율에서 스크롤할 수 없는 곳(종이 끝 밖)이면, 내려앉을 때 종이가 그 범위 안으로 한 번에 튀었어요 (12/12 민정님: 축소하면 화면이 튐).
+    // 배율처럼 자리도 짧게 움직여 범위 안에서 내려앉아요
+    const lx0 = p.lx ?? p.cx, ly0 = p.ly ?? p.cy, [ex, ey] = this.landShift(p, z0 * want);
+    if (Math.abs(want - p.z) < 0.003 && Math.abs(ex) < 0.5 && Math.abs(ey) < 0.5) return this.finishPinch(p);
     // 고무줄 구간이면 손 뗀 모습에서 한계 배율까지 짧게 줄어들며 돌아와요 (끝나면 그 배율로 다시 선명하게)
     const from = p.z, t0 = performance.now(), dur = 240;
     let raf = 0;
-    const done = () => { cancelAnimationFrame(raf); this._bounceDone = this._bounceStop = null; this.applyPinch(p, want); this.finishPinch(p); };
+    const done = () => { cancelAnimationFrame(raf); this._bounceDone = this._bounceStop = null; p.lx = lx0 + ex; p.ly = ly0 + ey; this.applyPinch(p, want); this.finishPinch(p); };
     this._bounceDone = done; this._bounceStop = () => cancelAnimationFrame(raf);
     const step = () => {
       const k = Math.min(1, (performance.now() - t0) / dur);
       if (k >= 1) return done();
       const e = 1 - Math.pow(1 - k, 3);
+      p.lx = lx0 + ex * e; p.ly = ly0 + ey * e;
       p.inRaf = true; this.applyPinch(p, from + (want - from) * e); p.inRaf = false;
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     setTimeout(() => { if (this._bounceDone === done) done(); }, dur + 150); // 화면 그리기가 멈춰 있어도(가려진 창) 꼭 끝나게
+  }
+  // 배율 z1로 내려앉을 때 스크롤 범위에 막혀 종이가 움직일 만큼 (화면 px, 손가락 이동 쪽 부호). finishPinch와 같은 계산을 미리 해요
+  landShift(p, z1) {
+    const el = this.scrollEl, z0 = this.zoom, cw = el.clientWidth, ch = el.clientHeight;
+    const cs = getComputedStyle(el), pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0, pt = parseFloat(cs.paddingTop) || 0, pb = parseFloat(cs.paddingBottom) || 0;
+    const w1 = Math.round(Math.max(320, Math.min(cw - 40, 1100)) * z1);
+    const ol1 = pl + Math.max(0, (cw - pl - pr - w1) / 2), ot1 = this.pagesEl.offsetTop;
+    const h1 = this.pagesEl.offsetHeight * z1 / z0;
+    const maxX = z1 > 1.001 ? Math.max(0, pl + w1 + pr - cw) : 0, maxY = Math.max(0, pt + h1 + pb - ch);
+    const offL = this.pagesEl.offsetLeft, offT = this.pagesEl.offsetTop;
+    const contentX = (p.sl + p.ox - offL) / z0, contentY = (p.st + p.oy - offT) / z0;
+    const dx = (p.lx ?? p.cx) - p.cx, dy = (p.ly ?? p.cy) - p.cy;
+    const sx = contentX * z1 + ol1 - p.ox - dx, sy = contentY * z1 + ot1 - p.oy - dy;
+    const cl = (v, m) => Math.max(0, Math.min(m, v));
+    return [sx - cl(sx, maxX), sy - cl(sy, maxY)];
   }
   // 오므리는 동안(웹이 종이를 줄일 때) 화면에 새로 들어오는 곳의 종이 줄 (12/12 영상): 줄 캔버스는 화면 둘레만 선명하게 그려 둬서
   // 많이 줄이면 줄이 중간에서 끊겨 보였어요. 줄일 수 있는 만큼 넓은 곳을 낮은 화질로 한 장 더 밑에 깔고, 끝나면 치워요
@@ -1337,6 +1356,7 @@ export class Paper {
 
   // 쓰는 중 판(live)은 큰 캔버스라 통째로 지우면 무거워요. 지난번에 그린 상자만 알면 그만큼만 지워요 (지우개·올가미가 버벅이던 것, 11/23)
   clearLive(page) {
+    this.hideSelFrame(page);
     const lb = page._liveBox;
     if (lb === 'clean') return;
     for (const t of page.tiles) {
@@ -1506,10 +1526,10 @@ export class Paper {
         } else if (cur.kind === 'rotate') {
           let a = Math.atan2(y - cur.c[1], x - cur.c[0]) - cur.a0;
           a = Math.atan2(Math.sin(a), Math.cos(a));
-          // 0°·90°·180°·270° 근처(5° 안)에서는 딱 맞춰요
-          const q90 = Math.round(a / (Math.PI / 2)) * (Math.PI / 2);
-          if (Math.abs(a - q90) < 5 * Math.PI / 180) a = q90;
-          cur.ang = a;
+          // 1°씩 자유롭게 돌아요. 0°·90°·180°·270° 근처(3.5° 안)에서만 살짝 붙고, 붙은 뒤엔 6° 넘게 벗어나야 떨어져요 (12/12 민정님: 굿노트처럼 세밀하게)
+          const D = Math.PI / 180, q90 = Math.round(a / (Math.PI / 2)) * (Math.PI / 2), off = Math.abs(a - q90);
+          cur.snap = cur.snap != null && Math.abs(a - cur.snap) < 6 * D ? cur.snap : off < 3.5 * D ? q90 : null;
+          cur.ang = cur.snap != null ? cur.snap : Math.round(a / D) * D;
         } else if (cur.kind === 'scale') {
           const h = cur.h, clamp = (v) => Math.max(0.2, Math.min(5, v));
           const fx = h.dx ? clamp((x - h.ax) / (h.x - h.ax)) : 1;
@@ -1880,22 +1900,20 @@ export class Paper {
         for (const s of sel.set) if (s.tool !== 'hl') drawStroke(ctx, s);
       }
       ctx.restore();
-      // 상자는 배율만큼 커지되, 선 굵기와 손잡이 크기는 화면 기준으로 일정하게
-      ctx.setLineDash([6 * u, 5 * u]); ctx.strokeStyle = '#3d7bff'; ctx.lineWidth = 1.4 * u; ctx.strokeRect(nb[0], nb[1], nb[2] - nb[0], nb[3] - nb[1]); // 고른 뒤엔 사각형 (11/23 결정)
-      ctx.setLineDash([]); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#3d7bff'; ctx.lineWidth = 2 * u;
-      if (!sel.cites?.size) {
-        if (!rt) for (const q of selHandles(nb)) { ctx.beginPath(); ctx.arc(q.x, q.y, (q.dx && q.dy ? 7 : 6) * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-        // 회전 손잡이: 상자 위 가운데, 가는 선으로 이어진 동그라미 안에 둥근 화살표
-        const rh = rotHandle(nb, this.scale), mx = (nb[0] + nb[2]) / 2;
-        ctx.lineWidth = 1.4 * u; ctx.beginPath(); ctx.moveTo(mx, nb[1]); ctx.lineTo(rh.x, rh.y + 11 * u); ctx.stroke();
-        ctx.lineWidth = 2 * u; ctx.beginPath(); ctx.arc(rh.x, rh.y, 11 * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.lineWidth = 1.6 * u; ctx.beginPath(); ctx.arc(rh.x, rh.y, 5 * u, -Math.PI * 0.9, Math.PI * 0.5); ctx.stroke();
-        const ex = rh.x + 5 * u * Math.cos(Math.PI * 0.5), ey = rh.y + 5 * u * Math.sin(Math.PI * 0.5);
-        ctx.beginPath(); ctx.moveTo(ex - 3.2 * u, ey - 1.6 * u); ctx.lineTo(ex, ey); ctx.lineTo(ex - 0.6 * u, ey - 3.6 * u); ctx.stroke();
-      }
       ctx.restore();
     }, null);
+    // 상자·손잡이는 캔버스가 아니라 벡터(SVG)로: 확대하면 캔버스 화질이 낮아져 흐리고 깨져 보였어요 (12/12 민정님)
+    this.showSelFrame(page, nb, { dx, dy, rt, handles: !rt && !sel.cites?.size, rot: !sel.cites?.size });
   }
+  // 선택 상자 (화면 px 기준 굵기·크기 일정). nb = 종이 단위 상자
+  showSelFrame(page, nb, o = {}) {
+    let e = page._selSvg;
+    if (!e) { e = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); e.setAttribute('class', 'sel-frame'); e.setAttribute('aria-hidden', 'true'); page._selSvg = e; }
+    if (e.parentNode !== page.el) page.el.appendChild(e);
+    e.innerHTML = selFrameSvg(nb, this.scale, o);
+    e.style.display = '';
+  }
+  hideSelFrame(page) { if (page?._selSvg) page._selSvg.style.display = 'none'; }
 
   // 올가미로 옮기는 동안: 고른 글씨·인용을 한 번만 따로 그린 판을 만들어 통째로 옮겨요.
   // 매번 다시 그리면 무거워서 펜슬 입력이 밀리고, 장 밖으로 나가면 안 보였어요 (11/22)
@@ -1929,7 +1947,10 @@ export class Paper {
         for (const q of sel.set) if (q.tool === 'hl') drawStroke(ctx, q);
         for (const q of sel.set) if (q.tool !== 'hl') drawStroke(ctx, q);
       }
-      if (withBox && !k.noFrame) { const b = sel.box, u = 1 / this.scale; ctx.setLineDash([6 * u, 5 * u]); ctx.strokeStyle = '#3d7bff'; ctx.lineWidth = 1.4 * u; ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); }
+      if (withBox && !k.noFrame) { // 옮기는 동안 상자도 벡터로 같이 (12/12)
+        const f = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); f.setAttribute('class', 'sel-frame');
+        f.innerHTML = selFrameSvg(sel.box, this.scale, {}); g.appendChild(f);
+      }
       this.pagesEl.appendChild(g);
       this.clearLive(page); // 원래 자리의 선택 그림은 지워요
       k.ghost = g; k.ghostCv = cv; k.ghostOrg = [gx, gy];
@@ -2029,13 +2050,9 @@ export class Paper {
     const b = this.selection.box, ox = k.h.ax, oy = k.h.ay;
     const nb = [ox + (b[0] - ox) * k.kx, oy + (b[1] - oy) * k.ky, ox + (b[2] - ox) * k.kx, oy + (b[3] - oy) * k.ky];
     const u = 1 / s, m = 12 * u;
-    this.liveDraw(page, (ctx) => {
-      ctx.save();
-      ctx.setLineDash([6 * u, 5 * u]); ctx.strokeStyle = '#3d7bff'; ctx.lineWidth = 1.4 * u; ctx.strokeRect(nb[0], nb[1], nb[2] - nb[0], nb[3] - nb[1]);
-      ctx.setLineDash([]); ctx.fillStyle = '#fff'; ctx.lineWidth = 2 * u;
-      for (const q of selHandles(nb)) { ctx.beginPath(); ctx.arc(q.x, q.y, (q.dx && q.dy ? 7 : 6) * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-      ctx.restore();
-    }, [Math.min(nb[0], nb[2]) - m, Math.min(nb[1], nb[3]) - m, Math.max(nb[0], nb[2]) + m, Math.max(nb[1], nb[3]) + m]);
+    this.clearLive(page);
+    this.showSelFrame(page, [Math.min(nb[0], nb[2]), Math.min(nb[1], nb[3]), Math.max(nb[0], nb[2]), Math.max(nb[1], nb[3])], { handles: true });
+    void u; void m;
   }
 
   // 올가미로 옮기기·크기·돌리기 (12/7): 새 앱은 고른 글씨 층을 앱 판 안 제자리에서 같이 움직여요 (형광펜 곱하기가 그대로).
@@ -3642,6 +3659,21 @@ function bbox(strokes) {
 }
 // 선택 상자 손잡이: 위치(x,y), 늘리는 방향(dx,dy), 고정되는 반대쪽 점(ax,ay)
 // 회전 손잡이 자리: 선택 상자 위 가운데에서 화면 기준 28px 위
+// 회전 손잡이 아이콘 (피그마 Icon 'refresh', 24×24)
+const ICON_REFRESH = 'M20.2148 9.63818C20.7042 9.55202 21.1705 9.87923 21.2568 10.3687C21.5593 12.0849 21.3789 13.8495 20.7382 15.4653L20.6035 15.7866C19.9015 17.3816 18.771 18.7483 17.3408 19.7358L17.0507 19.9282C15.4828 20.927 13.6535 21.4385 11.7949 21.3979C10.0422 21.3597 8.3377 20.8315 6.87203 19.8774L5.86617 20.8843C5.36225 21.3882 4.50014 21.0314 4.49996 20.3188V17.0503C4.49996 16.6085 4.85805 16.2506 5.29976 16.2505H8.56832C9.28096 16.2505 9.63843 17.1117 9.13473 17.6157L8.18062 18.5688C9.28908 19.2134 10.5452 19.571 11.8339 19.5991C13.3364 19.6319 14.8154 19.218 16.083 18.4106L16.3183 18.2544C17.4747 17.456 18.3885 16.3506 18.956 15.061C19.5612 13.6855 19.7451 12.1611 19.4843 10.6812C19.398 10.1917 19.7254 9.72455 20.2148 9.63818ZM12.205 2.60303C13.9574 2.64127 15.6614 3.1688 17.1269 4.12256L18.1347 3.11572C18.6387 2.61195 19.4999 2.96854 19.5 3.68115V6.94971C19.5 7.39148 19.1419 7.74943 18.7002 7.74951H15.4316C14.7189 7.74951 14.3622 6.88825 14.8662 6.38428L15.8193 5.43018C14.711 4.78582 13.4546 4.43001 12.166 4.40186L11.8847 4.40088C10.4794 4.42218 9.10544 4.83331 7.91695 5.59033L7.6816 5.74658C6.52524 6.5451 5.61136 7.65031 5.04391 8.93994L4.93551 9.19971C4.41767 10.506 4.271 11.9324 4.51558 13.3198C4.60167 13.8092 4.2745 14.2765 3.78512 14.3628C3.29587 14.4489 2.82959 14.1215 2.74312 13.6323C2.44057 11.9161 2.62104 10.1515 3.26168 8.53564L3.39644 8.21436C4.09837 6.61932 5.22885 5.25271 6.65914 4.26514L6.94918 4.07275C8.41928 3.1362 10.119 2.62842 11.8574 2.60205L12.205 2.60303Z';
+// 선택 상자 SVG (화면 px). 굵기·손잡이 크기는 배율과 상관없이 일정, 벡터라 확대해도 선명해요
+function selFrameSvg(nb, s, { dx = 0, dy = 0, rt = null, handles = true, rot = false } = {}) {
+  const X = (v) => +(v * s).toFixed(2), x0 = X(nb[0]), y0 = X(nb[1]), x1 = X(nb[2]), y1 = X(nb[3]);
+  let out = `<rect class="sf-box" x="${x0}" y="${y0}" width="${Math.max(0, x1 - x0)}" height="${Math.max(0, y1 - y0)}"/>`;
+  if (handles) for (const q of selHandles(nb)) out += `<circle class="sf-h" cx="${X(q.x)}" cy="${X(q.y)}" r="${q.dx && q.dy ? 7 : 6}"/>`;
+  if (rot) {
+    const rh = rotHandle(nb, s), hx = X(rh.x), hy = X(rh.y);
+    out += `<line class="sf-ln" x1="${X((nb[0] + nb[2]) / 2)}" y1="${y0}" x2="${hx}" y2="${hy + 12}"/><circle class="sf-rc" cx="${hx}" cy="${hy}" r="12"/>`;
+    out += `<path class="sf-ic" d="${ICON_REFRESH}" transform="translate(${hx - 8} ${hy - 8}) scale(${16 / 24})"/>`;
+  }
+  const t = [dx || dy ? `translate(${X(dx)} ${X(dy)})` : '', rt ? `rotate(${(rt.ang * 180 / Math.PI).toFixed(3)} ${X(rt.c[0])} ${X(rt.c[1])})` : ''].join(' ').trim();
+  return t ? `<g transform="${t}">${out}</g>` : out;
+}
 function rotHandle(b, scale) { return { x: (b[0] + b[2]) / 2, y: b[1] - 28 / scale }; }
 function selHandles(b) {
   const mx = (b[0] + b[2]) / 2, my = (b[1] + b[3]) / 2, out = [];

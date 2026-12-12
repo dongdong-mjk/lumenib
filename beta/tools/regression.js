@@ -569,7 +569,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     return Math.abs(pixels(ink()) - before) < before * 0.05 || '되돌리기 후 그림이 달라요 ' + [before, pixels(ink()), moved.width];
   });
 
-  await check('올가미 회전: 위 손잡이를 끌면 고른 글씨가 가운데를 중심으로 돌고, 90° 근처에서 딱 맞음 · 되돌리기', async () => {
+  await check('올가미 회전: 위 손잡이를 끌면 고른 글씨가 가운데를 중심으로 돌고, 90° 근처(3.5° 안)에서만 딱 맞음 · 그 밖은 1°씩 자유롭게(12/12 민정님) · 되돌리기', async () => {
     tool('pen'); await settle();
     const P = window.__lumenibPaper, c = base(), r = c.getBoundingClientRect(), k = r.width / 726;
     stroke(line(200 * k, 600 * k, 300 * k, 600 * k)); await settle();
@@ -588,7 +588,24 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     const back = P.note.pages[0].strokes.at(-1) === s0;
     undo(); await settle();
     if (!(hgt > 90 && wdt < 3)) return '세로로 딱 안 돌아갔어요 ' + [wdt.toFixed(1), hgt.toFixed(1)];
-    return back || '되돌리기가 안 돼요';
+    if (!back) return '되돌리기가 안 돼요';
+    // 80°·33°로 돌리면 그 각도 그대로 (90°에 안 붙음)
+    for (const deg of [80, 33]) {
+      tool('pen'); await settle();
+      stroke(line(200 * k, 600 * k, 300 * k, 600 * k)); await settle();
+      tool('lasso'); await settle();
+      stroke(box(180 * k, 585 * k, 320 * k, 615 * k)); await settle();
+      if (!P.selection?.set.size) { undo(); await settle(); return deg + '°: 안 골라짐'; }
+      const b2 = P.selection.box, cx2 = (b2[0] + b2[2]) / 2, cy2 = (b2[1] + b2[3]) / 2, hy2 = b2[1] - 28 / P.scale, R2 = cy2 - hy2, a2 = deg * Math.PI / 180;
+      const tx2 = cx2 + R2 * Math.sin(a2), ty2 = cy2 - R2 * Math.cos(a2);
+      pe(c, 'pointerdown', r.left + cx2 * k, r.top + hy2 * k); pe(c, 'pointermove', r.left + tx2 * k, r.top + ty2 * k); pe(c, 'pointerup', r.left + tx2 * k, r.top + ty2 * k); await settle();
+      const s2 = P.note.pages[0].strokes.at(-1), p0 = [s2.pts[0], s2.pts[1]], p1 = [s2.pts.at(-3), s2.pts.at(-2)];
+      const got = Math.abs(Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) * 180 / Math.PI);
+      window.__lumenibPaper.clearSelection(); await settle();
+      undo(); await settle(); undo(); await settle();
+      if (Math.abs(got - deg) > 1.6) return `${deg}°로 돌렸는데 ${got.toFixed(1)}°예요`;
+    }
+    return true;
   });
 
   await check('구절 고르기: 9→10→11 누적', async () => {
