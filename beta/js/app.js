@@ -153,7 +153,9 @@ function stackDim(css, n) {
 // 그러면 어두운 막이 웹 한 장뿐이라 헤더와 내용 사이 경계·시간 차가 생길 수 없어요. 창이 다 닫히면 앱 헤더를 다시 보이고 사진을 치워요.
 // 바꿔치기는 막이 없을 때(밝을 때) 일어나는데, 사진이 화면 그대로라 티가 안 나요
 const barSnap = { state: 'off', img: null };
-const barSnapOn = () => !!window.__lumenibBarSnap && nativeTop && barSnap.state !== 'fail' && localStorage.getItem('lumenib.barSnapOff') !== '1'; // fail: 사진이 안 오면 이번 창은 예전 방식
+// 12/12 민정님: 사진이 깔린 동안 iPad 헤더 버튼 움직임(리퀴드 글래스)이 멈춰서 기본은 꺼요 → 예전처럼 살아 있는 앱 헤더.
+// 시험하려면 localStorage lumenib.barSnapTry=1
+const barSnapOn = () => !!window.__lumenibBarSnap && nativeTop && barSnap.state !== 'fail' && localStorage.getItem('lumenib.barSnapTry') === '1'; // fail: 사진이 안 오면 이번 창은 예전 방식
 function postBarSnap(mode, h) { window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'barSnap', mode, h }); }
 const unpre = () => overlay.querySelectorAll('.dim.pre').forEach((d) => d.classList.remove('pre'));
 window.lumenibBarSnap = (url, h) => {
@@ -479,33 +481,12 @@ function nhThumbs() {
       const p = new Paper(el, n, { readonly: true, onChange: () => {}, onHistory: () => {} });
       nhPapers.push(p);
       await p.render();
-      // 시안처럼: 본문은 제목 + 앞 두 줄만 보이고, 그 아래는 글씨가 시작하는 곳부터 (12/12)
-      // 본문이 길면 실제 종이 그대로는 본문이 미리보기를 다 덮어 글씨가 안 보였어요
-      const pg = p.pages?.[0], ps = n.passages || [];
-      const strokes = n.pages?.[0]?.strokes || [];
-      let firstY = Infinity;
-      for (const q of strokes) for (let i = 1; i < q.pts.length; i += 3) if (q.pts[i] < firstY) firstY = q.pts[i];
-      for (const c of n.citations || []) if (c.y < firstY) firstY = c.y;
-      const HEAD = 50 / k2; // 시안 머리 높이 50 (카드 크기 기준)
-      // 종이 칸 안 좌표(줄이기 전 px)로 재요: 본문 칸 아래 끝, 첫 글씨·인용
-      const er = el.getBoundingClientRect(), pageEl = el.querySelector('.page'), pr = pageEl?.getBoundingClientRect();
-      const toEl = (yScreen) => (yScreen - er.top) / k2;
-      const pb = el.querySelector('.passage-block');
-      const sc = p.scale || 1, pageTop = pr ? toEl(pr.top) : 20;
-      let off = 0;
-      if (ps.length && pb) off = toEl(pb.getBoundingClientRect().bottom) + 6 - HEAD;
-      if (Number.isFinite(firstY)) { const fy = pageTop + firstY * sc - 12; if (fy > Math.max(off, 0) + pv.clientHeight / k2 * 0.6) off = fy - (ps.length ? HEAD : 0); } // 글씨가 한참 아래에서 시작하면 거기부터
-      off = Math.max(0, Math.round(off));
+      // 노트를 그대로 찍은 것처럼 종이 맨 위부터 잘라 보여요 (12/12 민정님: 본문·카드를 따로 만들지 말고 노트에 있는 본문 그대로)
+      const er = el.getBoundingClientRect(), pr = el.querySelector('.page')?.getBoundingClientRect();
+      const off = pr ? Math.max(0, Math.round((pr.top - er.top) / k2)) : 0;
       if (off > 0) {
         el.style.height = Math.ceil(pv.clientHeight / k2 + off) + 'px';
         el.style.transform = `translate(${-20 * k2}px, ${-off * k2}px) scale(${k2})`;
-        if (ps.length) {
-          const v = (ps[0].text || []).map((x) => x.t).join(' ');
-          const head = document.createElement('span');
-          head.className = 'nh-head';
-          head.innerHTML = `<b>${esc(B.refText(ps[0]) + (ps.length > 1 ? ` 외 ${ps.length - 1}` : ''))}</b><span>${esc(v)}</span>`;
-          pv.appendChild(head);
-        }
       }
       p.flushPages?.(); p.bgWinCheck?.();
     } catch (e) { console.warn('새 홈 미리보기', e); window.__nhErr = String(e?.stack || e); }
