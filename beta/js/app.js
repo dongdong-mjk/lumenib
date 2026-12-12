@@ -230,6 +230,8 @@ function sendTopBar() {
     m = {
       winLeft: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--win-left')) || 0,
       dim: (dimH || (dimOn && barSnapOn())) ? stackDim(v('--bg-dim'), overlay.querySelectorAll('.dim.ndim:not(.out):not(.clear)').length) : '', dimH, dimFade: dimOut,
+      // 138~ 앱: 한 장 색(dimBase)과 겹친 장 색(dimStack)을 따로 받아, 겹친 장이 웹 두 번째 막 움직임을 그대로 따라가요 (12/12). 옛 앱은 dim만 봐요
+      ...(dimH ? (() => { const n = overlay.querySelectorAll('.dim.ndim:not(.out):not(.clear)').length; return { dimBase: v('--bg-dim'), dimStack: n >= 2 ? stackDim(v('--bg-dim'), n - 1) : '' }; })() : {}),
       show: true, box: tabs ? R(tabs) : null, gear: gear ? R(gear) : null, dark: document.documentElement.dataset.theme === 'dark',
       // 오른쪽 아이콘 버튼 전부 (노트 쓰기 · 검색 · 설정): 앱이 같은 유리 버튼으로 그려요 (11/26)
       icons: nativeGlass ? glass.map((b) => {
