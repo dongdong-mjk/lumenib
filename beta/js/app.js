@@ -436,6 +436,7 @@ function go(screen, arg) {
   const leftNote = curScreen === 'note' && screen !== 'note';
   cleanup();
   cleanup = () => {};
+  nhClear(); // 새 홈 카드 미리보기 종이 정리
   overlay.innerHTML = '';
   document.body.classList.toggle('noting', screen === 'note');
   curScreen = screen;
@@ -450,6 +451,68 @@ function go(screen, arg) {
 // =========================================================
 // T1 홈
 // =========================================================
+// 새 홈 카드 아래 줄: 짧은 본문 이름 (예: 롬 8:35-37). 본문이 여럿이면 '외 N'
+function shortRefs(n) {
+  const ps = n.passages || [];
+  if (!ps.length) return '';
+  return B.refText(ps[0], true) + (ps.length > 1 ? ` 외 ${ps.length - 1}` : '');
+}
+// 새 홈 카드 미리보기: 노트 화면과 같은 종이(읽기 전용)를 작게 줄여 첫 부분만 보여요.
+// 웹이 직접 그려요(앱 글씨 판을 쓰지 않아요). 화면에 붙은 뒤 하나씩 천천히 그려서 홈 여는 속도엔 영향이 없게
+let nhPapers = [];
+function nhClear() { for (const p of nhPapers) { try { p.destroy(); } catch {} } nhPapers = []; }
+function nhThumbs() {
+  nhClear();
+  const cards = [...app.querySelectorAll('.nh-card')];
+  let k = 0;
+  const next = async () => {
+    const card = cards[k++];
+    if (!card || !card.isConnected) return;
+    const n0 = S.getNote(card.dataset.note), el = card.querySelector('.nh-ps');
+    if (n0 && el) try {
+      const n = JSON.parse(JSON.stringify(n0)); // 종이가 노트를 고쳐 쓰지 않게 사본으로
+      try { await fillTexts(n); } catch {}
+      if (!card.isConnected) return;
+      const pv = card.querySelector('.nh-pv'), W = 360, k2 = pv.clientWidth / (W - 40);
+      el.style.width = W + 'px'; el.style.height = Math.ceil(pv.clientHeight / k2) + 'px';
+      el.style.transform = `translateX(${-20 * k2}px) scale(${k2})`;
+      const p = new Paper(el, n, { readonly: true, onChange: () => {}, onHistory: () => {} });
+      nhPapers.push(p);
+      await p.render();
+      // 시안처럼: 본문은 제목 + 앞 두 줄만 보이고, 그 아래는 글씨가 시작하는 곳부터 (12/12)
+      // 본문이 길면 실제 종이 그대로는 본문이 미리보기를 다 덮어 글씨가 안 보였어요
+      const pg = p.pages?.[0], ps = n.passages || [];
+      const strokes = n.pages?.[0]?.strokes || [];
+      let firstY = Infinity;
+      for (const q of strokes) for (let i = 1; i < q.pts.length; i += 3) if (q.pts[i] < firstY) firstY = q.pts[i];
+      for (const c of n.citations || []) if (c.y < firstY) firstY = c.y;
+      const HEAD = 50 / k2; // 시안 머리 높이 50 (카드 크기 기준)
+      // 종이 칸 안 좌표(줄이기 전 px)로 재요: 본문 칸 아래 끝, 첫 글씨·인용
+      const er = el.getBoundingClientRect(), pageEl = el.querySelector('.page'), pr = pageEl?.getBoundingClientRect();
+      const toEl = (yScreen) => (yScreen - er.top) / k2;
+      const pb = el.querySelector('.passage-block');
+      const sc = p.scale || 1, pageTop = pr ? toEl(pr.top) : 20;
+      let off = 0;
+      if (ps.length && pb) off = toEl(pb.getBoundingClientRect().bottom) + 6 - HEAD;
+      if (Number.isFinite(firstY)) { const fy = pageTop + firstY * sc - 12; if (fy > Math.max(off, 0) + pv.clientHeight / k2 * 0.6) off = fy - (ps.length ? HEAD : 0); } // 글씨가 한참 아래에서 시작하면 거기부터
+      off = Math.max(0, Math.round(off));
+      if (off > 0) {
+        el.style.height = Math.ceil(pv.clientHeight / k2 + off) + 'px';
+        el.style.transform = `translate(${-20 * k2}px, ${-off * k2}px) scale(${k2})`;
+        if (ps.length) {
+          const v = (ps[0].text || []).map((x) => x.t).join(' ');
+          const head = document.createElement('span');
+          head.className = 'nh-head';
+          head.innerHTML = `<b>${esc(B.refText(ps[0]) + (ps.length > 1 ? ` 외 ${ps.length - 1}` : ''))}</b><span>${esc(v)}</span>`;
+          pv.appendChild(head);
+        }
+      }
+      p.flushPages?.(); p.bgWinCheck?.();
+    } catch (e) { console.warn('새 홈 미리보기', e); window.__nhErr = String(e?.stack || e); }
+    setTimeout(next, 30);
+  };
+  setTimeout(next, 60);
+}
 function Home({ highlight } = {}) {
   const notes = S.allNotes();
   const reading = S.readingArray(B.books());
@@ -459,7 +522,8 @@ function Home({ highlight } = {}) {
   // 설교 날짜순으로만 고르면 날짜가 최근인 예시 노트에 밀려 방금 쓴 노트가 안 보였어요
   const mine = notes.filter((n) => !n.seed).sort((a, b) => (Number(b.updatedAt) || b.createdAt || 0) - (Number(a.updatedAt) || a.createdAt || 0));
   const loadingMine = pulling() && !mine.length; // 계정 노트를 받는 중: 예시 노트 대신 '불러오고 있어요' (12/11)
-  const recent = loadingMine ? [] : [...mine, ...notes.filter((n) => n.seed)].slice(0, 4);
+  const nh = newHomeTest();
+  const recent = loadingMine ? [] : [...mine, ...notes.filter((n) => n.seed)].slice(0, nh ? 5 : 4);
   B.prefetchBooks([...mine.slice(0, 6).flatMap((n) => n.passages.map((p) => p.book)), loc?.book].filter(Boolean)); // 곧 열 노트의 왼쪽 성경을 미리 (12/8 3차)
   const thisYear = String(new Date().getFullYear());
   const mixedYears = recent.some((n) => !n.date.startsWith(thisYear));
@@ -509,7 +573,10 @@ function Home({ highlight } = {}) {
     <section class="home-sec recent-sec">
       <div class="sec-head tall"><h3>최근 노트</h3><button class="more-link" data-act="notes">전체보기 ${chev(12)}</button></div>
       ${loadingMine ? pullLine('recent-empty') : recent.length ? '' : '<div class="recent-empty">설교를 기록하면 여기에 최근 노트가 보여요</div>'}
-      <div class="recent-grid">${recent.map((n) => {
+      ${nh ? `<div class="recent-grid nh">${recent.map((n) => `<button class="nh-card ${n.id === highlight ? 'new' : ''}" data-note="${n.id}">
+          <span class="nh-pv force-light"><span class="paper-scroll nh-ps"></span></span>
+          <span class="nh-meta"><span class="nh-ttl">${esc(n.title || '제목 없음')}</span><span class="nh-sub">${esc(shortRefs(n))}${shortRefs(n) ? '<i></i>' : ''}${mixedYears ? fmtShort(n.date) : fmtMD(n.date)}</span></span></button>`).join('')}</div>` : ''}
+      <div class="recent-grid"${nh ? ' hidden' : ''}>${recent.map((n) => {
         // 피그마 Note Card (12/5): 아래 줄 = [분류 배지] 날짜 · 설교자. '같은 본문 N'은 뺐어요
         return `<button class="recent-card ${n.id === highlight ? 'new' : ''}" data-note="${n.id}">
           <span class="ref">${esc(refList(n))}</span>
@@ -519,6 +586,7 @@ function Home({ highlight } = {}) {
     </section>
   </div></div>`;
   fitHome();
+  if (nh) nhThumbs();
   slideTabPill();
   setTimeout(fitHome, 300); // 앱에서는 상태 표시줄 높이(safe-area)가 조금 늦게 잡혀서 한 번 더
   window.addEventListener('resize', fitHome);
@@ -1263,6 +1331,9 @@ const FREE_KEY = 'lumenib.freeLimitTest';
 const freeLimitTest = () => (IS_BETA || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && localStorage.getItem(FREE_KEY) === '1';
 const freeLimitOn = () => FREE_LIMIT_ENABLED || freeLimitTest();
 // 앱 밖 웹 막기 (12/11, 기준은 js/config.js WEB_BLOCK_ENABLED). 앱 안 · 내 컴퓨터 점검 환경은 늘 열려요
+// 새 홈 미리보기 (12/12 민정님): 최근 노트 카드에 실제 노트 첫 부분을 작게 보여 주는 새 홈 시안을, 실제 노트로 시험해요. 베타·이 기기에서만
+const NEWHOME_KEY = 'lumenib.newHomeTest';
+const newHomeTest = () => (IS_BETA || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && localStorage.getItem(NEWHOME_KEY) === '1';
 const WEB_BLOCK_KEY = 'lumenib.webBlockTest';
 const devHost = () => /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const webBlockTest = () => IS_BETA && localStorage.getItem(WEB_BLOCK_KEY) === '1';
@@ -1504,6 +1575,7 @@ function SettingsScreen(arg = {}) {
               stRow({ act: 'pen-log-share', title: '파일로 보내기', chev: true })] : []),
           ] : []),
           ...(!WEB_BLOCK_ENABLED && !C.isNativeApp() ? [stRow({ act: 'web-block-test', title: '앱 밖 웹 막기 시험', sub: '이 브라우저에서만 켜져요. 켜면 바로 막는 화면이 떠요(거기서 끌 수 있어요).', toggle: webBlockTest() })] : []),
+          stRow({ act: 'newhome-test', title: '새 홈 미리보기 (최근 노트 카드)', sub: '이 기기에서만 켜져요. 홈 최근 노트를 노트 첫 부분이 보이는 카드 5개로 바꿔요 (피그마 12/12 시안).', toggle: newHomeTest() }),
           ...(!FREE_LIMIT_ENABLED ? [stRow({ act: 'free-test', title: `무료 노트 ${FREE_NOTES}개 제한 시험`, sub: '이 기기에서만 켜져요. 켜면 멤버십·테스터 기록과 상관없이 무료 사용자로 봐요.' + (M.isMember() || C.testerUntil() > Date.now() ? ` (지금 이 계정: ${[M.isMember() ? '멤버십 가입 상태' : '', C.testerUntil() > Date.now() ? '서버 테스터' : ''].filter(Boolean).join(' · ')})` : ''), toggle: freeLimitTest() })] : []),
           ...(!FREE_LIMIT_ENABLED || testerTest() ? [stRow({ act: 'tester-test', title: '테스터 상태 시험', sub: '제한 시험을 켠 채로 골라 보세요. 누를 때마다 바뀌어요.', value: TESTER_TEST.find((x) => x[0] === testerTest())?.[1] || '자동' })] : []),
           ...(M.canBuy() ? [stRow({ title: 'App Store 나라', sub: '결제 가격은 이 나라 스토어 기준으로 Apple이 정해요.', value: M.storeInfo() ? `${M.storeInfo().country || '?'} · ${M.storeInfo().currency || '?'}` : (M.productsLoaded() ? '앱 업데이트 필요' : '불러오는 중') })] : []),
@@ -1602,6 +1674,7 @@ function SettingsScreen(arg = {}) {
     on('pen-log-clear', () => penLogAsk('clear'));
     on('tester-test', () => { const i = TESTER_TEST.findIndex((x) => x[0] === testerTest()); const next = TESTER_TEST[(i + 1) % TESTER_TEST.length][0]; if (next) localStorage.setItem(TESTER_KEY, next); else localStorage.removeItem(TESTER_KEY); render(); });
     on('web-block-test', () => { localStorage.setItem(WEB_BLOCK_KEY, '1'); track('web_block_test_on'); go('home'); });
+    on('newhome-test', () => { if (newHomeTest()) localStorage.removeItem(NEWHOME_KEY); else localStorage.setItem(NEWHOME_KEY, '1'); track('newhome_test_' + (newHomeTest() ? 'on' : 'off')); render(); });
     on('free-test', () => { if (freeLimitTest()) localStorage.removeItem(FREE_KEY); else localStorage.setItem(FREE_KEY, '1'); track('free_limit_test_' + (freeLimitTest() ? 'on' : 'off')); render(); });
     on('go-membership', () => goPage('membership'));
     on('ms-manage', () => { track('membership_manage'); M.manage(); });
