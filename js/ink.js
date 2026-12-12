@@ -197,6 +197,7 @@ export class Paper {
 
   destroy() {
     this._bounceStop?.(); this._bounceDone = this._bounceStop = null;
+    try { this.hideLassoMenu(); } catch {} // 고른 채로 노트를 나가면 앱이 그린 올가미 메뉴가 홈 화면에 남았어요 (12/12)
     if (this.nativeCanvas) window.webkit.messageHandlers.lumenibCanvas.postMessage({ action: 'noteClear' });
     this._ro.disconnect();
     cancelAnimationFrame(this._flushRaf);
