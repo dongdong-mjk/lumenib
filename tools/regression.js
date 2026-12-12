@@ -2618,6 +2618,27 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     return true;
   });
 
+  await check('창 위에 창(12/12 민정님): 설정 시트 위 가입 안내 → 앱에 한 장 색(dimBase)과 겹친 장 색(dimStack)을 따로 알림 · 위 창 닫으면 겹친 장 없음', async () => {
+    const hs = window.webkit.messageHandlers, nat0 = hs.lumenibNative, d0 = window.__lumenibDim, sent = [];
+    hs.lumenibNative = { postMessage: (m) => { if (m.action === 'topBar') sent.push(m); } };
+    window.__lumenibDim = true;
+    try {
+      window.__lumenibGo?.('home'); await wait(300);
+      $('.home-nav [data-act="settings"]').click(); await wait(500);
+      const join = $('.st-sheet [data-act="join"]');
+      if (!join) return true; // 멤버면 가입 안내가 없어요
+      sent.length = 0; join.click(); await wait(500);
+      const two = sent.filter((m) => m.dim).at(-1);
+      if (!two) return '겹친 창이 떠도 앱에 안 알려요';
+      if (!two.dimBase || !two.dimStack) return '한 장 색·겹친 장 색을 따로 안 알려요 ' + JSON.stringify([two.dim, two.dimBase, two.dimStack]);
+      if (two.dimStack !== two.dimBase) return '두 장일 때 겹친 장 색은 한 장 색과 같아야 해요';
+      sent.length = 0; [...document.querySelectorAll('.dim.ndim:not(.out)')].pop().click(); await wait(500);
+      const one = sent.filter((m) => m.dim).at(-1);
+      if (!one || one.dimStack !== '') return '위 창을 닫아도 겹친 장이 남아요 ' + JSON.stringify(one && [one.dim, one.dimStack]);
+    } finally { hs.lumenibNative = nat0; window.__lumenibDim = d0; document.querySelectorAll('.dim.ndim:not(.out)').forEach((d) => d.click()); await wait(400); }
+    return true;
+  });
+
   await check('설정(v6 12/8): 톱니 → 지금 화면 위 한 칸 시트(600 · r38) · 첫 화면 ✓ = 닫기 · 그룹 순서 · 화면 모드 · 두 번 탭(〈 뒤로) · 도형 끄기 · 약관 페이지 · 문의하기 = 메일 · 성경 저작권 = 개역한글·KJV·WEB', async () => {
     const W = wait;
     const th0 = S.settings.theme, tap0 = S.settings.pencilTap, sh0 = S.settings.autoShape;

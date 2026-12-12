@@ -1473,6 +1473,9 @@ final class NativeTopBar: UIView {
         tabsBox.addSubview(pill)
         addSubview(tabsBox)
         dimView.isHidden = true
+        dimStack.isUserInteractionEnabled = false; dimStack.alpha = 0
+        dimStack.frame = dimView.bounds; dimStack.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        dimView.addSubview(dimStack)
         dimView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(dimTapped)))
         addSubview(dimView)
     }
@@ -1488,22 +1491,42 @@ final class NativeTopBar: UIView {
     private var mirrorKey = ""
     private var mirrorAnim: UIViewPropertyAnimator?
     private weak var mirrorLayer: CALayer?
-    private func setDimAlpha(_ a: CGFloat) { dimView.alpha = a; ctls.values.forEach { $0.cap.alpha = a } }
-    private func startMirror(_ target: CGFloat) {
+    // 창 위에 창이 또 뜨면(설정 시트 위 확인 창·가입 안내) 웹은 막이 한 장 더 생겨 흐려져요. 헤더도 같은 색 막을 한 장 더(dimStack) 겹치고,
+    // 그 장이 웹 두 번째 막의 움직임을 그대로 따라가요 (12/12 민정님: 겹친 창에서 헤더 진하기가 따로 놀았어요). 진하기를 한 번에 바꾸면 웹과 몇 화면 어긋났어요
+    private let dimStack = UIView()
+    private var mirrorStack = false
+    private var stackTarget: CGFloat = 0
+    private func setDimAlpha(_ a: CGFloat) {
+        if mirrorStack { dimStack.alpha = a; return }
+        dimView.alpha = a; ctls.values.forEach { $0.cap.alpha = a }
+    }
+    private func startMirror(_ target: CGFloat, stack: Bool = false) {
+        if mirrorLink != nil || mirrorAnim != nil, mirrorStack != stack { finishMirror(hide: false) } // 다른 쪽이 움직이던 중이면 끝 값으로
         mirrorAnim?.stopAnimation(true); mirrorAnim = nil
+        mirrorStack = stack
         mirrorTarget = target; mirrorStart = CACurrentMediaTime(); mirrorSeen = false; mirrorLayer = nil
         if mirrorLink == nil { let l = CADisplayLink(target: self, selector: #selector(mirrorTick)); l.add(to: .main, forMode: .common); mirrorLink = l }
+        // 화면 틱만 보면 웹 막 움직임을 한 화면 늦게 볼 때가 있어요. 웹 층이 바뀐 그 차례가 화면에 내보내지기 바로 전(CA 커밋 전)에도 봐요
+        if mirrorObs == nil {
+            let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_999_000) { [weak self] _, _ in self?.mirrorTick() }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes); mirrorObs = o
+        }
         mirrorTick()
     }
+    private var mirrorViews: [UIView] { mirrorStack ? [dimStack] : [dimView] + ctls.values.map({ $0.cap }) }
+    private var mirrorObs: CFRunLoopObserver?
     private func stopMirror() {
+        if let o = mirrorObs { CFRunLoopObserverInvalidate(o); mirrorObs = nil }
         mirrorLink?.invalidate(); mirrorLink = nil; mirrorLayer = nil; mirrorKey = ""
-        for v in [dimView] + ctls.values.map({ $0.cap }) { v.layer.removeAnimation(forKey: "webDim") }
+        for v in mirrorViews { v.layer.removeAnimation(forKey: "webDim") }
     }
-    private func finishMirror() {
+    private func finishMirror(hide: Bool = true) {
+        mirrorAnim?.stopAnimation(true); mirrorAnim = nil
         stopMirror(); setDimAlpha(mirrorTarget)
-        if mirrorTarget == 0 { dimView.isHidden = true; ctls.values.forEach { $0.cap.isHidden = true } }
+        if hide, !mirrorStack, mirrorTarget == 0 { dimView.isHidden = true; ctls.values.forEach { $0.cap.isHidden = true } }
     }
     @objc private func mirrorTick() {
+        guard mirrorLink != nil else { return }
         if mirrorLayer?.superlayer == nil || mirrorLayer?.animationKeys()?.isEmpty != false { mirrorLayer = webView.flatMap { findDimLayer($0.layer, $0.bounds.size, 0) } }
         if let L = mirrorLayer {
             // 지금 진하기를 베끼면 한 화면 늦어서, 웹 층의 움직임(시작 시각·길이·곡선)을 그대로 복사해 붙여요: 같은 화면에서 같은 값
@@ -1512,7 +1535,7 @@ final class NativeTopBar: UIView {
                 mirrorKey = key
                 CATransaction.begin(); CATransaction.setDisableActions(true)
                 setDimAlpha(CGFloat(L.opacity))
-                for v in [dimView] + ctls.values.map({ $0.cap }) { v.layer.add(an.copy() as! CAAnimation, forKey: "webDim") }
+                for v in mirrorViews { v.layer.add(an.copy() as! CAAnimation, forKey: "webDim") }
                 CATransaction.commit()
             }
             mirrorSeen = true
@@ -1521,9 +1544,9 @@ final class NativeTopBar: UIView {
         if mirrorSeen { finishMirror(); return } // 웹 막 움직임이 끝났어요
         if CACurrentMediaTime() - mirrorStart > 0.2 { // 웹 막 층을 못 찾으면 예전처럼 혼자 (CSS ease 0.15초)
             stopMirror()
-            let t = mirrorTarget
+            let t = mirrorTarget, st = mirrorStack
             let a = UIViewPropertyAnimator(duration: 0.15, controlPoint1: CGPoint(x: 0.25, y: 0.1), controlPoint2: CGPoint(x: 0.25, y: 1)) { self.setDimAlpha(t) }
-            a.addCompletion { [weak self] _ in guard let self, t == 0, self.dimView.alpha == 0 else { return }; self.dimView.isHidden = true; self.ctls.values.forEach { $0.cap.isHidden = true } }
+            a.addCompletion { [weak self] _ in guard let self, !st, t == 0, self.dimView.alpha == 0 else { return }; self.dimView.isHidden = true; self.ctls.values.forEach { $0.cap.isHidden = true } }
             a.startAnimation(); mirrorAnim = a
         }
     }
@@ -1536,23 +1559,41 @@ final class NativeTopBar: UIView {
         return nil
     }
 
-    private func setDim(_ css: String?, _ h: CGFloat, fade: Bool = false) {
+    private func setDim(_ css: String?, _ h: CGFloat, fade: Bool = false, base: String? = nil, stack: String? = nil) {
         bringSubviewToFront(dimView)
         guard let c = Self.cssColor(css), h > 0 else {
             guard !dimView.isHidden else { return }
             dimColor = nil
-            if fade { startMirror(0) } // 웹 막이 흐려지며 닫히는 것과 같이
-            else { stopMirror(); dimView.isHidden = true; dimView.alpha = 0; ctls.values.forEach { $0.cap.isHidden = true; $0.cap.alpha = 0 } }
+            if fade { startMirror(0) } // 웹 막이 흐려지며 닫히는 것과 같이 (겹친 장도 같이 흐려져요)
+            else { stopMirror(); dimView.isHidden = true; dimView.alpha = 0; dimStack.alpha = 0; stackTarget = 0; ctls.values.forEach { $0.cap.isHidden = true; $0.cap.alpha = 0 } }
             return
         }
-        // 막이 겹치거나 하나 닫혀 진하기만 바뀔 때도 웹 막처럼 0.15초에 걸쳐 바꿔요 (12/8: 한 번에 바뀌어 경계가 보였어요, 125~)
         let shown = !dimView.isHidden && dimView.alpha > 0, was = dimColor
         dimColor = c
-        if shown, let was, !was.isEqual(c) {
+        if let bc = Self.cssColor(base) { // 새 웹: 헤더 막 = 한 장 색 + 겹친 장(dimStack)
+            dimView.backgroundColor = bc
+            let sc = Self.cssColor(stack), t: CGFloat = sc == nil ? 0 : 1
+            if let sc { dimStack.backgroundColor = sc }
+            if !shown || dimView.isHidden { // 막이 처음 뜰 때 이미 겹쳐 있으면 같이 흐려져요
+                if mirrorStack { finishMirror(hide: false) }
+                dimStack.alpha = t
+            } else if t != stackTarget {
+                if t == 1 || fade { startMirror(t, stack: true) } // 웹 두 번째 막의 움직임을 따라가요
+                else { if mirrorStack { stopMirror() }; dimStack.alpha = 0 } // 웹도 한 번에 사라졌어요
+            }
+            stackTarget = t
+            if shown, let was, !was.isEqual(c) { // 컨트롤 위 막은 예전처럼
+                UIViewPropertyAnimator(duration: 0.15, controlPoint1: CGPoint(x: 0.25, y: 0.1), controlPoint2: CGPoint(x: 0.25, y: 1)) {
+                    self.ctls.values.forEach { if !$0.cap.isHidden { $0.cap.backgroundColor = c } }
+                }.startAnimation()
+            }
+        } else if shown, let was, !was.isEqual(c) {
+            // 막이 겹치거나 하나 닫혀 진하기만 바뀔 때도 웹 막처럼 0.15초에 걸쳐 바꿔요 (12/8: 한 번에 바뀌어 경계가 보였어요, 125~)
+            dimStack.alpha = 0; stackTarget = 0
             UIViewPropertyAnimator(duration: 0.15, controlPoint1: CGPoint(x: 0.25, y: 0.1), controlPoint2: CGPoint(x: 0.25, y: 1)) {
                 self.dimView.backgroundColor = c; self.ctls.values.forEach { if !$0.cap.isHidden { $0.cap.backgroundColor = c } }
             }.startAnimation()
-        } else { dimView.backgroundColor = c }
+        } else { dimView.backgroundColor = c; dimStack.alpha = 0; stackTarget = 0 }
         for e in ctls.values { if e.cap.isHidden { e.cap.backgroundColor = c; e.cap.alpha = dimView.isHidden ? 0 : dimView.alpha; e.cap.isHidden = false } else if !(shown && was != nil) { e.cap.backgroundColor = c } }
         dimView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
         dimView.autoresizingMask = [.flexibleWidth]
@@ -1602,7 +1643,7 @@ final class NativeTopBar: UIView {
 
     func update(_ b: [String: Any]) {
         guard (b["show"] as? Bool) == true else { isHidden = true; lastKey = ""; setDim(nil, 0); return }
-        defer { setDim(b["dim"] as? String, CGFloat((b["dimH"] as? NSNumber)?.doubleValue ?? 0), fade: (b["dimFade"] as? Bool) ?? false); if snapHidden { applySnapHidden() } }
+        defer { setDim(b["dim"] as? String, CGFloat((b["dimH"] as? NSNumber)?.doubleValue ?? 0), fade: (b["dimFade"] as? Bool) ?? false, base: b["dimBase"] as? String, stack: b["dimStack"] as? String); if snapHidden { applySnapHidden() } }
         let box = Self.rect(b["box"]) ?? .zero // 탭 묶음이 없는 화면(노트 쓰기 · 본문 고르기)은 유리 버튼만 (48~)
         tabsBox.isHidden = box.width <= 0
         let dark = (b["dark"] as? Bool) ?? false
