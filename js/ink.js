@@ -286,21 +286,40 @@ export class Paper {
     const p = this._pan; this._pan = null;
     if (!p) return;
     const z0 = this.zoom, want = Math.min(this.maxZoom(), Math.max(1, z0 * p.z)) / z0;
-    if (Math.abs(want - p.z) < 0.003) return this.finishPinch(p);
+    // 손 뗀 자리가 새 배율에서 스크롤할 수 없는 곳(종이 끝 밖)이면, 내려앉을 때 종이가 그 범위 안으로 한 번에 튀었어요 (12/12 민정님: 축소하면 화면이 튐).
+    // 배율처럼 자리도 짧게 움직여 범위 안에서 내려앉아요
+    const lx0 = p.lx ?? p.cx, ly0 = p.ly ?? p.cy, [ex, ey] = this.landShift(p, z0 * want);
+    if (Math.abs(want - p.z) < 0.003 && Math.abs(ex) < 0.5 && Math.abs(ey) < 0.5) return this.finishPinch(p);
     // 고무줄 구간이면 손 뗀 모습에서 한계 배율까지 짧게 줄어들며 돌아와요 (끝나면 그 배율로 다시 선명하게)
     const from = p.z, t0 = performance.now(), dur = 240;
     let raf = 0;
-    const done = () => { cancelAnimationFrame(raf); this._bounceDone = this._bounceStop = null; this.applyPinch(p, want); this.finishPinch(p); };
+    const done = () => { cancelAnimationFrame(raf); this._bounceDone = this._bounceStop = null; p.lx = lx0 + ex; p.ly = ly0 + ey; this.applyPinch(p, want); this.finishPinch(p); };
     this._bounceDone = done; this._bounceStop = () => cancelAnimationFrame(raf);
     const step = () => {
       const k = Math.min(1, (performance.now() - t0) / dur);
       if (k >= 1) return done();
       const e = 1 - Math.pow(1 - k, 3);
+      p.lx = lx0 + ex * e; p.ly = ly0 + ey * e;
       p.inRaf = true; this.applyPinch(p, from + (want - from) * e); p.inRaf = false;
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     setTimeout(() => { if (this._bounceDone === done) done(); }, dur + 150); // 화면 그리기가 멈춰 있어도(가려진 창) 꼭 끝나게
+  }
+  // 배율 z1로 내려앉을 때 스크롤 범위에 막혀 종이가 움직일 만큼 (화면 px, 손가락 이동 쪽 부호). finishPinch와 같은 계산을 미리 해요
+  landShift(p, z1) {
+    const el = this.scrollEl, z0 = this.zoom, cw = el.clientWidth, ch = el.clientHeight;
+    const cs = getComputedStyle(el), pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0, pt = parseFloat(cs.paddingTop) || 0, pb = parseFloat(cs.paddingBottom) || 0;
+    const w1 = Math.round(Math.max(320, Math.min(cw - 40, 1100)) * z1);
+    const ol1 = pl + Math.max(0, (cw - pl - pr - w1) / 2), ot1 = this.pagesEl.offsetTop;
+    const h1 = this.pagesEl.offsetHeight * z1 / z0;
+    const maxX = z1 > 1.001 ? Math.max(0, pl + w1 + pr - cw) : 0, maxY = Math.max(0, pt + h1 + pb - ch);
+    const offL = this.pagesEl.offsetLeft, offT = this.pagesEl.offsetTop;
+    const contentX = (p.sl + p.ox - offL) / z0, contentY = (p.st + p.oy - offT) / z0;
+    const dx = (p.lx ?? p.cx) - p.cx, dy = (p.ly ?? p.cy) - p.cy;
+    const sx = contentX * z1 + ol1 - p.ox - dx, sy = contentY * z1 + ot1 - p.oy - dy;
+    const cl = (v, m) => Math.max(0, Math.min(m, v));
+    return [sx - cl(sx, maxX), sy - cl(sy, maxY)];
   }
   // 오므리는 동안(웹이 종이를 줄일 때) 화면에 새로 들어오는 곳의 종이 줄 (12/12 영상): 줄 캔버스는 화면 둘레만 선명하게 그려 둬서
   // 많이 줄이면 줄이 중간에서 끊겨 보였어요. 줄일 수 있는 만큼 넓은 곳을 낮은 화질로 한 장 더 밑에 깔고, 끝나면 치워요
