@@ -153,7 +153,9 @@ function stackDim(css, n) {
 // 그러면 어두운 막이 웹 한 장뿐이라 헤더와 내용 사이 경계·시간 차가 생길 수 없어요. 창이 다 닫히면 앱 헤더를 다시 보이고 사진을 치워요.
 // 바꿔치기는 막이 없을 때(밝을 때) 일어나는데, 사진이 화면 그대로라 티가 안 나요
 const barSnap = { state: 'off', img: null };
-const barSnapOn = () => !!window.__lumenibBarSnap && nativeTop && barSnap.state !== 'fail' && localStorage.getItem('lumenib.barSnapOff') !== '1'; // fail: 사진이 안 오면 이번 창은 예전 방식
+// 12/12 민정님: 사진이 깔린 동안 iPad 헤더 버튼 움직임(리퀴드 글래스)이 멈춰서 기본은 꺼요 → 예전처럼 살아 있는 앱 헤더.
+// 시험하려면 localStorage lumenib.barSnapTry=1
+const barSnapOn = () => !!window.__lumenibBarSnap && nativeTop && barSnap.state !== 'fail' && localStorage.getItem('lumenib.barSnapTry') === '1'; // fail: 사진이 안 오면 이번 창은 예전 방식
 function postBarSnap(mode, h) { window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'barSnap', mode, h }); }
 const unpre = () => overlay.querySelectorAll('.dim.pre').forEach((d) => d.classList.remove('pre'));
 window.lumenibBarSnap = (url, h) => {
