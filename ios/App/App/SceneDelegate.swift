@@ -127,6 +127,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             }
             topBar.onSheet = { [weak self] b in self?.presentActionSheet(b) }
             topBar.hostVC = self
+            topBar.webView = webView
             topBar.onDimTap = { [weak self] in self?.js("window.lumenibDimTap && window.lumenibDimTap()") }
             topBar.onTap = { [weak self] act in self?.js("window.lumenibTopBar && window.lumenibTopBar('\(act)')") }
             topBar.onMenu = { [weak self] id in self?.menuPicked(id) }
@@ -1476,17 +1477,72 @@ final class NativeTopBar: UIView {
         addSubview(dimView)
     }
     @objc private func dimTapped() { onDimTap?() }
+    weak var webView: UIView?
+    // 헤더 막이 웹 막을 매 화면 그대로 따라가요 (12/12). 웹은 창을 그리느라 막이 화면에 몇 화면 늦게 나와서(시뮬레이터: 열 때 5, 닫을 때 3),
+    // 시간을 맞춰 따로 흐려지면 헤더 줄 아래에 경계선이 보였어요. 웹 막의 흐려짐은 앱 안의 층(투명도 움직임)으로 오니까 그 층의 지금 진하기를 그대로 써요.
+    // 그 층이 아직 안 왔으면 웹 막도 아직 안 보이는 거라 기다려요. 한참(0.2초) 안 오면 예전처럼 혼자 흐려져요
+    private var mirrorLink: CADisplayLink?
+    private var mirrorTarget: CGFloat = 1
+    private var mirrorStart: CFTimeInterval = 0
+    private var mirrorSeen = false
+    private var mirrorKey = ""
+    private var mirrorAnim: UIViewPropertyAnimator?
+    private weak var mirrorLayer: CALayer?
+    private func setDimAlpha(_ a: CGFloat) { dimView.alpha = a; ctls.values.forEach { $0.cap.alpha = a } }
+    private func startMirror(_ target: CGFloat) {
+        mirrorAnim?.stopAnimation(true); mirrorAnim = nil
+        mirrorTarget = target; mirrorStart = CACurrentMediaTime(); mirrorSeen = false; mirrorLayer = nil
+        if mirrorLink == nil { let l = CADisplayLink(target: self, selector: #selector(mirrorTick)); l.add(to: .main, forMode: .common); mirrorLink = l }
+        mirrorTick()
+    }
+    private func stopMirror() {
+        mirrorLink?.invalidate(); mirrorLink = nil; mirrorLayer = nil; mirrorKey = ""
+        for v in [dimView] + ctls.values.map({ $0.cap }) { v.layer.removeAnimation(forKey: "webDim") }
+    }
+    private func finishMirror() {
+        stopMirror(); setDimAlpha(mirrorTarget)
+        if mirrorTarget == 0 { dimView.isHidden = true; ctls.values.forEach { $0.cap.isHidden = true } }
+    }
+    @objc private func mirrorTick() {
+        if mirrorLayer?.superlayer == nil || mirrorLayer?.animationKeys()?.isEmpty != false { mirrorLayer = webView.flatMap { findDimLayer($0.layer, $0.bounds.size, 0) } }
+        if let L = mirrorLayer {
+            // 지금 진하기를 베끼면 한 화면 늦어서, 웹 층의 움직임(시작 시각·길이·곡선)을 그대로 복사해 붙여요: 같은 화면에서 같은 값
+            let key = L.animationKeys()?.first { (L.animation(forKey: $0) as? CAPropertyAnimation)?.keyPath == "opacity" }
+            if let key, let an = L.animation(forKey: key), mirrorKey != key || !mirrorSeen {
+                mirrorKey = key
+                CATransaction.begin(); CATransaction.setDisableActions(true)
+                setDimAlpha(CGFloat(L.opacity))
+                for v in [dimView] + ctls.values.map({ $0.cap }) { v.layer.add(an.copy() as! CAAnimation, forKey: "webDim") }
+                CATransaction.commit()
+            }
+            mirrorSeen = true
+            return
+        }
+        if mirrorSeen { finishMirror(); return } // 웹 막 움직임이 끝났어요
+        if CACurrentMediaTime() - mirrorStart > 0.2 { // 웹 막 층을 못 찾으면 예전처럼 혼자 (CSS ease 0.15초)
+            stopMirror()
+            let t = mirrorTarget
+            let a = UIViewPropertyAnimator(duration: 0.15, controlPoint1: CGPoint(x: 0.25, y: 0.1), controlPoint2: CGPoint(x: 0.25, y: 1)) { self.setDimAlpha(t) }
+            a.addCompletion { [weak self] _ in guard let self, t == 0, self.dimView.alpha == 0 else { return }; self.dimView.isHidden = true; self.ctls.values.forEach { $0.cap.isHidden = true } }
+            a.startAnimation(); mirrorAnim = a
+        }
+    }
+    // 웹 화면 전체를 덮고 투명도가 움직이는 층 = 웹 막
+    private func findDimLayer(_ l: CALayer, _ size: CGSize, _ depth: Int) -> CALayer? {
+        if depth > 0, l.bounds.width >= size.width * 0.9, l.bounds.height >= size.height * 0.9,
+           let keys = l.animationKeys(), keys.contains(where: { (l.animation(forKey: $0) as? CAPropertyAnimation)?.keyPath == "opacity" }) { return l }
+        guard depth < 14 else { return nil }
+        for c in l.sublayers ?? [] { if let f = findDimLayer(c, size, depth + 1) { return f } }
+        return nil
+    }
 
     private func setDim(_ css: String?, _ h: CGFloat, fade: Bool = false) {
         bringSubviewToFront(dimView)
         guard let c = Self.cssColor(css), h > 0 else {
             guard !dimView.isHidden else { return }
             dimColor = nil
-            if fade { // 웹 막이 흐려지며 닫히는 것과 같이 (CSS ease 0.15초)
-                let a = UIViewPropertyAnimator(duration: 0.15, controlPoint1: CGPoint(x: 0.25, y: 0.1), controlPoint2: CGPoint(x: 0.25, y: 1)) { self.dimView.alpha = 0; self.ctls.values.forEach { $0.cap.alpha = 0 } }
-                a.addCompletion { _ in if self.dimView.alpha == 0 { self.dimView.isHidden = true; self.ctls.values.forEach { $0.cap.isHidden = true } } }
-                a.startAnimation()
-            } else { dimView.isHidden = true; dimView.alpha = 0; ctls.values.forEach { $0.cap.isHidden = true; $0.cap.alpha = 0 } }
+            if fade { startMirror(0) } // 웹 막이 흐려지며 닫히는 것과 같이
+            else { stopMirror(); dimView.isHidden = true; dimView.alpha = 0; ctls.values.forEach { $0.cap.isHidden = true; $0.cap.alpha = 0 } }
             return
         }
         // 막이 겹치거나 하나 닫혀 진하기만 바뀔 때도 웹 막처럼 0.15초에 걸쳐 바꿔요 (12/8: 한 번에 바뀌어 경계가 보였어요, 125~)
@@ -1502,8 +1558,7 @@ final class NativeTopBar: UIView {
         dimView.autoresizingMask = [.flexibleWidth]
         if dimView.isHidden || dimView.alpha < 1 { // 닫히며 흐려지는 중에 다시 열려도 다시 진해지게
             if dimView.isHidden { dimView.alpha = 0; dimView.isHidden = false }
-            // 웹 막과 같은 곡선·시간 (CSS fade .15s ease)
-            UIViewPropertyAnimator(duration: 0.15, controlPoint1: CGPoint(x: 0.25, y: 0.1), controlPoint2: CGPoint(x: 0.25, y: 1)) { self.dimView.alpha = 1; self.ctls.values.forEach { $0.cap.alpha = 1 } }.startAnimation()
+            startMirror(1)
         }
     }
     required init?(coder: NSCoder) { fatalError() }
