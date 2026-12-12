@@ -320,6 +320,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     private var landTimer: DispatchWorkItem?
     private weak var landScroll: UIScrollView?
     private weak var zoomingSV: UIScrollView?
+    private var inkPinchSV2 = false // 글씨 판만 따로 줄이는 중 (웹이 종이를 줄일 때)
     private func beginLanding() {
         landing = true; landQueue = []
         landObs = []
@@ -339,9 +340,12 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         let obs = landObs; landObs = []
         DispatchQueue.main.async { obs.forEach { $0.invalidate() } }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        noteInk.resetPinch()
-        zoomingSV?.layer.sublayerTransform = CATransform3DIdentity; zoomingSV = nil
         let q = landQueue; landQueue = []
+        // 오므리다 뗀 뒤(웹이 종이를 줄이던 때): 글씨 판 변환은 새 배율 자리(noteLayout)가 올 때 같이 풀어요.
+        // 웹 화면이 먼저 바뀌어 여기 왔는데 새 자리가 아직이면, 먼저 풀어 버려 옛 배율 큰 글씨가 몇 화면 보였어요 (12/12 영상)
+        if inkPinchSV2 && !q.contains(where: { ($0["action"] as? String) == "noteLayout" }) { noteInk.pinch(nil) } else { noteInk.resetPinch() }
+        inkPinchSV2 = false
+        zoomingSV?.layer.sublayerTransform = CATransform3DIdentity; zoomingSV = nil
         for m in q { noteCanvasMessage(m) }
         landNoteInk()
         CATransaction.commit()
@@ -476,12 +480,12 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
                     CATransaction.begin(); CATransaction.setDisableActions(true)
                     sv.layer.sublayerTransform = CATransform3DIdentity
                     CATransaction.commit()
-                    noteInk.pinch(t)
+                    noteInk.pinch(t); inkPinchSV2 = true
                 } else { beginLanding() }
                 return
             }
             if svMode == 1 {
-                if noteInk.superview != nil { noteInk.resetPinch() } // 키우는 쪽으로 돌아오면 글씨 판 변환은 풀고 종이 칸째로
+                if t != nil, noteInk.superview != nil { noteInk.resetPinch(); inkPinchSV2 = false } // 키우는 쪽으로 돌아오면 글씨 판 변환은 풀고 종이 칸째로. 끝 소식(t 없음)에선 안 풀어요: 새 자리가 올 때 같이
                 // 종이 스크롤 층 전체(웹 종이·인용·본문 + 앱 글씨 판)를 한 변환으로: 같은 순간에 같이 움직여서 어긋나거나 늦을 수 없어요
                 if let t = t, t.count == 5 {
                     if landing { finishLanding() }

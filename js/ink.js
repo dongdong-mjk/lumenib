@@ -260,13 +260,26 @@ export class Paper {
         p.origin = true; // will-change는 안 붙여요: 붙이면 웹킷이 종이를 따로 층으로 올려 앱 글씨 판을 덮어요 (12/12 시뮬레이터)
         const pr = this.pagesEl.getBoundingClientRect();
         this.pagesEl.style.transformOrigin = `${p.cx - pr.left}px ${p.cy - pr.top}px`;
+        this.pinchBgLo(p);
       }
       this.pagesEl.style.transform = `translate(${cx - p.cx}px, ${cy - p.cy}px) scale(${z})`;
     } else if (p.origin) this.pagesEl.style.transform = '';
     if (this.nativeCanvas) {
       // 앱 글씨 판도 같은 변환으로 (기준점 = 종이 묶음 안 기준점, 종이 스크롤 안쪽 좌표)
       if (!p.org) { const pr = this.pagesEl.getBoundingClientRect(), sr = this.scrollEl.getBoundingClientRect(); p.org = [pr.left - sr.left + this.scrollEl.scrollLeft + (p.cx - pr.left), pr.top - sr.top + this.scrollEl.scrollTop + (p.cy - pr.top)]; }
-      this.nativePinch([p.org[0], p.org[1], cx - p.cx, cy - p.cy, z]);
+      const t = [p.org[0], p.org[1], cx - p.cx, cy - p.cy, z];
+      if (p.css) {
+        // 웹이 종이를 줄일 땐 웹 화면이 그 모습을 실제로 내보낸 다음 화면에 앱 글씨 판을 같은 변환으로 (12/12 민정님: 축소 중 본문·인용과 글씨가 따로 움직임).
+        // 바로 보내면 앱 판이 먼저 움직이고 웹 종이는 한두 화면 늦게 따라와서 어긋나 보였어요 (시뮬레이터 영상: 웹이 2화면 늦음)
+        const seq = p.seq = (p.seq || 0) + 1;
+        p.pend = t;
+        const send = () => { if (p.done || (p.sent || 0) >= seq) return; p.sent = seq; if (seq === p.seq) p.pend = null; this.nativePinch(t, true); };
+        const inRaf = p.inRaf; // 돌아가는 움직임(화면 갱신 안)에서 부른 건 한 화면만 기다려요
+        requestAnimationFrame(() => (inRaf ? send() : requestAnimationFrame(send)));
+      } else {
+        p.seq = (p.seq || 0) + 1; p.sent = p.seq; p.pend = null; // 앱이 종이 칸째로 줄일 땐 바로 (웹·글씨가 한 층이라 늦을 일이 없어요)
+        this.nativePinch(t, false);
+      }
     }
   }
   endPinch() {
@@ -283,16 +296,57 @@ export class Paper {
       const k = Math.min(1, (performance.now() - t0) / dur);
       if (k >= 1) return done();
       const e = 1 - Math.pow(1 - k, 3);
-      this.applyPinch(p, from + (want - from) * e);
+      p.inRaf = true; this.applyPinch(p, from + (want - from) * e); p.inRaf = false;
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     setTimeout(() => { if (this._bounceDone === done) done(); }, dur + 150); // 화면 그리기가 멈춰 있어도(가려진 창) 꼭 끝나게
   }
+  // 오므리는 동안(웹이 종이를 줄일 때) 화면에 새로 들어오는 곳의 종이 줄 (12/12 영상): 줄 캔버스는 화면 둘레만 선명하게 그려 둬서
+  // 많이 줄이면 줄이 중간에서 끊겨 보였어요. 줄일 수 있는 만큼 넓은 곳을 낮은 화질로 한 장 더 밑에 깔고, 끝나면 치워요
+  pinchBgLo(p) {
+    const page = this.pages?.[0];
+    if (!page || page._bgLo || !this.scale) return;
+    const zMin = Math.max(0.05, 0.7 / this.zoom);
+    const r = this.scrollEl.getBoundingClientRect(), pr = page.el.getBoundingClientRect();
+    const cx = p.cx - pr.left, cy = p.cy - pr.top, H = page.el.offsetHeight, W = page._w || page.el.offsetWidth;
+    const hw = Math.max(p.cx - r.left, r.right - p.cx) / zMin, hh = Math.max(p.cy - r.top, r.bottom - p.cy) / zMin;
+    const x0 = Math.max(0, Math.floor(cx - hw)), x1 = Math.min(W, Math.ceil(cx + hw)), y0 = Math.max(0, Math.floor(cy - hh)), y1 = Math.min(H, Math.ceil(cy + hh));
+    if (x1 - x0 < 1 || y1 - y0 < 1) return;
+    const d = Math.min(Math.min(window.devicePixelRatio || 1, 2), Math.sqrt(BG_WIN_PX / ((x1 - x0) * (y1 - y0))));
+    const c = document.createElement('canvas');
+    c.className = 'bg bg-lo';
+    c.width = Math.max(1, Math.round((x1 - x0) * d)); c.height = Math.max(1, Math.round((y1 - y0) * d));
+    c.style.left = x0 + 'px'; c.style.top = y0 + 'px'; c.style.width = (x1 - x0) + 'px'; c.style.height = (y1 - y0) + 'px';
+    const ctx = c.getContext('2d'), k = d * this.scale, sc = this.scale;
+    const px = (v) => Math.round(v * k - x0 * d), py = (v) => Math.round((v * sc - y0) * d);
+    const u0 = y0 / sc, u1 = y1 / sc, end = Math.min(u1, this.sheetH - 12);
+    const from = (start, step) => (u0 <= start ? start : start + Math.ceil((u0 - start) / step) * step);
+    const type = this.note.paper || 'lined';
+    if (type === 'lined') {
+      ctx.fillStyle = '#e4e4e4';
+      const lw = Math.max(1, Math.round(d * 0.9)), ly = page.linesTop + LINE;
+      for (let y = from(ly, LINE); y < end; y += LINE) ctx.fillRect(px(MARGIN), py(y), px(PAGE_W - MARGIN) - px(MARGIN), lw);
+    } else if (type === 'grid') {
+      ctx.fillStyle = '#e8e8e8';
+      const lw = Math.max(1, Math.round(d * 0.8));
+      for (let y = from(24, 24); y < u1; y += 24) ctx.fillRect(0, py(y), c.width, lw);
+      for (let x = 24; x < PAGE_W; x += 24) ctx.fillRect(px(x), 0, lw, c.height);
+    } else if (type === 'dot') {
+      ctx.fillStyle = '#c4c4c4';
+      const rr = Math.max(1, 1.1 * k);
+      for (let y = from(24, 24); y < u1; y += 24) for (let x = 24; x < PAGE_W; x += 24) { ctx.beginPath(); ctx.arc(px(x), py(y), rr, 0, 7); ctx.fill(); }
+    }
+    page.el.insertBefore(c, page.el.firstChild); // 맨 밑: 선명한 줄 조각이 있는 곳은 그게 위에 보여요
+    page._bgLo = c;
+  }
   finishPinch(p) {
     const el = this.scrollEl;
     this.pagesEl.style.transform = ''; this.pagesEl.style.transformOrigin = ''; this.pagesEl.style.willChange = '';
-    this.nativePinch(null);
+    // 끝 소식도 이 확대가 마지막에 쓰던 방식으로: 웹이 줄이다 뗐는데 1로 보내면 앱이 글씨 판 변환을 바로 풀어서, 새 자리가 오기 전 몇 화면 동안 옛 배율 큰 글씨가 보였어요 (12/12 영상)
+    p.done = true;
+    if (p.pend) this.nativePinch(p.pend, p.css); // 아직 못 보낸 마지막 모습: 새 자리가 올 때까지 글씨 판이 이 모습으로 있어요
+    this.nativePinch(null, p.css);
     const z0 = this.zoom, z1 = Math.min(this.maxZoom(), Math.max(1, z0 * p.z));
     // 손가락 가운데 있던 종이 위치가 그대로 그 자리에 오게
     const offL = this.pagesEl.offsetLeft, offT = this.pagesEl.offsetTop;
@@ -303,6 +357,8 @@ export class Paper {
     this.layout();
     el.scrollLeft = contentX * z1 + this.pagesEl.offsetLeft - p.ox - dx;
     el.scrollTop = contentY * z1 + this.pagesEl.offsetTop - p.oy - dy;
+    const lo = this.pages?.[0]?._bgLo;
+    if (lo) { lo.remove(); this.pages[0]._bgLo = null; lo.width = lo.height = 1; } // 새 배율 줄을 다 그린 뒤에 치워요 (같은 화면 갱신)
   }
 
   setFingerDraw(on) {
@@ -1245,9 +1301,10 @@ export class Paper {
     window.webkit.messageHandlers.lumenibCanvas.postMessage({ action: 'noteLayout', scale: this.scale, area: [r.left, r.top, r.width, r.height], count: this.pages.length,
       pages: this.pages.map((p, i) => (p ? [i, ...this.nativeRect(p)] : null)).filter(Boolean) });
   }
-  nativePinch(t) {
+  nativePinch(t, css = false) {
     if (!this.nativeCanvas) return;
-    window.webkit.messageHandlers.lumenibCanvas.postMessage({ action: 'notePinch', t, sv: this.nativeZoom ? (this._pan?.css ? 2 : 1) : 0 }); // 2: 웹이 종이를 줄이고 앱은 글씨 판만 (앱 136~)
+    // css는 이 확대(p)에서 받아요: 손 뗀 뒤 돌아가는 동안엔 this._pan이 비어서 1로 보내, 앱이 종이 칸을 한 번 더 줄였어요 (12/12 영상: 뗄 때 큰 글씨)
+    window.webkit.messageHandlers.lumenibCanvas.postMessage({ action: 'notePinch', t, sv: this.nativeZoom ? (css ? 2 : 1) : 0 }); // 2: 웹이 종이를 줄이고 앱은 글씨 판만 (앱 136~)
   }
   // 같은 프레임 안의 여러 번 다시 그리기를 한 번으로 모아요
   drawPageSoon(page, rect = null) {
