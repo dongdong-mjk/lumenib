@@ -67,6 +67,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     try { sessionStorage.setItem('regression.now', out.length + 1 + ' ' + name); } catch {}
     try { const r = await fn(); out.push({ 점검: name, 결과: r === true ? '통과' : '실패', 내용: r === true ? '' : String(r) }); }
     catch (e) { out.push({ 점검: name, 결과: '오류', 내용: e.message }); }
+    try { sessionStorage.setItem('regression.partial', JSON.stringify(out)); } catch {} // 도중에 페이지가 새로 불려도 앞 결과가 남게 (12/12)
   };
 
   const S = await import('../js/store.js');
