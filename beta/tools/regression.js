@@ -67,6 +67,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     try { sessionStorage.setItem('regression.now', out.length + 1 + ' ' + name); } catch {}
     try { const r = await fn(); out.push({ 점검: name, 결과: r === true ? '통과' : '실패', 내용: r === true ? '' : String(r) }); }
     catch (e) { out.push({ 점검: name, 결과: '오류', 내용: e.message }); }
+    try { sessionStorage.setItem('regression.partial', JSON.stringify(out)); } catch {} // 도중에 페이지가 새로 불려도 앞 결과가 남게 (12/12)
   };
 
   const S = await import('../js/store.js');
@@ -2615,6 +2616,30 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       if (!off) return '닫혀도 앱에 안 알려요';
       if (off.out && !off.m.dimFade) return '웹 막이 흐려지는 중인데 앱 헤더 막은 한 번에 걷혀요 ' + JSON.stringify(sent.map((x) => [x.m.show, x.m.dim, x.m.dimFade, x.out])); // (창이 숨은 점검 브라우저는 프레임이 늦어 웹 막이 이미 없을 수 있어요)
     } finally { hs.lumenibNative = nat0; window.__lumenibDim = d0; await wait(300); }
+    return true;
+  });
+
+  await check('노트에 들어오면 늘 펜(12/12 민정님): 지우개로 두고 나가도 다시 들어오면 펜 · 마지막 펜 색·굵기 그대로 · 앱을 다시 열어도 남게 저장', async () => {
+    const ink = await import('../js/ink.js'), T = ink.tool, keep = { ...T }, ls0 = localStorage.getItem('lumenib.toolLast');
+    const nid = S.allNotes().find((n) => !n.seed)?.id;
+    if (!nid) return true;
+    try {
+      window.__lumenibGo?.('note', { noteId: nid }); await wait(900);
+      tool('pen'); await wait(150);
+      T.penColor = Math.min(2, ink.PEN_COLORS.length - 1); T.penSize = Math.min(2, ink.PEN_SIZES.length - 1);
+      tool('eraser'); await wait(200);
+      if (T.type !== 'eraser') return '지우개로 안 바뀌어요';
+      window.__lumenibGo?.('home'); await wait(700);
+      window.__lumenibGo?.('note', { noteId: nid }); await wait(900);
+      if (T.type !== 'pen') return '다시 들어왔는데 도구가 펜이 아니에요: ' + T.type;
+      if (!$('[data-tool="pen"].on')) return '툴바에 펜이 골라져 있지 않아요';
+      if (T.penColor !== Math.min(2, ink.PEN_COLORS.length - 1) || T.penSize !== Math.min(2, ink.PEN_SIZES.length - 1)) return '마지막 펜 색·굵기가 아니에요';
+      const sv = JSON.parse(localStorage.getItem('lumenib.toolLast') || '{}');
+      if (sv.penColor !== T.penColor || sv.penSize !== T.penSize || 'type' in sv) return '색·굵기가 저장되지 않아요 ' + JSON.stringify(sv);
+    } finally {
+      Object.assign(T, keep); if (ls0 == null) localStorage.removeItem('lumenib.toolLast'); else localStorage.setItem('lumenib.toolLast', ls0);
+      window.__lumenibGo?.('home'); await wait(500);
+    }
     return true;
   });
 
