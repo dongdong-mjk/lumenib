@@ -1476,7 +1476,7 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     return !!$(`.recent-card[data-note="${n.id}"]`) || '홈 최근 노트에 안 보여요';
   });
 
-  await check('새 홈 미리보기(12/12 민정님, 베타 켜기): 최근 노트 카드 5개 · 실제 노트 첫 부분 · 노트를 고쳐 쓰지 않음 · 끄면 원래대로', async () => {
+  await check('새 홈 미리보기(12/12 민정님, 베타 켜기): 최근 노트 카드 5개 · 노트를 찍은 것처럼 종이 맨 위부터(본문 그대로) · 노트를 고쳐 쓰지 않음 · 끄면 원래대로', async () => {
     const n = S.newNote({ date: '2020-01-06', title: '점검 새 홈 카드', passages: [{ book: 45, ch: 8, from: 35, to: 37 }] });
     S.getNote(n.id).pages = [{ strokes: [{ tool: 'pen', color: '#111111', w: 2.4, ps: 'ball', pts: [60, 300, 0.5, 200, 310, 0.5, 300, 300, 0.5] }] }];
     S.saveNotes(true);
@@ -1488,7 +1488,10 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
       for (let i = 0; i < 100 && !(card = $(`.nh-card[data-note="${n.id}"]`))?.querySelector('.page'); i++) await wait(50);
       if (!card) return '새 카드에 점검 노트가 없어요';
       if (!card.querySelector('.page')) return '미리보기 종이를 안 그렸어요';
-      if (!card.querySelector('.nh-head b')?.textContent.includes('로마서 8:35')) return '미리보기 머리에 본문 이름이 없어요';
+      if (card.querySelector('.nh-head')) return '미리보기에 따로 만든 본문 머리가 남아요 (노트 그대로여야)';
+      const pb = card.querySelector('.passage-block'), pv = card.querySelector('.nh-pv');
+      if (!pb || !/로마서 8:35/.test(pb.textContent)) return '노트에 있는 본문이 미리보기에 안 보여요';
+      if (Math.abs(card.querySelector('.page').getBoundingClientRect().top - pv.getBoundingClientRect().top) > 2) return '종이 맨 위부터가 아니에요';
       if (!/롬 8:35-37/.test(card.querySelector('.nh-sub').textContent)) return '카드 아래 짧은 본문 이름이 없어요: ' + card.querySelector('.nh-sub').textContent;
       if ($$('.nh-card').length > 5) return '카드가 5개보다 많아요';
       if (getComputedStyle(card.querySelector('.nh-pv')).backgroundColor !== 'rgb(255, 255, 255)') return '미리보기가 늘 라이트가 아니에요';
