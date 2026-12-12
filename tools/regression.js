@@ -1476,6 +1476,30 @@ export async function run(only) { // only: 이름에 이 글자가 든 점검만
     return !!$(`.recent-card[data-note="${n.id}"]`) || '홈 최근 노트에 안 보여요';
   });
 
+  await check('새 홈 미리보기(12/12 민정님, 베타 켜기): 최근 노트 카드 5개 · 실제 노트 첫 부분 · 노트를 고쳐 쓰지 않음 · 끄면 원래대로', async () => {
+    const n = S.newNote({ date: '2020-01-06', title: '점검 새 홈 카드', passages: [{ book: 45, ch: 8, from: 35, to: 37 }] });
+    S.getNote(n.id).pages = [{ strokes: [{ tool: 'pen', color: '#111111', w: 2.4, ps: 'ball', pts: [60, 300, 0.5, 200, 310, 0.5, 300, 300, 0.5] }] }];
+    S.saveNotes(true);
+    const before = JSON.stringify(S.getNote(n.id));
+    localStorage.setItem('lumenib.newHomeTest', '1');
+    try {
+      window.__lumenibGo?.('home');
+      let card;
+      for (let i = 0; i < 100 && !(card = $(`.nh-card[data-note="${n.id}"]`))?.querySelector('.page'); i++) await wait(50);
+      if (!card) return '새 카드에 점검 노트가 없어요';
+      if (!card.querySelector('.page')) return '미리보기 종이를 안 그렸어요';
+      if (!card.querySelector('.nh-head b')?.textContent.includes('로마서 8:35')) return '미리보기 머리에 본문 이름이 없어요';
+      if (!/롬 8:35-37/.test(card.querySelector('.nh-sub').textContent)) return '카드 아래 짧은 본문 이름이 없어요: ' + card.querySelector('.nh-sub').textContent;
+      if ($$('.nh-card').length > 5) return '카드가 5개보다 많아요';
+      if (getComputedStyle(card.querySelector('.nh-pv')).backgroundColor !== 'rgb(255, 255, 255)') return '미리보기가 늘 라이트가 아니에요';
+      if (JSON.stringify(S.getNote(n.id)) !== before) return '미리보기가 노트를 고쳐 썼어요';
+      if ($('.recent-card') && $('.recent-grid:not(.nh)')?.offsetParent) return '옛 카드도 같이 보여요';
+    } finally { localStorage.removeItem('lumenib.newHomeTest'); }
+    window.__lumenibGo?.('home'); await wait(600);
+    if ($('.nh-card')) return '끄면 새 카드가 남아요';
+    return !!$(`.recent-card[data-note="${n.id}"]`) || '끄면 원래 카드가 안 보여요';
+  });
+
   await check('노트 목록: 날짜별·본문별·정렬·검색·선택 삭제와 되돌리기·노트 없음 (T8)', withWebMenus(async () => {
     // 점검용 노트 (예시 노트는 앱에서 뺐어요): 시편 2개, 로마서 1개
     S.newNote({ date: '2026-11-15', title: '점검 시편 1', preacher: '점검', passages: [{ book: 19, ch: 118, from: 1, to: 4 }] });

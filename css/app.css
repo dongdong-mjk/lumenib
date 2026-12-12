@@ -593,6 +593,22 @@ button { touch-action: manipulation; }
 .recent-card .meta i { flex: none; width: 3px; height: 3px; border-radius: 50%; background: var(--text-tertiary); }
 .recent-card .meta em { font-style: normal; color: var(--text-secondary); }
 .recent-card.new { box-shadow: 0 0 0 1px var(--text-primary); }
+/* 새 홈 미리보기 (12/12 피그마 홈 다시 설계, 베타 시험): 카드 216×230 · 위 159 미리보기(늘 라이트) · 아래 제목/본문·날짜 */
+.recent-grid.nh { grid-template-columns: repeat(5, 1fr); gap: 16px; }
+.nh-card { height: 230px; border-radius: 16px; background: var(--bg-panel); border: 1px solid var(--border-panel); padding: 0; text-align: left; display: flex; flex-direction: column; min-width: 0; overflow: hidden; transition: box-shadow .3s; }
+.nh-card.new { box-shadow: 0 0 0 1px var(--text-primary); }
+.nh-pv { position: relative; display: block; height: 159px; flex: none; overflow: hidden; background: #fff; border-bottom: 1px solid var(--border-panel); pointer-events: none; }
+.nh-pv > .paper-scroll { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden !important; background: #fff; }
+.nh-pv > .paper-scroll .page { box-shadow: none !important; }
+.recent-grid[hidden] { display: none; }
+.nh-pv .passage-placeholder, .nh-pv .pb-edit, .nh-pv .pb-ref, .nh-pv .pb-trb, .nh-pv .cite-ui { display: none !important; }
+.nh-head { position: absolute; left: 0; top: 0; right: 0; height: 50px; background: #fff; padding: 10px 12px 0; display: flex; flex-direction: column; gap: 4px; }
+.nh-head b { font-size: 8px; line-height: 12px; font-weight: 600; color: #222; }
+.nh-head span { font-size: 6px; line-height: 9px; color: #555; background: #f5f5f5; border-radius: 3px; padding: 2px 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nh-meta { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px 14px; min-width: 0; }
+.nh-ttl { font-size: 15px; line-height: 22px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nh-sub { font-size: 13px; line-height: 18px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+.nh-sub i { flex: none; width: 3px; height: 3px; border-radius: 50%; background: var(--text-tertiary); }
 /* 큰 화면 (아이패드 프로 13인치 시안 1376×1032) */
 .home.lg .record-card, .home.lg .continue-card { height: 220px; }
 .home.lg .rc-btn, .home.lg .bm-row { top: 164px; }
