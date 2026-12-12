@@ -3,7 +3,7 @@
 import { icon, esc, toast, toastAction, copyText, firstCho, todayISO, fmtFull, fmtShort, fmtMD, fmtHomeTitle } from './util.js';
 import * as B from './bible.js';
 import * as S from './store.js';
-import { Paper, tool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE, MODERN_WEBKIT, PEN_TRIM, penTrim, STAB_MODES, stabMode } from './ink.js';
+import { Paper, tool, saveTool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE, MODERN_WEBKIT, PEN_TRIM, penTrim, STAB_MODES, stabMode } from './ink.js';
 import { BiblePanel, trBase, trCmp, trChipHTML, trMenuItems, pickTr, verseBodyHTML, nextVerseSel, absV, relV } from './biblepanel.js';
 // 역본 메뉴 (12/8): 웹 메뉴로 띄워요 (기본 역본 · 대조 역본 머리글과 부제가 있어서). 고르면 onDone()
 function openTrMenu(anchor, onDone) { openMenu(anchor, trMenuItems(), (id) => { if (pickTr(id)) { track('tr_' + id.replace(':', '_')); onDone(); } }); }
@@ -2788,12 +2788,14 @@ function catPopover(anchor, row, cat, done) {
 // T4 노트 쓰기 (+ T5 인용 · T6 이 장 노트 · T7 예전 노트 탭)
 // =========================================================
 async function NoteScreen({ noteId, start, openOld, from, back }) {
+  // 노트에 들어오면 늘 펜으로 (마지막에 쓴 펜 종류·굵기·색 그대로, 12/12 민정님). 지우개·올가미·형광펜으로 남아 있지 않게
+  tool.type = 'pen';
   // 예배 중 화면이 꺼지지 않게 (설정 > 화면과 입력, 11/26)
   let wake = null;
   const keepAwake = async () => { if (S.settings.keepAwake === false || document.visibilityState !== 'visible') return; try { wake = await navigator.wakeLock?.request('screen'); } catch {} };
   keepAwake();
   window.webkit?.messageHandlers?.lumenibNative?.postMessage({ action: 'keepAwake', value: S.settings.keepAwake !== false });
-  const onVis = () => { if (document.visibilityState === 'visible' && !wake) keepAwake(); };
+  const onVis = () => { if (document.visibilityState !== 'visible') saveTool(); else if (!wake) keepAwake(); }; // 앱이 꺼져도 마지막 색·굵기가 남게
   document.addEventListener('visibilitychange', onVis);
   const releaseWake = () => { document.removeEventListener('visibilitychange', onVis); wake?.release?.().catch(() => {}); wake = null; window.webkit?.messageHandlers?.lumenibNative?.postMessage({ action: 'keepAwake', value: false }); };
   // 나갈 곳: 노트 목록·성경 탭에서 열었거나, 성경 탭 "노트 쓰기"로 새로 썼으면 그 화면으로 (11/26 민정님)
@@ -2949,13 +2951,13 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       const key = t === 'pen' ? 'penColor' : 'hlColor';
       const i = +b.dataset.color;
       if (tool[key] === i) return openPalette(i); // 고른 색을 한 번 더 누르면 색 바꾸기
-      tool[key] = i; renderToolbar();
+      tool[key] = i; saveTool(); renderToolbar();
     }));
     slot.querySelectorAll('[data-em]').forEach((b) => b.addEventListener('pointerdown', () => { tool.eraserMode = b.dataset.em; renderToolbar(); }));
     slot.querySelectorAll('[data-size]').forEach((b) => b.addEventListener('pointerdown', () => {
       const key = t === 'pen' ? 'penSize' : t === 'hl' ? 'hlSize' : 'eraserSize';
       if (tool[key] === +b.dataset.size) return openSizeSlider(t, +b.dataset.size); // 고른 굵기를 한 번 더 누르면 세밀하게 (펜 · 형광펜 · 지우개)
-      tool[key] = +b.dataset.size; renderToolbar(); showSizePreview(t);
+      tool[key] = +b.dataset.size; saveTool(); renderToolbar(); showSizePreview(t);
     }));
     slot.querySelector('[data-act="undo"]').addEventListener('click', () => ns.paper.undo());
     slot.querySelector('[data-act="redo"]').addEventListener('click', () => ns.paper.redo());
@@ -3583,6 +3585,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   let prevTool = tool.type === 'pen' ? 'eraser' : 'pen';
   function setTool(t) {
     if (t !== tool.type) { prevTool = tool.type; tool.type = t; }
+    saveTool();
     ns.paper?.clearSelection();
     toolbarEl?.querySelector('.tb-menu')?.remove();
     renderToolbar();
@@ -3877,7 +3880,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     });
   }
 
-  cleanup = () => { releaseWake(); clearInterval(timer); ns.paper?.destroy(); clearTimeout(savedT); tbRO.disconnect(); ns.offInk?.(); document.removeEventListener('pointerdown', closeMenusOutside, true); window.removeEventListener('pointerup', tbRelease, true); window.removeEventListener('pointercancel', tbRelease, true); document.removeEventListener('pointerdown', tbOutside, true); clearTimeout(tbTimer); };
+  cleanup = () => { saveTool(); releaseWake(); clearInterval(timer); ns.paper?.destroy(); clearTimeout(savedT); tbRO.disconnect(); ns.offInk?.(); document.removeEventListener('pointerdown', closeMenusOutside, true); window.removeEventListener('pointerup', tbRelease, true); window.removeEventListener('pointercancel', tbRelease, true); document.removeEventListener('pointerdown', tbOutside, true); clearTimeout(tbTimer); };
 
   renderTabs();
   renderInfo();

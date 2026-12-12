@@ -61,6 +61,15 @@ for (const p of PEN_STYLES) settings.penOpts[p.id] = { ...PEN_OPT_DEFAULT, ...(s
 export const PEN_OPT_FOR = { ball: ['stab'], fountain: ['sharp', 'pressure', 'flat', 'stab'], brush: ['sharp', 'stab'] };
 
 export const tool = { type: 'pen', penColor: 0, penSize: 1, hlColor: 0, hlSize: 1, eraserSize: 1, eraserMode: 'stroke' };
+// 마지막에 쓴 펜·형광펜·지우개 설정(색·굵기)은 앱을 다시 열어도 그대로 (12/12 민정님). 도구 자체는 노트에 들어올 때 늘 펜으로
+const TOOL_KEY = 'lumenib.toolLast';
+try {
+  const t = JSON.parse(localStorage.getItem(TOOL_KEY) || 'null') || {};
+  const ix = (v, arr) => (Number.isInteger(v) && v >= 0 && v < arr.length ? v : null);
+  for (const [k, arr] of [['penColor', PEN_COLORS], ['penSize', PEN_SIZES], ['hlColor', HL_COLORS], ['hlSize', HL_SIZES], ['eraserSize', ERASER_SIZES]]) { const v = ix(t[k], arr); if (v != null) tool[k] = v; }
+  if (t.eraserMode === 'stroke' || t.eraserMode === 'partial') tool.eraserMode = t.eraserMode;
+} catch {}
+export function saveTool() { try { const { type, ...rest } = tool; void type; localStorage.setItem(TOOL_KEY, JSON.stringify(rest)); } catch {} }
 
 // iPadOS 26 이상의 웹 엔진인지 (iPad 앱은 주소창 정보(UA)가 맥처럼 나와서 OS 번호를 못 읽어요. 26에 새로 생긴 CSS 기능으로 가려요)
 export const MODERN_WEBKIT = (() => { try { return CSS.supports('anchor-name: --a'); } catch { return false; } })();
