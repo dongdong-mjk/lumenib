@@ -1320,7 +1320,9 @@ const newHomeTest = () => (IS_BETA || /^(localhost|127\.0\.0\.1)$/.test(location
 const WEB_BLOCK_KEY = 'lumenib.webBlockTest';
 const devHost = () => /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const webBlockTest = () => IS_BETA && localStorage.getItem(WEB_BLOCK_KEY) === '1';
-const webBlocked = () => !C.isNativeApp() && !devHost() && (WEB_BLOCK_ENABLED || webBlockTest());
+// 앱 안인지: Capacitor 표시 + (옛 빌드 대비) Capacitor가 앱 웹 화면에 늘 다는 통로 'bridge'. 사파리·크롬엔 없어요 (12/12 실제 올리기 전 점검)
+const inAppWeb = () => C.isNativeApp() || !!window.webkit?.messageHandlers?.bridge;
+const webBlocked = () => !inAppWeb() && !devHost() && (WEB_BLOCK_ENABLED || webBlockTest());
 function WebBlockScreen() {
   curScreen = 'webblock';
   const user = C.currentUser(), n = S.userNoteCount();
