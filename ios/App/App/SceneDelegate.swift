@@ -108,7 +108,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         var sysInfo = utsname(); uname(&sysInfo)
         let model = withUnsafePointer(to: &sysInfo.machine) { $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) } }
         let device = (model.hasPrefix("x86") || model.hasPrefix("arm64") ? (ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? model) : model) + " · iPadOS " + UIDevice.current.systemVersion
-        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        webView?.configuration.userContentController.addUserScript(WKUserScript(source: "window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true; window.__lumenibBarSnap = true; window.__lumenibPinch2 = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         // 성경 명조 (12/8, 124~): 앱에 들어 있는 글꼴 파일을 웹 글꼴로 바로 넣어요. 처음 설치한 날·인터넷이 느릴 때도 기다림 없이 명조
         // (앱 웹뷰는 서비스 워커가 없어 사이트 글꼴을 기기에 오래 못 둬요). 웹 CSS의 같은 이름 글꼴보다 나중에 넣은 이것이 쓰여요
         if let url = Bundle.main.url(forResource: "NotoSerifKR-Lumenib", withExtension: "woff2", subdirectory: "public/fonts/noto-serif-kr"),
@@ -117,7 +117,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             webView?.configuration.userContentController.addUserScript(WKUserScript(source: src, injectionTime: .atDocumentStart, forMainFrameOnly: true))
             webView?.evaluateJavaScript(src, completionHandler: nil) // 이미 열리기 시작한 첫 화면에도
         }
-        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true;", completionHandler: nil)
+        webView?.evaluateJavaScript("window.__lumenibVersion = '\(ver)'; window.__lumenibDevice = '\(device)'; window.__lumenibDim = true; window.__lumenibCtl = true; window.__lumenibSheet = true; window.__lumenibUI2 = true; window.__lumenibCatPop = true; window.__lumenibCtxMenu = true; window.__lumenibCatManage = true; window.__lumenibBarSnap = true; window.__lumenibPinch2 = true;", completionHandler: nil)
         if let web = webView {
             topBar.frame = web.bounds
             topBar.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -127,6 +127,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             }
             topBar.onSheet = { [weak self] b in self?.presentActionSheet(b) }
             topBar.hostVC = self
+            topBar.webView = webView
             topBar.onDimTap = { [weak self] in self?.js("window.lumenibDimTap && window.lumenibDimTap()") }
             topBar.onTap = { [weak self] act in self?.js("window.lumenibTopBar && window.lumenibTopBar('\(act)')") }
             topBar.onMenu = { [weak self] id in self?.menuPicked(id) }
@@ -320,6 +321,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     private var landTimer: DispatchWorkItem?
     private weak var landScroll: UIScrollView?
     private weak var zoomingSV: UIScrollView?
+    private var inkPinchSV2 = false // 글씨 판만 따로 줄이는 중 (웹이 종이를 줄일 때)
     private func beginLanding() {
         landing = true; landQueue = []
         landObs = []
@@ -339,9 +341,12 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
         let obs = landObs; landObs = []
         DispatchQueue.main.async { obs.forEach { $0.invalidate() } }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        noteInk.resetPinch()
-        zoomingSV?.layer.sublayerTransform = CATransform3DIdentity; zoomingSV = nil
         let q = landQueue; landQueue = []
+        // 오므리다 뗀 뒤(웹이 종이를 줄이던 때): 글씨 판 변환은 새 배율 자리(noteLayout)가 올 때 같이 풀어요.
+        // 웹 화면이 먼저 바뀌어 여기 왔는데 새 자리가 아직이면, 먼저 풀어 버려 옛 배율 큰 글씨가 몇 화면 보였어요 (12/12 영상)
+        if inkPinchSV2 && !q.contains(where: { ($0["action"] as? String) == "noteLayout" }) { noteInk.pinch(nil) } else { noteInk.resetPinch() }
+        inkPinchSV2 = false
+        zoomingSV?.layer.sublayerTransform = CATransform3DIdentity; zoomingSV = nil
         for m in q { noteCanvasMessage(m) }
         landNoteInk()
         CATransaction.commit()
@@ -466,7 +471,22 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             noteInk.carryEnd(); carryRects = []; carryLayers = []
         case "notePinch":
             let t = (b["t"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue }
-            if ((b["sv"] as? NSNumber)?.intValue ?? 0) == 1 {
+            let svMode = (b["sv"] as? NSNumber)?.intValue ?? 0
+            if svMode == 2 {
+                // 오므리는 동안 (12/12): 웹이 종이를 직접 줄이고(화면에 새로 들어오는 곳도 웹이 그려요), 앱은 글씨 판만 같은 변환으로 줄여요
+                if let t = t, t.count == 5 {
+                    if landing { finishLanding() }
+                    guard let sv = noteInk.superview as? UIScrollView else { return }
+                    landScroll = sv; zoomingSV = sv
+                    CATransaction.begin(); CATransaction.setDisableActions(true)
+                    sv.layer.sublayerTransform = CATransform3DIdentity
+                    CATransaction.commit()
+                    noteInk.pinch(t); inkPinchSV2 = true
+                } else { beginLanding() }
+                return
+            }
+            if svMode == 1 {
+                if t != nil, noteInk.superview != nil { noteInk.resetPinch(); inkPinchSV2 = false } // 키우는 쪽으로 돌아오면 글씨 판 변환은 풀고 종이 칸째로. 끝 소식(t 없음)에선 안 풀어요: 새 자리가 올 때 같이
                 // 종이 스크롤 층 전체(웹 종이·인용·본문 + 앱 글씨 판)를 한 변환으로: 같은 순간에 같이 움직여서 어긋나거나 늦을 수 없어요
                 if let t = t, t.count == 5 {
                     if landing { finishLanding() }
@@ -554,7 +574,25 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     // 맨 위 제목줄(툴바·뒤로·완료)만: 종이·성경 목록 위의 펜슬은 건드리지 않아요
     func isTopBar(_ p: CGPoint) -> Bool { inkConfig.area.isEmpty ? p.y < 100 : p.y < inkConfig.area.minY - 4 }
     func unlockScrollsIfIdle() { lockedScrolls = [] }
-    private func unlockScrolls() { lockedScrolls = [] }
+    private func unlockScrolls() { lockedScrolls = []; palmHold = [] }
+    // 펜슬을 대는 동안 닿아 있던 손(손바닥·손가락)은 펜슬을 뗀 뒤에도 그 손을 다 뗄 때까지 종이를 못 움직여요 (12/11 민정님: 쓰려고 하면 종이가 움직임)
+    private var palmHold: Set<ObjectIdentifier> = []
+    private var activeFingers: [UITouch] = []
+    var palmHolding: Bool { !palmHold.isEmpty }
+    // 창에 오는 모든 터치마다: 펜슬이 닿아 있거나 손이 붙잡혀 있으면, 손으로 끌린 스크롤을 펜슬이 닿은 자리로 바로 되돌려요
+    func touchesSeen(_ all: Set<UITouch>, pencilActive: Bool) {
+        activeFingers = all.filter { $0.type != .pencil && $0.phase != .ended && $0.phase != .cancelled }
+        if !palmHold.isEmpty {
+            for t in all where t.phase == .ended || t.phase == .cancelled { palmHold.remove(ObjectIdentifier(t)) }
+            if palmHold.isEmpty { lockedScrolls = []; return }
+            holdScrolls(); return
+        }
+        if pencilActive && !lockedScrolls.isEmpty { holdScrolls() }
+    }
+    private func endScrollLock() {
+        if !lockedScrolls.isEmpty, !activeFingers.isEmpty { palmHold = Set(activeFingers.map { ObjectIdentifier($0) }) }
+        else { unlockScrolls() }
+    }
     private func holdScrolls() {
         for i in lockedScrolls.indices {
             let sv = lockedScrolls[i].sv
@@ -839,7 +877,7 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
     }
 
     func inkEnd() {
-        unlockScrolls()
+        endScrollLock()
         if erasing { erasing = false; noteInk.eraseEnd() }
         if lassoing { lassoing = false; noteInk.lassoEnd() }
         if relaying { relay("up", [inkLastPoint ?? SIMD3(0, 0, 0.5)]); relaying = false; return }
@@ -1016,6 +1054,21 @@ class PencilBridgeViewController: CAPBridgeViewController, UIPencilInteractionDe
             return
         }
         if action == "oauth", let s = body["url"] as? String, let u = URL(string: s) { startWebAuth(u, scheme: (body["scheme"] as? String) ?? "lumenib"); return }
+        if action == "barSnap" { // 12/11 시제품: 창이 뜨면 헤더를 사진으로 찍어 웹에 넘기고 앱 헤더는 숨겨요 → 어두운 막이 웹 한 장뿐이라 경계가 없어요
+            let mode = body["mode"] as? String ?? ""
+            if mode == "take", let web = webView {
+                let h = CGFloat((body["h"] as? NSNumber)?.doubleValue ?? 0)
+                guard h > 0 else { return }
+                let fmt = UIGraphicsImageRendererFormat(); fmt.scale = web.window?.screen.scale ?? 2; fmt.opaque = true
+                let img = UIGraphicsImageRenderer(size: CGSize(width: web.bounds.width, height: h), format: fmt).image { _ in
+                    web.drawHierarchy(in: web.bounds, afterScreenUpdates: false)
+                }
+                guard let data = img.pngData() else { return }
+                js("window.lumenibBarSnap && window.lumenibBarSnap('data:image/png;base64,\(data.base64EncodedString())', \(h))")
+            } else if mode == "hide" { topBar.snapHidden = true }
+            else if mode == "show" { topBar.snapHidden = false }
+            return
+        }
         if action == "topBar" {
             topBar.update(body); if let web = webView { web.bringSubviewToFront(topBar) }
             // 페이지를 새로 불러오면 --win-left가 지워져서, 위 줄 소식이 올 때 다시 넣어 줘요 (59~)
@@ -1154,7 +1207,8 @@ final class InkWindow: UIWindow {
             b.closePanel(touchAt: t.location(in: nil))
         }
         // 안전장치: 펜슬로 쓰는 중이 아닌데 스크롤이 잠겨 있으면 풀어요 (페이지가 멈추거나 확대가 안 되던 것)
-        if event.type == .touches, tracked == nil, let b = bridge, let all = event.allTouches, all.contains(where: { $0.phase == .began }) { b.unlockScrollsIfIdle() }
+        if event.type == .touches, let b = bridge, let all = event.allTouches { b.touchesSeen(all, pencilActive: tracked != nil) }
+        if event.type == .touches, tracked == nil, let b = bridge, !b.palmHolding, let all = event.allTouches, all.contains(where: { $0.phase == .began }) { b.unlockScrollsIfIdle() }
         if event.type == .touches, let b = bridge, let web = b.webView, let all = event.allTouches,
            let pencil = all.first(where: { $0.type == .pencil }) {
             if let t = tracked, t === pencil {
@@ -1382,6 +1436,18 @@ final class NativeTopBar: UIView {
     private var dimColor: UIColor?
     // 바텀시트·확인 창이 떠 있을 때 헤더 위에 덮는 어두운 막 (웹 막과 같은 색, 누르면 웹 막을 누른 것처럼 닫혀요, 66~)
     private let dimView = UIView()
+    // 헤더 사진 방식 (12/11 시제품): 웹이 헤더 사진을 깔았으면 앱 헤더(유리 탭·단추)를 숨겨요. 토글·세그먼트(창 안 컨트롤)는 그대로
+    var snapHidden = false { didSet { if snapHidden != oldValue { applySnapHidden() } } }
+    private var snapSaved: [ObjectIdentifier: (UIView, CGFloat)] = [:] // 숨기기 전 투명도 (다시 보일 때 그대로)
+    func applySnapHidden() {
+        if !snapHidden { for (_, (v, a)) in snapSaved { v.layer.removeAllAnimations(); v.alpha = a }; snapSaved = [:]; return }
+        let keep = Set(ctls.values.map { ObjectIdentifier($0.box) })
+        for v in subviews where v !== dimView && !keep.contains(ObjectIdentifier(v)) {
+            let id = ObjectIdentifier(v)
+            if snapSaved[id] == nil { snapSaved[id] = (v, v.alpha) }
+            v.layer.removeAllAnimations(); v.alpha = 0
+        }
+    }
 
     @objc private func appActive() {
         for (_, v) in groupBars { // 앱으로 돌아오면 단추를 다시 넣어요
@@ -1407,38 +1473,133 @@ final class NativeTopBar: UIView {
         tabsBox.addSubview(pill)
         addSubview(tabsBox)
         dimView.isHidden = true
+        dimStack.isUserInteractionEnabled = false; dimStack.alpha = 0
+        dimStack.frame = dimView.bounds; dimStack.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        dimView.addSubview(dimStack)
         dimView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(dimTapped)))
         addSubview(dimView)
     }
     @objc private func dimTapped() { onDimTap?() }
+    weak var webView: UIView?
+    // 헤더 막이 웹 막을 매 화면 그대로 따라가요 (12/12). 웹은 창을 그리느라 막이 화면에 몇 화면 늦게 나와서(시뮬레이터: 열 때 5, 닫을 때 3),
+    // 시간을 맞춰 따로 흐려지면 헤더 줄 아래에 경계선이 보였어요. 웹 막의 흐려짐은 앱 안의 층(투명도 움직임)으로 오니까 그 층의 지금 진하기를 그대로 써요.
+    // 그 층이 아직 안 왔으면 웹 막도 아직 안 보이는 거라 기다려요. 한참(0.2초) 안 오면 예전처럼 혼자 흐려져요
+    private var mirrorLink: CADisplayLink?
+    private var mirrorTarget: CGFloat = 1
+    private var mirrorStart: CFTimeInterval = 0
+    private var mirrorSeen = false
+    private var mirrorKey = ""
+    private var mirrorAnim: UIViewPropertyAnimator?
+    private weak var mirrorLayer: CALayer?
+    // 창 위에 창이 또 뜨면(설정 시트 위 확인 창·가입 안내) 웹은 막이 한 장 더 생겨 흐려져요. 헤더도 같은 색 막을 한 장 더(dimStack) 겹치고,
+    // 그 장이 웹 두 번째 막의 움직임을 그대로 따라가요 (12/12 민정님: 겹친 창에서 헤더 진하기가 따로 놀았어요). 진하기를 한 번에 바꾸면 웹과 몇 화면 어긋났어요
+    private let dimStack = UIView()
+    private var mirrorStack = false
+    private var stackTarget: CGFloat = 0
+    private func setDimAlpha(_ a: CGFloat) {
+        if mirrorStack { dimStack.alpha = a; return }
+        dimView.alpha = a; ctls.values.forEach { $0.cap.alpha = a }
+    }
+    private func startMirror(_ target: CGFloat, stack: Bool = false) {
+        if mirrorLink != nil || mirrorAnim != nil, mirrorStack != stack { finishMirror(hide: false) } // 다른 쪽이 움직이던 중이면 끝 값으로
+        mirrorAnim?.stopAnimation(true); mirrorAnim = nil
+        mirrorStack = stack
+        mirrorTarget = target; mirrorStart = CACurrentMediaTime(); mirrorSeen = false; mirrorLayer = nil
+        if mirrorLink == nil { let l = CADisplayLink(target: self, selector: #selector(mirrorTick)); l.add(to: .main, forMode: .common); mirrorLink = l }
+        // 화면 틱만 보면 웹 막 움직임을 한 화면 늦게 볼 때가 있어요. 웹 층이 바뀐 그 차례가 화면에 내보내지기 바로 전(CA 커밋 전)에도 봐요
+        if mirrorObs == nil {
+            let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_999_000) { [weak self] _, _ in self?.mirrorTick() }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes); mirrorObs = o
+        }
+        mirrorTick()
+    }
+    private var mirrorViews: [UIView] { mirrorStack ? [dimStack] : [dimView] + ctls.values.map({ $0.cap }) }
+    private var mirrorObs: CFRunLoopObserver?
+    private func stopMirror() {
+        if let o = mirrorObs { CFRunLoopObserverInvalidate(o); mirrorObs = nil }
+        mirrorLink?.invalidate(); mirrorLink = nil; mirrorLayer = nil; mirrorKey = ""
+        for v in mirrorViews { v.layer.removeAnimation(forKey: "webDim") }
+    }
+    private func finishMirror(hide: Bool = true) {
+        mirrorAnim?.stopAnimation(true); mirrorAnim = nil
+        stopMirror(); setDimAlpha(mirrorTarget)
+        if hide, !mirrorStack, mirrorTarget == 0 { dimView.isHidden = true; ctls.values.forEach { $0.cap.isHidden = true } }
+    }
+    @objc private func mirrorTick() {
+        guard mirrorLink != nil else { return }
+        if mirrorLayer?.superlayer == nil || mirrorLayer?.animationKeys()?.isEmpty != false { mirrorLayer = webView.flatMap { findDimLayer($0.layer, $0.bounds.size, 0) } }
+        if let L = mirrorLayer {
+            // 지금 진하기를 베끼면 한 화면 늦어서, 웹 층의 움직임(시작 시각·길이·곡선)을 그대로 복사해 붙여요: 같은 화면에서 같은 값
+            let key = L.animationKeys()?.first { (L.animation(forKey: $0) as? CAPropertyAnimation)?.keyPath == "opacity" }
+            if let key, let an = L.animation(forKey: key), mirrorKey != key || !mirrorSeen {
+                mirrorKey = key
+                CATransaction.begin(); CATransaction.setDisableActions(true)
+                setDimAlpha(CGFloat(L.opacity))
+                for v in mirrorViews { v.layer.add(an.copy() as! CAAnimation, forKey: "webDim") }
+                CATransaction.commit()
+            }
+            mirrorSeen = true
+            return
+        }
+        if mirrorSeen { finishMirror(); return } // 웹 막 움직임이 끝났어요
+        if CACurrentMediaTime() - mirrorStart > 0.2 { // 웹 막 층을 못 찾으면 예전처럼 혼자 (CSS ease 0.15초)
+            stopMirror()
+            let t = mirrorTarget, st = mirrorStack
+            let a = UIViewPropertyAnimator(duration: 0.15, controlPoint1: CGPoint(x: 0.25, y: 0.1), controlPoint2: CGPoint(x: 0.25, y: 1)) { self.setDimAlpha(t) }
+            a.addCompletion { [weak self] _ in guard let self, !st, t == 0, self.dimView.alpha == 0 else { return }; self.dimView.isHidden = true; self.ctls.values.forEach { $0.cap.isHidden = true } }
+            a.startAnimation(); mirrorAnim = a
+        }
+    }
+    // 웹 화면 전체를 덮고 투명도가 움직이는 층 = 웹 막
+    private func findDimLayer(_ l: CALayer, _ size: CGSize, _ depth: Int) -> CALayer? {
+        if depth > 0, l.bounds.width >= size.width * 0.9, l.bounds.height >= size.height * 0.9,
+           let keys = l.animationKeys(), keys.contains(where: { (l.animation(forKey: $0) as? CAPropertyAnimation)?.keyPath == "opacity" }) { return l }
+        guard depth < 14 else { return nil }
+        for c in l.sublayers ?? [] { if let f = findDimLayer(c, size, depth + 1) { return f } }
+        return nil
+    }
 
-    private func setDim(_ css: String?, _ h: CGFloat, fade: Bool = false) {
+    private func setDim(_ css: String?, _ h: CGFloat, fade: Bool = false, base: String? = nil, stack: String? = nil) {
         bringSubviewToFront(dimView)
         guard let c = Self.cssColor(css), h > 0 else {
             guard !dimView.isHidden else { return }
             dimColor = nil
-            if fade { // 웹 막이 흐려지며 닫히는 것과 같이 (CSS ease 0.15초)
-                let a = UIViewPropertyAnimator(duration: 0.15, controlPoint1: CGPoint(x: 0.25, y: 0.1), controlPoint2: CGPoint(x: 0.25, y: 1)) { self.dimView.alpha = 0; self.ctls.values.forEach { $0.cap.alpha = 0 } }
-                a.addCompletion { _ in if self.dimView.alpha == 0 { self.dimView.isHidden = true; self.ctls.values.forEach { $0.cap.isHidden = true } } }
-                a.startAnimation()
-            } else { dimView.isHidden = true; dimView.alpha = 0; ctls.values.forEach { $0.cap.isHidden = true; $0.cap.alpha = 0 } }
+            if fade { startMirror(0) } // 웹 막이 흐려지며 닫히는 것과 같이 (겹친 장도 같이 흐려져요)
+            else { stopMirror(); dimView.isHidden = true; dimView.alpha = 0; dimStack.alpha = 0; stackTarget = 0; ctls.values.forEach { $0.cap.isHidden = true; $0.cap.alpha = 0 } }
             return
         }
-        // 막이 겹치거나 하나 닫혀 진하기만 바뀔 때도 웹 막처럼 0.15초에 걸쳐 바꿔요 (12/8: 한 번에 바뀌어 경계가 보였어요, 125~)
         let shown = !dimView.isHidden && dimView.alpha > 0, was = dimColor
         dimColor = c
-        if shown, let was, !was.isEqual(c) {
+        if let bc = Self.cssColor(base) { // 새 웹: 헤더 막 = 한 장 색 + 겹친 장(dimStack)
+            dimView.backgroundColor = bc
+            let sc = Self.cssColor(stack), t: CGFloat = sc == nil ? 0 : 1
+            if let sc { dimStack.backgroundColor = sc }
+            if !shown || dimView.isHidden { // 막이 처음 뜰 때 이미 겹쳐 있으면 같이 흐려져요
+                if mirrorStack { finishMirror(hide: false) }
+                dimStack.alpha = t
+            } else if t != stackTarget {
+                if t == 1 || fade { startMirror(t, stack: true) } // 웹 두 번째 막의 움직임을 따라가요
+                else { if mirrorStack { stopMirror() }; dimStack.alpha = 0 } // 웹도 한 번에 사라졌어요
+            }
+            stackTarget = t
+            if shown, let was, !was.isEqual(c) { // 컨트롤 위 막은 예전처럼
+                UIViewPropertyAnimator(duration: 0.15, controlPoint1: CGPoint(x: 0.25, y: 0.1), controlPoint2: CGPoint(x: 0.25, y: 1)) {
+                    self.ctls.values.forEach { if !$0.cap.isHidden { $0.cap.backgroundColor = c } }
+                }.startAnimation()
+            }
+        } else if shown, let was, !was.isEqual(c) {
+            // 막이 겹치거나 하나 닫혀 진하기만 바뀔 때도 웹 막처럼 0.15초에 걸쳐 바꿔요 (12/8: 한 번에 바뀌어 경계가 보였어요, 125~)
+            dimStack.alpha = 0; stackTarget = 0
             UIViewPropertyAnimator(duration: 0.15, controlPoint1: CGPoint(x: 0.25, y: 0.1), controlPoint2: CGPoint(x: 0.25, y: 1)) {
                 self.dimView.backgroundColor = c; self.ctls.values.forEach { if !$0.cap.isHidden { $0.cap.backgroundColor = c } }
             }.startAnimation()
-        } else { dimView.backgroundColor = c }
+        } else { dimView.backgroundColor = c; dimStack.alpha = 0; stackTarget = 0 }
         for e in ctls.values { if e.cap.isHidden { e.cap.backgroundColor = c; e.cap.alpha = dimView.isHidden ? 0 : dimView.alpha; e.cap.isHidden = false } else if !(shown && was != nil) { e.cap.backgroundColor = c } }
         dimView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
         dimView.autoresizingMask = [.flexibleWidth]
         if dimView.isHidden || dimView.alpha < 1 { // 닫히며 흐려지는 중에 다시 열려도 다시 진해지게
             if dimView.isHidden { dimView.alpha = 0; dimView.isHidden = false }
-            // 웹 막과 같은 곡선·시간 (CSS fade .15s ease)
-            UIViewPropertyAnimator(duration: 0.15, controlPoint1: CGPoint(x: 0.25, y: 0.1), controlPoint2: CGPoint(x: 0.25, y: 1)) { self.dimView.alpha = 1; self.ctls.values.forEach { $0.cap.alpha = 1 } }.startAnimation()
+            startMirror(1)
         }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -1482,7 +1643,7 @@ final class NativeTopBar: UIView {
 
     func update(_ b: [String: Any]) {
         guard (b["show"] as? Bool) == true else { isHidden = true; lastKey = ""; setDim(nil, 0); return }
-        defer { setDim(b["dim"] as? String, CGFloat((b["dimH"] as? NSNumber)?.doubleValue ?? 0), fade: (b["dimFade"] as? Bool) ?? false) }
+        defer { setDim(b["dim"] as? String, CGFloat((b["dimH"] as? NSNumber)?.doubleValue ?? 0), fade: (b["dimFade"] as? Bool) ?? false, base: b["dimBase"] as? String, stack: b["dimStack"] as? String); if snapHidden { applySnapHidden() } }
         let box = Self.rect(b["box"]) ?? .zero // 탭 묶음이 없는 화면(노트 쓰기 · 본문 고르기)은 유리 버튼만 (48~)
         tabsBox.isHidden = box.width <= 0
         let dark = (b["dark"] as? Bool) ?? false

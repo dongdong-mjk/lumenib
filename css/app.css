@@ -297,7 +297,7 @@ svg { display: block; }
 .pb-tr { margin-left: 30px; font-size: 12px; line-height: 16px; font-weight: 400; color: #767676; } /* 제목 · 화살표 칸 20 · 4 · 역본 단추 안쪽 6 (12/8 피그마 534:8243: 제목과 화살표 칸 사이 간격 없음) */
 .pb-trb, .cite-ui .cite-tr { position: absolute; width: auto; height: 32px; padding: 0 6px; gap: 2px; display: inline-flex; align-items: center; border: 0; border-radius: 8px; background: none; color: #767676; white-space: nowrap; pointer-events: auto; touch-action: none; }
 .pb-trb .pb-tr, .cite-tr .pb-tr { margin: 0; color: transparent; } /* 이름은 종이에 그린 글자가 보이고, 단추는 ⌄만 더해요 */
-.pb-trb:active, .cite-ui .cite-tr:active { background: rgba(17, 17, 17, .16); }
+.pb-trb:active, .pb-trb[data-press], .cite-ui .cite-tr:active { background: rgba(17, 17, 17, .16); }
 .pb-trb[data-pop-open], .cite-ui .cite-tr[data-pop-open] { background: rgba(17, 17, 17, .08); } /* 메뉴가 열려 있는 동안은 hover 8% (12/8 민정님: 눌림 색이 남아 보임) */
 .pb-trb[hidden] { display: none; }
 .pop.pop-left { transform-origin: top left; }
@@ -375,6 +375,12 @@ svg { display: block; }
 .pages { position: relative; }
 .sel-ghost { position: absolute; pointer-events: none; z-index: 20; will-change: transform; }
 .sel-ghost canvas { position: absolute; left: 0; top: 0; }
+/* 올가미 선택 상자 (12/12 민정님: 캔버스로 그려 확대하면 흐리고 깨져 보였어요) — 벡터라 늘 선명 */
+.sel-frame { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 3; --sel-blue: #3d7bff; }
+.sel-frame .sf-box { fill: none; stroke: var(--sel-blue); stroke-width: 1.4; stroke-dasharray: 6 5; }
+.sel-frame .sf-h, .sel-frame .sf-rc { fill: #fff; stroke: var(--sel-blue); stroke-width: 2; }
+.sel-frame .sf-ln { stroke: var(--sel-blue); stroke-width: 1.4; }
+.sel-frame .sf-ic { fill: var(--sel-icon, var(--sel-blue)); }
 .sel-ghost-inner { position: absolute; left: 0; top: 0; width: 726px; transform-origin: 0 0; color: var(--paper-text); }
 .page { position: relative; isolation: isolate; overflow: hidden; -webkit-user-select: none; user-select: none; }
 .page-inner { position: absolute; left: 0; top: 0; width: 726px; transform-origin: 0 0; color: var(--paper-text); }
@@ -593,6 +599,19 @@ button { touch-action: manipulation; }
 .recent-card .meta i { flex: none; width: 3px; height: 3px; border-radius: 50%; background: var(--text-tertiary); }
 .recent-card .meta em { font-style: normal; color: var(--text-secondary); }
 .recent-card.new { box-shadow: 0 0 0 1px var(--text-primary); }
+/* 새 홈 미리보기 (12/12 피그마 홈 다시 설계, 베타 시험): 카드 216×230 · 위 159 미리보기(늘 라이트) · 아래 제목/본문·날짜 */
+.recent-grid.nh { grid-template-columns: repeat(5, 1fr); gap: 16px; }
+.nh-card { height: 230px; border-radius: 16px; background: var(--bg-panel); border: 1px solid var(--border-panel); padding: 0; text-align: left; display: flex; flex-direction: column; min-width: 0; overflow: hidden; transition: box-shadow .3s; }
+.nh-card.new { box-shadow: 0 0 0 1px var(--text-primary); }
+.nh-pv { position: relative; display: block; height: 159px; flex: none; overflow: hidden; background: #fff; border-bottom: 1px solid var(--border-panel); pointer-events: none; }
+.nh-pv > .paper-scroll { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden !important; background: #fff; }
+.nh-pv > .paper-scroll .page { box-shadow: none !important; }
+.recent-grid[hidden] { display: none; }
+.nh-pv .passage-placeholder, .nh-pv .pb-edit, .nh-pv .pb-ref, .nh-pv .pb-trb, .nh-pv .cite-ui { display: none !important; }
+.nh-meta { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px 14px; min-width: 0; }
+.nh-ttl { font-size: 15px; line-height: 22px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nh-sub { font-size: 13px; line-height: 18px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+.nh-sub i { flex: none; width: 3px; height: 3px; border-radius: 50%; background: var(--text-tertiary); }
 /* 큰 화면 (아이패드 프로 13인치 시안 1376×1032) */
 .home.lg .record-card, .home.lg .continue-card { height: 220px; }
 .home.lg .rc-btn, .home.lg .bm-row { top: 164px; }
@@ -613,10 +632,12 @@ button { touch-action: manipulation; }
 .toast.leave { opacity: 0; transform: translate(-50%, 0); transition: opacity .15s; }
 .dim { position: fixed; inset: 0; z-index: 60; background: var(--bg-dim); display: grid; place-items: center; animation: fade .15s ease; }
 @keyframes fade { from { opacity: 0; } }
-/* 모달 (피그마 Modal 844:34962, 12/8): 라운드 24, 여백·간격 16, 제목 20/28. 내용형(.content)은 제목 아래 구분선 */
-.modal { width: 400px; max-width: calc(100vw - 32px); box-sizing: border-box; background: var(--bg-panel); border: 1px solid var(--border-panel); border-radius: 24px; padding: 16px; }
-.modal h3 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; color: var(--text-primary); }
-.modal .desc { margin: 4px 0 16px; font-size: 15px; line-height: 22px; color: var(--text-secondary); }
+/* 모달 (피그마 Modal 844:34962, 12/11 간격 다시): 폭 400, 여백 20, 라운드 24, 그림자 floating.
+   메시지형 = 제목·본문·버튼 사이 20(+버튼 위 4 = 본문→버튼 24), 내용형(.content) = 머리·구분선·내용·버튼 사이 16(+4).
+   제목·본문은 버튼보다 안쪽으로 4 */
+.modal { width: 400px; max-width: calc(100vw - 32px); box-sizing: border-box; background: var(--bg-panel); border: 0; box-shadow: var(--shadow-floating); border-radius: 24px; padding: 20px; }
+.modal h3 { margin: 0; padding: 0 4px; font-size: 20px; line-height: 28px; font-weight: 600; color: var(--text-primary); }
+.modal .desc { margin: 4px 0 0; padding: 0 4px; font-size: 16px; line-height: 24px; font-weight: 400; color: var(--text-body); }
 .modal.content > h3:not(:has(+ .sub)), .modal.content > .sub { padding-bottom: 16px; border-bottom: 1px solid var(--border-card); margin-bottom: 16px; }
 .opt { width: 100%; display: flex; gap: 14px; align-items: center; text-align: left; background: var(--bg-card); border: 1px solid var(--border-card); border-radius: 12px; padding: 14px 16px; margin-bottom: 8px; }
 .opt.on { border-color: var(--text-primary); }
@@ -627,8 +648,9 @@ button { touch-action: manipulation; }
 .opt small { display: block; font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
 .modal .link { font-size: 15px; line-height: 22px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; color: var(--text-primary); min-height: 44px; padding: 0 4px; }
 .modal .link:active { color: var(--text-secondary); }
-.modal-actions { display: flex; gap: 8px; margin-top: 16px; }
-.modal-actions .btn { flex: 1; height: 48px; padding: 0 20px; border-radius: 10px; font-size: 16px; line-height: 24px; } /* 모달 버튼 = L (12/8) */
+.modal-actions { display: flex; gap: 8px; margin-top: 24px; } /* 메시지형: 본문 → 버튼 24 */
+.modal.content .modal-actions, .modal.content .modal-col { margin-top: 20px; } /* 내용형: 내용 → 버튼 16+4 */
+.modal-actions .btn { flex: 1 1 0; min-width: 0; height: 48px; padding: 0 20px; border-radius: 10px; font-size: 16px; line-height: 24px; font-weight: 600; } /* 모달 버튼 = L (12/8) */
 .sheet { width: 420px; }
 .sheet .toggle-row { padding: 14px 4px; font-size: 16px; border-bottom: 1px solid var(--border-panel); }
 .toggle-sub { display: block; font-size: 12px; color: var(--text-secondary); margin-top: 2px; font-weight: 400; }
@@ -692,9 +714,9 @@ button { touch-action: manipulation; }
 .sheet [data-act="logout"] { flex-direction: column; align-items: flex-start; }
 .sheet [data-act="login"] .chev { flex: none; color: var(--icon-secondary, var(--text-secondary)); }
 .modal.login { position: relative; width: 440px; max-height: calc(100dvh - 32px); overflow-y: auto; }
-.consent { margin: 20px 0 0; padding: 0 0 0 18px; font-size: 14px; line-height: 1.55; color: var(--text-secondary); }
+.consent { margin: 16px 0 0; padding: 0 0 0 18px; font-size: 14px; line-height: 1.55; color: var(--text-secondary); }
 .consent li + li { margin-top: 6px; }
-.modal .sub { margin: 4px 0 0; font-size: 15px; line-height: 22px; color: var(--text-secondary); }
+.modal .sub { margin: 4px 0 0; padding: 0 4px; font-size: 15px; line-height: 22px; color: var(--text-secondary); }
 .agree { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; font-size: 16px; font-weight: 600; min-height: 44px; cursor: pointer; }
 /* 체크박스 (피그마 Design System > Checkbox 520:8362): 20×20 r6, 테두리 1.5 icon/secondary, 체크하면 action/primary + 흰 체크, 누르는 동안 36 원 */
 .cbx { appearance: none; -webkit-appearance: none; margin: 0; padding: 0; border: 0; width: 20px; height: 20px; flex: none; position: relative; border-radius: 6px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--icon-secondary); cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
@@ -711,10 +733,11 @@ button { touch-action: manipulation; }
 .cbx:checked::after { opacity: 1; }
 .cbx:disabled { opacity: .4; }
 @media (prefers-reduced-motion: reduce) { .cbx::before { transition: none; } }
-.modal-col { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
-.modal-col .btn, .login .later { width: 100%; border-radius: 10px; }
+.modal-col { display: flex; flex-direction: column; gap: 8px; margin-top: 24px; }
+.modal-col .btn, .login .later { width: 100%; height: 48px; border-radius: 10px; font-size: 16px; line-height: 24px; font-weight: 600; }
+.modal-col .btn-text { padding: 0 16px; background: none; } /* 세로 버튼: 아래는 글자 버튼 (피그마 12/11) */
 .login .later { margin-top: 8px; }
-.login-btns { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; }
+.login-btns { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
 .login-btns .btn { width: 100%; position: relative; gap: 8px; } /* 로고는 글자 바로 앞 (피그마, 11/26) */
 .login-btns .lg { flex: none; width: 20px; height: 20px; background-position: center; background-size: contain; background-repeat: no-repeat; }
 /* 브랜드 규칙: 구글은 'G' 로고, 카카오는 노란 버튼(#FEE500) + 검정 말풍선 (라이트 모드 '포인트 색 없음' 규칙의 예외) */
@@ -1141,7 +1164,6 @@ button.st-row:active { background: var(--bg-hover); }
 .st-legal th { width: 36%; font-weight: 600; color: var(--text-primary); }
 .st-legal-modal { width: 640px; max-height: 80vh; overflow-y: auto; }
 .st-confirm h3 { font-size: 20px; line-height: 28px; }
-.st-confirm .desc { font-size: 15px; line-height: 22px; }
 .st-cancel { background: var(--bg-panel-inset); color: var(--text-primary); }
 
 /* ===== 온보딩 (11/26) ===== */
@@ -1361,7 +1383,7 @@ button.st-row:active { background: var(--bg-hover); }
 /* ---------- 본문 바꾸기 (12/3 피그마 T4.노트 쓰기-본문 바꾸기) ---------- */
 .pb-edit { position: absolute; right: 26.7px; height: 36px; padding: 0 8px; border-radius: 8px; border: 0; background: none; font-size: 13px; line-height: 18px; font-weight: 600; color: #111; pointer-events: auto; } /* 본문마다 제목 줄 오른쪽 (12/4 피그마 A). top은 js가 */
 .pb-edit[hidden], .pb-ref[hidden] { display: none; }
-.pb-edit:active { background: rgba(17, 17, 17, .16); }
+.pb-edit:active, .pb-edit[data-press] { background: rgba(17, 17, 17, .16); }
 .pb-edit[data-pop-open] { background: rgba(17, 17, 17, .08); } /* 메뉴 열린 동안 hover 8% (12/8) */ /* 피그마 Button type=text S (12/8): 바탕 없음, 눌림 16% */
 /* 본문 제목 누르면 성경으로 (인용 제목과 같은 방식): 글자는 아래 본문 제목이 보이고, 단추는 겹쳐서 화살표만 더해요 */
 .pb-ref { position: absolute; left: 20.7px; height: 32px; padding: 0 4px 0 6px; gap: 4px; display: inline-flex; align-items: center; border-radius: 8px; font-size: 16px; font-weight: 600; color: #111; white-space: nowrap; pointer-events: auto; } /* 피그마 Passage Block 제목 Callout(Emphasize) 16/24 (12/8) */
@@ -1497,3 +1519,20 @@ button.cat-chip:active { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--
 .passage-verses.pv-join { border-top-left-radius: 0; border-top-right-radius: 0; padding-top: 2px; }
 .passage-verses.pe-dash.pv-join { border-top: 0; }
 .passage-verses.pe-dash:has(+ .pv-join) { border-bottom: 0; }
+
+/* 앱 밖 웹 막기 (12/11) */
+.ob-webblock .ob-mid { max-width: 440px; gap: 16px; }
+.ob-webblock .ob-mid > .btn { width: 100%; }
+.ob-webblock .wb-note { color: var(--text-secondary, inherit); margin-top: 8px; }
+.ob-webblock .wb-links { display: flex; gap: 20px; justify-content: center; font-size: 14px; }
+.ob-webblock .wb-links a { color: var(--text-secondary, inherit); }
+
+/* 노트 불러오는 중 (12/11) */
+.pull-line { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text-disabled); }
+.pull-line.nl-empty { padding: 80px 0; }
+.pull-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: pull-spin .8s linear infinite; flex: none; }
+@keyframes pull-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pull-spin { animation-duration: 2.4s; } }
+.modal .desc + .opts { margin-top: 20px; } /* 본문 고르기 창: 설명 → 선택지 20 (12/11) */
+/* 헤더 사진 (12/11 시제품): 창이 떠 있는 동안 앱 헤더 대신. 막(z 60) 바로 아래 */
+.bar-snap { position: fixed; left: 0; top: 0; width: 100vw; z-index: 59; pointer-events: none; user-select: none; -webkit-user-select: none; }

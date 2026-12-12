@@ -61,9 +61,30 @@ for (const p of PEN_STYLES) settings.penOpts[p.id] = { ...PEN_OPT_DEFAULT, ...(s
 export const PEN_OPT_FOR = { ball: ['stab'], fountain: ['sharp', 'pressure', 'flat', 'stab'], brush: ['sharp', 'stab'] };
 
 export const tool = { type: 'pen', penColor: 0, penSize: 1, hlColor: 0, hlSize: 1, eraserSize: 1, eraserMode: 'stroke' };
+// 마지막에 쓴 펜·형광펜·지우개 설정(색·굵기)은 앱을 다시 열어도 그대로 (12/12 민정님). 도구 자체는 노트에 들어올 때 늘 펜으로
+const TOOL_KEY = 'lumenib.toolLast';
+try {
+  const t = JSON.parse(localStorage.getItem(TOOL_KEY) || 'null') || {};
+  const ix = (v, arr) => (Number.isInteger(v) && v >= 0 && v < arr.length ? v : null);
+  for (const [k, arr] of [['penColor', PEN_COLORS], ['penSize', PEN_SIZES], ['hlColor', HL_COLORS], ['hlSize', HL_SIZES], ['eraserSize', ERASER_SIZES]]) { const v = ix(t[k], arr); if (v != null) tool[k] = v; }
+  if (t.eraserMode === 'stroke' || t.eraserMode === 'partial') tool.eraserMode = t.eraserMode;
+} catch {}
+export function saveTool() { try { const { type, ...rest } = tool; void type; localStorage.setItem(TOOL_KEY, JSON.stringify(rest)); } catch {} }
 
 // iPadOS 26 이상의 웹 엔진인지 (iPad 앱은 주소창 정보(UA)가 맥처럼 나와서 OS 번호를 못 읽어요. 26에 새로 생긴 CSS 기능으로 가려요)
 export const MODERN_WEBKIT = (() => { try { return CSS.supports('anchor-name: --a'); } catch { return false; } })();
+
+// 메뉴를 여는 종이 위 단추 (12/12 민정님: 본문 편집을 눌렀다 떼면 한 번 깜빡임)
+// 손을 떼는 순간 눌린 색(:active)이 먼저 빠지고, 메뉴가 열려 '열림' 색이 칠해지기까지 몇 화면(약 0.04초) 바탕이 비었어요.
+// 눌린 색을 손 뗀 뒤 클릭이 올 때까지 붙잡아 둬요 (클릭이 안 오면 잠시 뒤 풀어요)
+function holdPress(b) {
+  b.setAttribute('data-press', '');
+  const off = () => { document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', cancel, true); };
+  const up = () => { off(); setTimeout(() => b.removeAttribute('data-press'), 400); };
+  const cancel = () => { off(); b.removeAttribute('data-press'); };
+  document.addEventListener('pointerup', up, true);
+  document.addEventListener('pointercancel', cancel, true);
+}
 
 export class Paper {
   constructor(scrollEl, note, opts = {}) {
@@ -124,6 +145,7 @@ export class Paper {
       if (e.target.closest && e.target.closest('button, .lasso-menu, .cite-ui, input, a')) return;
       const stylus = [...e.touches].some((t) => t.touchType === 'stylus');
       if (stylus) {
+        if (e.type === 'touchstart') this.pencilLanded();
         // 펜슬이 닿으면 방금 손바닥이 만든 '두 손가락 탭'은 되돌리기가 아니에요
         this._lastPencil = performance.now();
         if (this._tap2) this._tap2.ok = false;
@@ -146,6 +168,7 @@ export class Paper {
       }
       if (e.touches.length >= 2) {
         e.preventDefault();
+        if (this._pinchHold) return; // 펜슬을 대는 동안 닿아 있던 손(손바닥)은, 다 뗄 때까지 확대·이동하지 않아요
         const [a, b] = e.touches;
         const cx = (a.clientX + b.clientX) / 2, cy = (a.clientY + b.clientY) / 2;
         const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -154,6 +177,7 @@ export class Paper {
       }
     };
     this._touchEnd = (e) => {
+      if (![...e.touches].some((t) => t.touchType !== 'stylus')) this._pinchHold = false; // 손가락이 다 떨어지면 다시 두 손가락 확대 가능
       if (e.touches.length < 2 && this._pan) this.endPinch();
       if (e.touches.length === 0 && this._tap2) {
         const tp = this._tap2; this._tap2 = null;
@@ -170,7 +194,7 @@ export class Paper {
     this._onScroll = () => {
       this.bgWinCheck();
       if (this.pages?.[0]?.tiles?.some((q) => q.dirty)) this.flushPages(); // 아직 안 그린 조각이 보이면 바로 그려요
-      cancelAnimationFrame(this._sbRaf); this._sbRaf = requestAnimationFrame(() => this.updateBars());
+      // 스크롤 막대는 안 그려요 (12/11 민정님: 확대·축소·이동할 때 막대가 안 보이게)
       if (this.lassoMenu) this.positionLassoMenu(); // 선택 메뉴는 스크롤과 같이 바로 (화면 밖으로 밀려나지 않게)
     };
     scrollEl.addEventListener('scroll', this._onScroll, { passive: true });
@@ -182,6 +206,7 @@ export class Paper {
 
   destroy() {
     this._bounceStop?.(); this._bounceDone = this._bounceStop = null;
+    try { this.hideLassoMenu(); } catch {} // 고른 채로 노트를 나가면 앱이 그린 올가미 메뉴가 홈 화면에 남았어요 (12/12)
     if (this.nativeCanvas) window.webkit.messageHandlers.lumenibCanvas.postMessage({ action: 'noteClear' });
     this._ro.disconnect();
     cancelAnimationFrame(this._flushRaf);
@@ -194,6 +219,19 @@ export class Paper {
     this.scrollEl.removeEventListener('touchcancel', this._touchEnd);
   }
 
+  // 펜슬이 종이에 닿은 순간 (12/11 민정님: 쓰려고 하면 종이가 계속 움직이거나 확대·축소됐어요)
+  // - 확대 끝에서 돌아오는 중(고무줄)이면 그 자리에서 바로 끝내요
+  // - 두 손가락 확대·이동이 진행 중이면 그건 펜슬을 쥔 손(손바닥)이 만든 거예요. 펜슬과 두 손가락을 같이 쓸 수는 없으니, 시작 전 모습으로 되돌려요
+  pencilLanded() {
+    this._bounceDone?.();
+    this._pinchHold = true;
+    const p = this._pan;
+    if (!p) return;
+    this._pan = null;
+    p.lx = p.cx; p.ly = p.cy;
+    this.applyPinch(p, 1);
+    this.finishPinch(p);
+  }
   // ---------- 확대 · 축소 ----------
   // 손가락을 움직이는 동안은 CSS로만 키웠다가, 손을 떼면 그 배율로 다시 선명하게 그려요
   // 최대 배율: 앱이 글씨를 그리면(벡터라 크게 키워도 선명) 6배, 웹만이면 3배 (웹 캔버스는 크게 키우면 흐려져요)
@@ -222,37 +260,122 @@ export class Paper {
   applyPinch(p, z) {
     const cx = p.lx ?? p.cx, cy = p.ly ?? p.cy;
     p.z = z;
-    if (!this.nativeZoom) this.pagesEl.style.transform = `translate(${cx - p.cx}px, ${cy - p.cy}px) scale(${z})`;
+    // 오므리는 동안(시작 때보다 작아질 때)은 웹이 직접 줄여요 (12/12 민정님: 축소하는 도중 본문·인용·줄이 안 보이는 곳이 있음).
+    // 앱이 종이 칸을 사진처럼 줄이면, 웹이 그려 둔 '보이던 부분' 밖은 비어 있어서 화면 안으로 들어오면 빈 곳이 돼요.
+    // 웹이 줄이면 들어오는 곳을 웹이 새로 그려요. 키우는 동안은 그대로 앱이 (빠르게) 키워요. 배율 1에서 두 방식이 같아서 바꿔 탈 때 튀지 않아요
+    const css = !this.nativeZoom || (z < 1 && !!window.__lumenibPinch2);
+    p.css = this.nativeZoom && css;
+    if (css) {
+      if (this.nativeZoom && !p.origin) {
+        p.origin = true; // will-change는 안 붙여요: 붙이면 웹킷이 종이를 따로 층으로 올려 앱 글씨 판을 덮어요 (12/12 시뮬레이터)
+        const pr = this.pagesEl.getBoundingClientRect();
+        this.pagesEl.style.transformOrigin = `${p.cx - pr.left}px ${p.cy - pr.top}px`;
+        this.pinchBgLo(p);
+      }
+      this.pagesEl.style.transform = `translate(${cx - p.cx}px, ${cy - p.cy}px) scale(${z})`;
+    } else if (p.origin) this.pagesEl.style.transform = '';
     if (this.nativeCanvas) {
       // 앱 글씨 판도 같은 변환으로 (기준점 = 종이 묶음 안 기준점, 종이 스크롤 안쪽 좌표)
       if (!p.org) { const pr = this.pagesEl.getBoundingClientRect(), sr = this.scrollEl.getBoundingClientRect(); p.org = [pr.left - sr.left + this.scrollEl.scrollLeft + (p.cx - pr.left), pr.top - sr.top + this.scrollEl.scrollTop + (p.cy - pr.top)]; }
-      this.nativePinch([p.org[0], p.org[1], cx - p.cx, cy - p.cy, z]);
+      const t = [p.org[0], p.org[1], cx - p.cx, cy - p.cy, z];
+      if (p.css) {
+        // 웹이 종이를 줄일 땐 웹 화면이 그 모습을 실제로 내보낸 다음 화면에 앱 글씨 판을 같은 변환으로 (12/12 민정님: 축소 중 본문·인용과 글씨가 따로 움직임).
+        // 바로 보내면 앱 판이 먼저 움직이고 웹 종이는 한두 화면 늦게 따라와서 어긋나 보였어요 (시뮬레이터 영상: 웹이 2화면 늦음)
+        const seq = p.seq = (p.seq || 0) + 1;
+        p.pend = t;
+        const send = () => { if (p.done || (p.sent || 0) >= seq) return; p.sent = seq; if (seq === p.seq) p.pend = null; this.nativePinch(t, true); };
+        const inRaf = p.inRaf; // 돌아가는 움직임(화면 갱신 안)에서 부른 건 한 화면만 기다려요
+        requestAnimationFrame(() => (inRaf ? send() : requestAnimationFrame(send)));
+      } else {
+        p.seq = (p.seq || 0) + 1; p.sent = p.seq; p.pend = null; // 앱이 종이 칸째로 줄일 땐 바로 (웹·글씨가 한 층이라 늦을 일이 없어요)
+        this.nativePinch(t, false);
+      }
     }
   }
   endPinch() {
     const p = this._pan; this._pan = null;
     if (!p) return;
     const z0 = this.zoom, want = Math.min(this.maxZoom(), Math.max(1, z0 * p.z)) / z0;
-    if (Math.abs(want - p.z) < 0.003) return this.finishPinch(p);
+    // 손 뗀 자리가 새 배율에서 스크롤할 수 없는 곳(종이 끝 밖)이면, 내려앉을 때 종이가 그 범위 안으로 한 번에 튀었어요 (12/12 민정님: 축소하면 화면이 튐).
+    // 배율처럼 자리도 짧게 움직여 범위 안에서 내려앉아요
+    const lx0 = p.lx ?? p.cx, ly0 = p.ly ?? p.cy, [ex, ey] = this.landShift(p, z0 * want);
+    if (Math.abs(want - p.z) < 0.003 && Math.abs(ex) < 0.5 && Math.abs(ey) < 0.5) return this.finishPinch(p);
     // 고무줄 구간이면 손 뗀 모습에서 한계 배율까지 짧게 줄어들며 돌아와요 (끝나면 그 배율로 다시 선명하게)
     const from = p.z, t0 = performance.now(), dur = 240;
     let raf = 0;
-    const done = () => { cancelAnimationFrame(raf); this._bounceDone = this._bounceStop = null; this.applyPinch(p, want); this.finishPinch(p); };
+    const done = () => { cancelAnimationFrame(raf); this._bounceDone = this._bounceStop = null; p.lx = lx0 + ex; p.ly = ly0 + ey; this.applyPinch(p, want); this.finishPinch(p); };
     this._bounceDone = done; this._bounceStop = () => cancelAnimationFrame(raf);
     const step = () => {
       const k = Math.min(1, (performance.now() - t0) / dur);
       if (k >= 1) return done();
       const e = 1 - Math.pow(1 - k, 3);
-      this.applyPinch(p, from + (want - from) * e);
+      p.lx = lx0 + ex * e; p.ly = ly0 + ey * e;
+      p.inRaf = true; this.applyPinch(p, from + (want - from) * e); p.inRaf = false;
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     setTimeout(() => { if (this._bounceDone === done) done(); }, dur + 150); // 화면 그리기가 멈춰 있어도(가려진 창) 꼭 끝나게
   }
+  // 배율 z1로 내려앉을 때 스크롤 범위에 막혀 종이가 움직일 만큼 (화면 px, 손가락 이동 쪽 부호). finishPinch와 같은 계산을 미리 해요
+  landShift(p, z1) {
+    const el = this.scrollEl, z0 = this.zoom, cw = el.clientWidth, ch = el.clientHeight;
+    const cs = getComputedStyle(el), pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0, pt = parseFloat(cs.paddingTop) || 0, pb = parseFloat(cs.paddingBottom) || 0;
+    const w1 = Math.round(Math.max(320, Math.min(cw - 40, 1100)) * z1);
+    const ol1 = pl + Math.max(0, (cw - pl - pr - w1) / 2), ot1 = this.pagesEl.offsetTop;
+    const h1 = this.pagesEl.offsetHeight * z1 / z0;
+    const maxX = z1 > 1.001 ? Math.max(0, pl + w1 + pr - cw) : 0, maxY = Math.max(0, pt + h1 + pb - ch);
+    const offL = this.pagesEl.offsetLeft, offT = this.pagesEl.offsetTop;
+    const contentX = (p.sl + p.ox - offL) / z0, contentY = (p.st + p.oy - offT) / z0;
+    const dx = (p.lx ?? p.cx) - p.cx, dy = (p.ly ?? p.cy) - p.cy;
+    const sx = contentX * z1 + ol1 - p.ox - dx, sy = contentY * z1 + ot1 - p.oy - dy;
+    const cl = (v, m) => Math.max(0, Math.min(m, v));
+    return [sx - cl(sx, maxX), sy - cl(sy, maxY)];
+  }
+  // 오므리는 동안(웹이 종이를 줄일 때) 화면에 새로 들어오는 곳의 종이 줄 (12/12 영상): 줄 캔버스는 화면 둘레만 선명하게 그려 둬서
+  // 많이 줄이면 줄이 중간에서 끊겨 보였어요. 줄일 수 있는 만큼 넓은 곳을 낮은 화질로 한 장 더 밑에 깔고, 끝나면 치워요
+  pinchBgLo(p) {
+    const page = this.pages?.[0];
+    if (!page || page._bgLo || !this.scale) return;
+    const zMin = Math.max(0.05, 0.7 / this.zoom);
+    const r = this.scrollEl.getBoundingClientRect(), pr = page.el.getBoundingClientRect();
+    const cx = p.cx - pr.left, cy = p.cy - pr.top, H = page.el.offsetHeight, W = page._w || page.el.offsetWidth;
+    const hw = Math.max(p.cx - r.left, r.right - p.cx) / zMin, hh = Math.max(p.cy - r.top, r.bottom - p.cy) / zMin;
+    const x0 = Math.max(0, Math.floor(cx - hw)), x1 = Math.min(W, Math.ceil(cx + hw)), y0 = Math.max(0, Math.floor(cy - hh)), y1 = Math.min(H, Math.ceil(cy + hh));
+    if (x1 - x0 < 1 || y1 - y0 < 1) return;
+    const d = Math.min(Math.min(window.devicePixelRatio || 1, 2), Math.sqrt(BG_WIN_PX / ((x1 - x0) * (y1 - y0))));
+    const c = document.createElement('canvas');
+    c.className = 'bg bg-lo';
+    c.width = Math.max(1, Math.round((x1 - x0) * d)); c.height = Math.max(1, Math.round((y1 - y0) * d));
+    c.style.left = x0 + 'px'; c.style.top = y0 + 'px'; c.style.width = (x1 - x0) + 'px'; c.style.height = (y1 - y0) + 'px';
+    const ctx = c.getContext('2d'), k = d * this.scale, sc = this.scale;
+    const px = (v) => Math.round(v * k - x0 * d), py = (v) => Math.round((v * sc - y0) * d);
+    const u0 = y0 / sc, u1 = y1 / sc, end = Math.min(u1, this.sheetH - 12);
+    const from = (start, step) => (u0 <= start ? start : start + Math.ceil((u0 - start) / step) * step);
+    const type = this.note.paper || 'lined';
+    if (type === 'lined') {
+      ctx.fillStyle = '#e4e4e4';
+      const lw = Math.max(1, Math.round(d * 0.9)), ly = page.linesTop + LINE;
+      for (let y = from(ly, LINE); y < end; y += LINE) ctx.fillRect(px(MARGIN), py(y), px(PAGE_W - MARGIN) - px(MARGIN), lw);
+    } else if (type === 'grid') {
+      ctx.fillStyle = '#e8e8e8';
+      const lw = Math.max(1, Math.round(d * 0.8));
+      for (let y = from(24, 24); y < u1; y += 24) ctx.fillRect(0, py(y), c.width, lw);
+      for (let x = 24; x < PAGE_W; x += 24) ctx.fillRect(px(x), 0, lw, c.height);
+    } else if (type === 'dot') {
+      ctx.fillStyle = '#c4c4c4';
+      const rr = Math.max(1, 1.1 * k);
+      for (let y = from(24, 24); y < u1; y += 24) for (let x = 24; x < PAGE_W; x += 24) { ctx.beginPath(); ctx.arc(px(x), py(y), rr, 0, 7); ctx.fill(); }
+    }
+    page.el.insertBefore(c, page.el.firstChild); // 맨 밑: 선명한 줄 조각이 있는 곳은 그게 위에 보여요
+    page._bgLo = c;
+  }
   finishPinch(p) {
     const el = this.scrollEl;
     this.pagesEl.style.transform = ''; this.pagesEl.style.transformOrigin = ''; this.pagesEl.style.willChange = '';
-    this.nativePinch(null);
+    // 끝 소식도 이 확대가 마지막에 쓰던 방식으로: 웹이 줄이다 뗐는데 1로 보내면 앱이 글씨 판 변환을 바로 풀어서, 새 자리가 오기 전 몇 화면 동안 옛 배율 큰 글씨가 보였어요 (12/12 영상)
+    p.done = true;
+    if (p.pend) this.nativePinch(p.pend, p.css); // 아직 못 보낸 마지막 모습: 새 자리가 올 때까지 글씨 판이 이 모습으로 있어요
+    this.nativePinch(null, p.css);
     const z0 = this.zoom, z1 = Math.min(this.maxZoom(), Math.max(1, z0 * p.z));
     // 손가락 가운데 있던 종이 위치가 그대로 그 자리에 오게
     const offL = this.pagesEl.offsetLeft, offT = this.pagesEl.offsetTop;
@@ -263,6 +386,8 @@ export class Paper {
     this.layout();
     el.scrollLeft = contentX * z1 + this.pagesEl.offsetLeft - p.ox - dx;
     el.scrollTop = contentY * z1 + this.pagesEl.offsetTop - p.oy - dy;
+    const lo = this.pages?.[0]?._bgLo;
+    if (lo) { lo.remove(); this.pages[0]._bgLo = null; lo.width = lo.height = 1; } // 새 배율 줄을 다 그린 뒤에 치워요 (같은 화면 갱신)
   }
 
   setFingerDraw(on) {
@@ -422,8 +547,8 @@ export class Paper {
         b.textContent = '본문 편집';
         b.dataset.i = i;
         b.style.top = (top + 12 - 18) + 'px'; // 제목 줄(16/24) 가운데에 (높이 36)
-        b.addEventListener('pointerdown', (e) => e.stopPropagation());
-        b.addEventListener('click', () => this.onPassageEdit(i, b, cnt));
+        b.addEventListener('pointerdown', (e) => { e.stopPropagation(); holdPress(b); });
+        b.addEventListener('click', () => { this.onPassageEdit(i, b, cnt); b.removeAttribute('data-press'); });
         if (this.passageEditing) b.hidden = true;
         page.ui.appendChild(b);
       }
@@ -436,8 +561,8 @@ export class Paper {
         t.innerHTML = trBtnHTML(p);
         t.style.left = (box.offsetLeft + lab.offsetLeft - 6) + 'px';
         t.style.top = (top - 4) + 'px';
-        t.addEventListener('pointerdown', (e) => e.stopPropagation());
-        t.addEventListener('click', () => this.onBlockTr({ kind: 'passage', i, n: cnt }, t));
+        t.addEventListener('pointerdown', (e) => { e.stopPropagation(); holdPress(t); });
+        t.addEventListener('click', () => { this.onBlockTr({ kind: 'passage', i, n: cnt }, t); t.removeAttribute('data-press'); });
         if (this.passageEditing) t.hidden = true;
         page.ui.appendChild(t);
       }
@@ -1205,9 +1330,10 @@ export class Paper {
     window.webkit.messageHandlers.lumenibCanvas.postMessage({ action: 'noteLayout', scale: this.scale, area: [r.left, r.top, r.width, r.height], count: this.pages.length,
       pages: this.pages.map((p, i) => (p ? [i, ...this.nativeRect(p)] : null)).filter(Boolean) });
   }
-  nativePinch(t) {
+  nativePinch(t, css = false) {
     if (!this.nativeCanvas) return;
-    window.webkit.messageHandlers.lumenibCanvas.postMessage({ action: 'notePinch', t, sv: this.nativeZoom ? 1 : 0 });
+    // css는 이 확대(p)에서 받아요: 손 뗀 뒤 돌아가는 동안엔 this._pan이 비어서 1로 보내, 앱이 종이 칸을 한 번 더 줄였어요 (12/12 영상: 뗄 때 큰 글씨)
+    window.webkit.messageHandlers.lumenibCanvas.postMessage({ action: 'notePinch', t, sv: this.nativeZoom ? (css ? 2 : 1) : 0 }); // 2: 웹이 종이를 줄이고 앱은 글씨 판만 (앱 136~)
   }
   // 같은 프레임 안의 여러 번 다시 그리기를 한 번으로 모아요
   drawPageSoon(page, rect = null) {
@@ -1240,6 +1366,7 @@ export class Paper {
 
   // 쓰는 중 판(live)은 큰 캔버스라 통째로 지우면 무거워요. 지난번에 그린 상자만 알면 그만큼만 지워요 (지우개·올가미가 버벅이던 것, 11/23)
   clearLive(page) {
+    this.hideSelFrame(page);
     const lb = page._liveBox;
     if (lb === 'clean') return;
     for (const t of page.tiles) {
@@ -1409,10 +1536,10 @@ export class Paper {
         } else if (cur.kind === 'rotate') {
           let a = Math.atan2(y - cur.c[1], x - cur.c[0]) - cur.a0;
           a = Math.atan2(Math.sin(a), Math.cos(a));
-          // 0°·90°·180°·270° 근처(5° 안)에서는 딱 맞춰요
-          const q90 = Math.round(a / (Math.PI / 2)) * (Math.PI / 2);
-          if (Math.abs(a - q90) < 5 * Math.PI / 180) a = q90;
-          cur.ang = a;
+          // 1°씩 자유롭게 돌아요. 0°·90°·180°·270° 근처(3.5° 안)에서만 살짝 붙고, 붙은 뒤엔 6° 넘게 벗어나야 떨어져요 (12/12 민정님: 굿노트처럼 세밀하게)
+          const D = Math.PI / 180, q90 = Math.round(a / (Math.PI / 2)) * (Math.PI / 2), off = Math.abs(a - q90);
+          cur.snap = cur.snap != null && Math.abs(a - cur.snap) < 6 * D ? cur.snap : off < 3.5 * D ? q90 : null;
+          cur.ang = cur.snap != null ? cur.snap : Math.round(a / D) * D;
         } else if (cur.kind === 'scale') {
           const h = cur.h, clamp = (v) => Math.max(0.2, Math.min(5, v));
           const fx = h.dx ? clamp((x - h.ax) / (h.x - h.ax)) : 1;
@@ -1783,22 +1910,20 @@ export class Paper {
         for (const s of sel.set) if (s.tool !== 'hl') drawStroke(ctx, s);
       }
       ctx.restore();
-      // 상자는 배율만큼 커지되, 선 굵기와 손잡이 크기는 화면 기준으로 일정하게
-      ctx.setLineDash([6 * u, 5 * u]); ctx.strokeStyle = '#3d7bff'; ctx.lineWidth = 1.4 * u; ctx.strokeRect(nb[0], nb[1], nb[2] - nb[0], nb[3] - nb[1]); // 고른 뒤엔 사각형 (11/23 결정)
-      ctx.setLineDash([]); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#3d7bff'; ctx.lineWidth = 2 * u;
-      if (!sel.cites?.size) {
-        if (!rt) for (const q of selHandles(nb)) { ctx.beginPath(); ctx.arc(q.x, q.y, (q.dx && q.dy ? 7 : 6) * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-        // 회전 손잡이: 상자 위 가운데, 가는 선으로 이어진 동그라미 안에 둥근 화살표
-        const rh = rotHandle(nb, this.scale), mx = (nb[0] + nb[2]) / 2;
-        ctx.lineWidth = 1.4 * u; ctx.beginPath(); ctx.moveTo(mx, nb[1]); ctx.lineTo(rh.x, rh.y + 11 * u); ctx.stroke();
-        ctx.lineWidth = 2 * u; ctx.beginPath(); ctx.arc(rh.x, rh.y, 11 * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.lineWidth = 1.6 * u; ctx.beginPath(); ctx.arc(rh.x, rh.y, 5 * u, -Math.PI * 0.9, Math.PI * 0.5); ctx.stroke();
-        const ex = rh.x + 5 * u * Math.cos(Math.PI * 0.5), ey = rh.y + 5 * u * Math.sin(Math.PI * 0.5);
-        ctx.beginPath(); ctx.moveTo(ex - 3.2 * u, ey - 1.6 * u); ctx.lineTo(ex, ey); ctx.lineTo(ex - 0.6 * u, ey - 3.6 * u); ctx.stroke();
-      }
       ctx.restore();
     }, null);
+    // 상자·손잡이는 캔버스가 아니라 벡터(SVG)로: 확대하면 캔버스 화질이 낮아져 흐리고 깨져 보였어요 (12/12 민정님)
+    this.showSelFrame(page, nb, { dx, dy, rt, handles: !rt && !sel.cites?.size, rot: !sel.cites?.size });
   }
+  // 선택 상자 (화면 px 기준 굵기·크기 일정). nb = 종이 단위 상자
+  showSelFrame(page, nb, o = {}) {
+    let e = page._selSvg;
+    if (!e) { e = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); e.setAttribute('class', 'sel-frame'); e.setAttribute('aria-hidden', 'true'); page._selSvg = e; }
+    if (e.parentNode !== page.el) page.el.appendChild(e);
+    e.innerHTML = selFrameSvg(nb, this.scale, o);
+    e.style.display = '';
+  }
+  hideSelFrame(page) { if (page?._selSvg) page._selSvg.style.display = 'none'; }
 
   // 올가미로 옮기는 동안: 고른 글씨·인용을 한 번만 따로 그린 판을 만들어 통째로 옮겨요.
   // 매번 다시 그리면 무거워서 펜슬 입력이 밀리고, 장 밖으로 나가면 안 보였어요 (11/22)
@@ -1832,7 +1957,10 @@ export class Paper {
         for (const q of sel.set) if (q.tool === 'hl') drawStroke(ctx, q);
         for (const q of sel.set) if (q.tool !== 'hl') drawStroke(ctx, q);
       }
-      if (withBox && !k.noFrame) { const b = sel.box, u = 1 / this.scale; ctx.setLineDash([6 * u, 5 * u]); ctx.strokeStyle = '#3d7bff'; ctx.lineWidth = 1.4 * u; ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); }
+      if (withBox && !k.noFrame) { // 옮기는 동안 상자도 벡터로 같이 (12/12)
+        const f = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); f.setAttribute('class', 'sel-frame');
+        f.innerHTML = selFrameSvg(sel.box, this.scale, {}); g.appendChild(f);
+      }
       this.pagesEl.appendChild(g);
       this.clearLive(page); // 원래 자리의 선택 그림은 지워요
       k.ghost = g; k.ghostCv = cv; k.ghostOrg = [gx, gy];
@@ -1932,13 +2060,9 @@ export class Paper {
     const b = this.selection.box, ox = k.h.ax, oy = k.h.ay;
     const nb = [ox + (b[0] - ox) * k.kx, oy + (b[1] - oy) * k.ky, ox + (b[2] - ox) * k.kx, oy + (b[3] - oy) * k.ky];
     const u = 1 / s, m = 12 * u;
-    this.liveDraw(page, (ctx) => {
-      ctx.save();
-      ctx.setLineDash([6 * u, 5 * u]); ctx.strokeStyle = '#3d7bff'; ctx.lineWidth = 1.4 * u; ctx.strokeRect(nb[0], nb[1], nb[2] - nb[0], nb[3] - nb[1]);
-      ctx.setLineDash([]); ctx.fillStyle = '#fff'; ctx.lineWidth = 2 * u;
-      for (const q of selHandles(nb)) { ctx.beginPath(); ctx.arc(q.x, q.y, (q.dx && q.dy ? 7 : 6) * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-      ctx.restore();
-    }, [Math.min(nb[0], nb[2]) - m, Math.min(nb[1], nb[3]) - m, Math.max(nb[0], nb[2]) + m, Math.max(nb[1], nb[3]) + m]);
+    this.clearLive(page);
+    this.showSelFrame(page, [Math.min(nb[0], nb[2]), Math.min(nb[1], nb[3]), Math.max(nb[0], nb[2]), Math.max(nb[1], nb[3])], { handles: true });
+    void u; void m;
   }
 
   // 올가미로 옮기기·크기·돌리기 (12/7): 새 앱은 고른 글씨 층을 앱 판 안 제자리에서 같이 움직여요 (형광펜 곱하기가 그대로).
@@ -3545,6 +3669,21 @@ function bbox(strokes) {
 }
 // 선택 상자 손잡이: 위치(x,y), 늘리는 방향(dx,dy), 고정되는 반대쪽 점(ax,ay)
 // 회전 손잡이 자리: 선택 상자 위 가운데에서 화면 기준 28px 위
+// 회전 손잡이 아이콘 (피그마 Icon 'refresh', 24×24)
+const ICON_REFRESH = 'M20.2148 9.63818C20.7042 9.55202 21.1705 9.87923 21.2568 10.3687C21.5593 12.0849 21.3789 13.8495 20.7382 15.4653L20.6035 15.7866C19.9015 17.3816 18.771 18.7483 17.3408 19.7358L17.0507 19.9282C15.4828 20.927 13.6535 21.4385 11.7949 21.3979C10.0422 21.3597 8.3377 20.8315 6.87203 19.8774L5.86617 20.8843C5.36225 21.3882 4.50014 21.0314 4.49996 20.3188V17.0503C4.49996 16.6085 4.85805 16.2506 5.29976 16.2505H8.56832C9.28096 16.2505 9.63843 17.1117 9.13473 17.6157L8.18062 18.5688C9.28908 19.2134 10.5452 19.571 11.8339 19.5991C13.3364 19.6319 14.8154 19.218 16.083 18.4106L16.3183 18.2544C17.4747 17.456 18.3885 16.3506 18.956 15.061C19.5612 13.6855 19.7451 12.1611 19.4843 10.6812C19.398 10.1917 19.7254 9.72455 20.2148 9.63818ZM12.205 2.60303C13.9574 2.64127 15.6614 3.1688 17.1269 4.12256L18.1347 3.11572C18.6387 2.61195 19.4999 2.96854 19.5 3.68115V6.94971C19.5 7.39148 19.1419 7.74943 18.7002 7.74951H15.4316C14.7189 7.74951 14.3622 6.88825 14.8662 6.38428L15.8193 5.43018C14.711 4.78582 13.4546 4.43001 12.166 4.40186L11.8847 4.40088C10.4794 4.42218 9.10544 4.83331 7.91695 5.59033L7.6816 5.74658C6.52524 6.5451 5.61136 7.65031 5.04391 8.93994L4.93551 9.19971C4.41767 10.506 4.271 11.9324 4.51558 13.3198C4.60167 13.8092 4.2745 14.2765 3.78512 14.3628C3.29587 14.4489 2.82959 14.1215 2.74312 13.6323C2.44057 11.9161 2.62104 10.1515 3.26168 8.53564L3.39644 8.21436C4.09837 6.61932 5.22885 5.25271 6.65914 4.26514L6.94918 4.07275C8.41928 3.1362 10.119 2.62842 11.8574 2.60205L12.205 2.60303Z';
+// 선택 상자 SVG (화면 px). 굵기·손잡이 크기는 배율과 상관없이 일정, 벡터라 확대해도 선명해요
+function selFrameSvg(nb, s, { dx = 0, dy = 0, rt = null, handles = true, rot = false } = {}) {
+  const X = (v) => +(v * s).toFixed(2), x0 = X(nb[0]), y0 = X(nb[1]), x1 = X(nb[2]), y1 = X(nb[3]);
+  let out = `<rect class="sf-box" x="${x0}" y="${y0}" width="${Math.max(0, x1 - x0)}" height="${Math.max(0, y1 - y0)}"/>`;
+  if (handles) for (const q of selHandles(nb)) out += `<circle class="sf-h" cx="${X(q.x)}" cy="${X(q.y)}" r="${q.dx && q.dy ? 7 : 6}"/>`;
+  if (rot) {
+    const rh = rotHandle(nb, s), hx = X(rh.x), hy = X(rh.y);
+    out += `<line class="sf-ln" x1="${X((nb[0] + nb[2]) / 2)}" y1="${y0}" x2="${hx}" y2="${hy + 12}"/><circle class="sf-rc" cx="${hx}" cy="${hy}" r="12"/>`;
+    out += `<path class="sf-ic" d="${ICON_REFRESH}" transform="translate(${hx - 8} ${hy - 8}) scale(${16 / 24})"/>`;
+  }
+  const t = [dx || dy ? `translate(${X(dx)} ${X(dy)})` : '', rt ? `rotate(${(rt.ang * 180 / Math.PI).toFixed(3)} ${X(rt.c[0])} ${X(rt.c[1])})` : ''].join(' ').trim();
+  return t ? `<g transform="${t}">${out}</g>` : out;
+}
 function rotHandle(b, scale) { return { x: (b[0] + b[2]) / 2, y: b[1] - 28 / scale }; }
 function selHandles(b) {
   const mx = (b[0] + b[2]) / 2, my = (b[1] + b[3]) / 2, out = [];

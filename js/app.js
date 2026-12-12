@@ -3,14 +3,14 @@
 import { icon, esc, toast, toastAction, copyText, firstCho, todayISO, fmtFull, fmtShort, fmtMD, fmtHomeTitle } from './util.js';
 import * as B from './bible.js';
 import * as S from './store.js';
-import { Paper, tool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE, MODERN_WEBKIT, PEN_TRIM, penTrim, STAB_MODES, stabMode } from './ink.js';
+import { Paper, tool, saveTool, snapForNative, SIZE_RANGE, SIZE_DEFAULT, PEN_STYLES, PEN_OPT_DEFAULT, PEN_OPT_FOR, penSamplePath, PEN_COLORS, HL_COLORS, PEN_SIZES, HL_SIZES, ERASER_SIZES, PEN_PALETTE, HL_PALETTE, MODERN_WEBKIT, PEN_TRIM, penTrim, STAB_MODES, stabMode } from './ink.js';
 import { BiblePanel, trBase, trCmp, trChipHTML, trMenuItems, pickTr, verseBodyHTML, nextVerseSel, absV, relV } from './biblepanel.js';
 // 역본 메뉴 (12/8): 웹 메뉴로 띄워요 (기본 역본 · 대조 역본 머리글과 부제가 있어서). 고르면 onDone()
 function openTrMenu(anchor, onDone) { openMenu(anchor, trMenuItems(), (id) => { if (pickTr(id)) { track('tr_' + id.replace(':', '_')); onDone(); } }); }
 import { screen as trackScreen, track, tag, isTracking, trackingPref, setTrackingPref } from './analytics.js';
 import * as L from './legal.js';
 import * as C from './cloud.js';
-import { MIN_APP_BUILD, FEATURE_MIN_BUILD, LATEST_APP_BUILD, MEMBERSHIP, FREE_LIMIT_ENABLED, FREE_NOTES, LAUNCH_DATE, TESTER_FREE_UNTIL, TESTER_MIN_NOTES } from './config.js';
+import { MIN_APP_BUILD, FEATURE_MIN_BUILD, LATEST_APP_BUILD, MEMBERSHIP, FREE_LIMIT_ENABLED, FREE_NOTES, WEB_BLOCK_ENABLED, APP_STORE_URL, LAUNCH_DATE, TESTER_FREE_UNTIL, TESTER_MIN_NOTES } from './config.js';
 import * as M from './membership.js';
 
 const app = document.getElementById('app');
@@ -149,6 +149,38 @@ function stackDim(css, n) {
   const [r, g, b, a = 1] = m[1].split(',').map((x) => parseFloat(x));
   return `rgba(${r}, ${g}, ${b}, ${+(1 - Math.pow(1 - a, n)).toFixed(3)})`;
 }
+// 헤더 사진 방식 (12/11 시제품, 앱이 __lumenibBarSnap을 줄 때만): 창이 뜨면 앱이 헤더 줄을 사진으로 찍어 주고, 웹이 그 사진을 깔면 앱 헤더를 숨겨요.
+// 그러면 어두운 막이 웹 한 장뿐이라 헤더와 내용 사이 경계·시간 차가 생길 수 없어요. 창이 다 닫히면 앱 헤더를 다시 보이고 사진을 치워요.
+// 바꿔치기는 막이 없을 때(밝을 때) 일어나는데, 사진이 화면 그대로라 티가 안 나요
+const barSnap = { state: 'off', img: null };
+// 12/12 민정님: 사진이 깔린 동안 iPad 헤더 버튼 움직임(리퀴드 글래스)이 멈춰서 기본은 꺼요 → 예전처럼 살아 있는 앱 헤더.
+// 시험하려면 localStorage lumenib.barSnapTry=1
+const barSnapOn = () => !!window.__lumenibBarSnap && nativeTop && barSnap.state !== 'fail' && localStorage.getItem('lumenib.barSnapTry') === '1'; // fail: 사진이 안 오면 이번 창은 예전 방식
+function postBarSnap(mode, h) { window.webkit.messageHandlers.lumenibNative.postMessage({ action: 'barSnap', mode, h }); }
+const unpre = () => overlay.querySelectorAll('.dim.pre').forEach((d) => d.classList.remove('pre'));
+window.lumenibBarSnap = (url, h) => {
+  if (barSnap.state !== 'taking') return;
+  const img = barSnap.img || document.createElement('img');
+  img.className = 'bar-snap'; img.alt = ''; img.style.height = h + 'px';
+  img.onload = () => requestAnimationFrame(() => requestAnimationFrame(() => { // 사진이 화면에 나온 뒤에 앱 헤더를 숨기고 막을 흐리기 시작
+    if (barSnap.state !== 'taking') return;
+    barSnap.state = 'on'; postBarSnap('hide');
+    requestAnimationFrame(unpre);
+  }));
+  img.src = url;
+  if (!img.parentNode) document.body.appendChild(img);
+  barSnap.img = img;
+};
+function barSnapRestore() {
+  if (barSnap.state === 'off') return;
+  if (barSnap.state === 'fail') { barSnap.state = 'off'; return; }
+  barSnap.state = 'off';
+  postBarSnap('show');
+  const img = barSnap.img; barSnap.img = null;
+  if (img) setTimeout(() => { if (barSnap.state === 'off') img.remove(); else barSnap.img = img; }, 120); // 앱 헤더가 다시 그려진 뒤에 치워요
+}
+if (window.__lumenibBarSnap && nativeTop) postBarSnap('show'); // 페이지를 새로 불러왔을 때 앱 헤더가 숨겨진 채 남지 않게
+if (typeof MutationObserver !== 'undefined') new MutationObserver(() => { if (barSnap.state !== 'off' && !overlay.querySelector('.dim:not(.clear)')) barSnapRestore(); }).observe(overlay, { childList: true });
 function sendTopBar() {
   const nav = app.querySelector('.home-nav'), tabs = nav?.querySelector('.home-tabs');
   const gear = nav?.querySelector('[data-act="settings"]');
@@ -171,6 +203,17 @@ function sendTopBar() {
     const els = [...(tb ? [tb] : []), ...glass];
     if (els.length && !splashOn) {
       dimH = Math.ceil(Math.max(...els.map((e) => e.getBoundingClientRect().bottom)) + 12);
+      if (barSnapOn()) { // 헤더 사진 방식: 막은 웹이 화면 전체에 (앱 막 없음)
+        if (barSnap.state === 'off') {
+          barSnap.state = 'taking'; postBarSnap('take', dimH);
+          setTimeout(() => { if (barSnap.state === 'taking') { barSnap.state = 'fail'; postBarSnap('show'); topLast = ''; sendTopBar(); unpre(); } }, 400); // 사진이 안 오면 막이 안 보인 채 멈추지 않게
+        }
+        const snapH = dimH; dimH = 0;
+        glass.forEach((b) => { if (b.getBoundingClientRect().bottom > snapH) b.classList.add('under-dim'); }); // 사진 아래로 내려온 단추는 웹 단추로
+        if (!dimEl.classList.contains('ndim')) dimEl.classList.add('ndim', 'pre');
+        if (barSnap.state === 'on') unpre();
+        dimEl.style.setProperty('--ndim-h', '0px');
+      } else {
       const panel = dimEl.firstElementChild?.getBoundingClientRect();
       if (panel && panel.height && panel.top < dimH) {
         dimH = Math.max(0, Math.floor(panel.top));
@@ -179,13 +222,16 @@ function sendTopBar() {
       }
       if (!dimEl.classList.contains('ndim')) dimEl.classList.add('ndim', 'pre'); // pre: 앱에 알릴 때까지 안 보이게 (같이 흐려지려고)
       dimEl.style.setProperty('--ndim-h', dimH + 'px');
+      }
     }
   }
   if (!splashOn && (dimOn || !overlay.querySelector(':scope > :not(.out):not(.clear)')) && ((nav && tabs && R(tabs)[2] > 0) || glass.length)) {
     const cs = getComputedStyle(document.documentElement), v = (k) => cs.getPropertyValue(k).trim();
     m = {
       winLeft: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--win-left')) || 0,
-      dim: dimH ? stackDim(v('--bg-dim'), overlay.querySelectorAll('.dim.ndim:not(.out):not(.clear)').length) : '', dimH, dimFade: dimOut,
+      dim: (dimH || (dimOn && barSnapOn())) ? stackDim(v('--bg-dim'), overlay.querySelectorAll('.dim.ndim:not(.out):not(.clear)').length) : '', dimH, dimFade: dimOut,
+      // 138~ 앱: 한 장 색(dimBase)과 겹친 장 색(dimStack)을 따로 받아, 겹친 장이 웹 두 번째 막 움직임을 그대로 따라가요 (12/12). 옛 앱은 dim만 봐요
+      ...(dimH ? (() => { const n = overlay.querySelectorAll('.dim.ndim:not(.out):not(.clear)').length; return { dimBase: v('--bg-dim'), dimStack: n >= 2 ? stackDim(v('--bg-dim'), n - 1) : '' }; })() : {}),
       show: true, box: tabs ? R(tabs) : null, gear: gear ? R(gear) : null, dark: document.documentElement.dataset.theme === 'dark',
       // 오른쪽 아이콘 버튼 전부 (노트 쓰기 · 검색 · 설정): 앱이 같은 유리 버튼으로 그려요 (11/26)
       icons: nativeGlass ? glass.map((b) => {
@@ -222,7 +268,7 @@ function sendTopBar() {
     // 열 때는 창을 그리는 무거운 프레임 다음(rAF 두 번), 닫힐 때는 가벼워서 한 번 (시뮬레이터 녹화로 맞춘 값, 12/8)
     const go = () => {
       const p = topPending; topPending = null;
-      overlay.querySelectorAll('.dim.pre').forEach((d) => d.classList.remove('pre'));
+      if (!barSnapOn() || barSnap.state === 'on') unpre(); // 헤더 사진 방식이면 사진이 깔린 뒤에 (lumenibBarSnap)
       if (p) postTop(p);
     };
     if (first) requestAnimationFrame(m.dimFade ? go : () => requestAnimationFrame(go));
@@ -379,6 +425,7 @@ function loadScript(src) {
 
 function go(screen, arg) {
   closePop();
+  if (webBlocked()) { closeSettingsSheet(); WebBlockScreen(); window.__lumenibGo = go; return; } // 앱 밖 웹 막기 (12/11)
   // 설정은 화면이 아니라 지금 화면 위에 뜨는 시트예요 (12/8 설정 v6)
   if (screen === 'settings') { if (!curScreen || curScreen === 'onboarding') go('home'); SettingsScreen(arg || {}); window.__lumenibGo = go; return; }
   if (screen === 'pick' && blockNewNote(() => go(screen, arg))) { window.__lumenibGo = go; return; } // 무료 노트 다 씀 → 가입 안내 (12/8)
@@ -393,6 +440,7 @@ function go(screen, arg) {
   const leftNote = curScreen === 'note' && screen !== 'note';
   cleanup();
   cleanup = () => {};
+  nhClear(); // 새 홈 카드 미리보기 종이 정리
   overlay.innerHTML = '';
   document.body.classList.toggle('noting', screen === 'note');
   curScreen = screen;
@@ -407,6 +455,47 @@ function go(screen, arg) {
 // =========================================================
 // T1 홈
 // =========================================================
+// 새 홈 카드 아래 줄: 짧은 본문 이름 (예: 롬 8:35-37). 본문이 여럿이면 '외 N'
+function shortRefs(n) {
+  const ps = n.passages || [];
+  if (!ps.length) return '';
+  return B.refText(ps[0], true) + (ps.length > 1 ? ` 외 ${ps.length - 1}` : '');
+}
+// 새 홈 카드 미리보기: 노트 화면과 같은 종이(읽기 전용)를 작게 줄여 첫 부분만 보여요.
+// 웹이 직접 그려요(앱 글씨 판을 쓰지 않아요). 화면에 붙은 뒤 하나씩 천천히 그려서 홈 여는 속도엔 영향이 없게
+let nhPapers = [];
+function nhClear() { for (const p of nhPapers) { try { p.destroy(); } catch {} } nhPapers = []; }
+function nhThumbs() {
+  nhClear();
+  const cards = [...app.querySelectorAll('.nh-card')];
+  let k = 0;
+  const next = async () => {
+    const card = cards[k++];
+    if (!card || !card.isConnected) return;
+    const n0 = S.getNote(card.dataset.note), el = card.querySelector('.nh-ps');
+    if (n0 && el) try {
+      const n = JSON.parse(JSON.stringify(n0)); // 종이가 노트를 고쳐 쓰지 않게 사본으로
+      try { await fillTexts(n); } catch {}
+      if (!card.isConnected) return;
+      const pv = card.querySelector('.nh-pv'), W = 360, k2 = pv.clientWidth / (W - 40);
+      el.style.width = W + 'px'; el.style.height = Math.ceil(pv.clientHeight / k2) + 'px';
+      el.style.transform = `translateX(${-20 * k2}px) scale(${k2})`;
+      const p = new Paper(el, n, { readonly: true, onChange: () => {}, onHistory: () => {} });
+      nhPapers.push(p);
+      await p.render();
+      // 노트를 그대로 찍은 것처럼 종이 맨 위부터 잘라 보여요 (12/12 민정님: 본문·카드를 따로 만들지 말고 노트에 있는 본문 그대로)
+      const er = el.getBoundingClientRect(), pr = el.querySelector('.page')?.getBoundingClientRect();
+      const off = pr ? Math.max(0, Math.round((pr.top - er.top) / k2)) : 0;
+      if (off > 0) {
+        el.style.height = Math.ceil(pv.clientHeight / k2 + off) + 'px';
+        el.style.transform = `translate(${-20 * k2}px, ${-off * k2}px) scale(${k2})`;
+      }
+      p.flushPages?.(); p.bgWinCheck?.();
+    } catch (e) { console.warn('새 홈 미리보기', e); window.__nhErr = String(e?.stack || e); }
+    setTimeout(next, 30);
+  };
+  setTimeout(next, 60);
+}
 function Home({ highlight } = {}) {
   const notes = S.allNotes();
   const reading = S.readingArray(B.books());
@@ -415,7 +504,9 @@ function Home({ highlight } = {}) {
   // 최근 노트: 내가 쓴 노트를 마지막으로 고친 순서대로 먼저, 남는 칸만 예시 노트로 (11/25)
   // 설교 날짜순으로만 고르면 날짜가 최근인 예시 노트에 밀려 방금 쓴 노트가 안 보였어요
   const mine = notes.filter((n) => !n.seed).sort((a, b) => (Number(b.updatedAt) || b.createdAt || 0) - (Number(a.updatedAt) || a.createdAt || 0));
-  const recent = [...mine, ...notes.filter((n) => n.seed)].slice(0, 4);
+  const loadingMine = pulling() && !mine.length; // 계정 노트를 받는 중: 예시 노트 대신 '불러오고 있어요' (12/11)
+  const nh = newHomeTest();
+  const recent = loadingMine ? [] : [...mine, ...notes.filter((n) => n.seed)].slice(0, nh ? 5 : 4);
   B.prefetchBooks([...mine.slice(0, 6).flatMap((n) => n.passages.map((p) => p.book)), loc?.book].filter(Boolean)); // 곧 열 노트의 왼쪽 성경을 미리 (12/8 3차)
   const thisYear = String(new Date().getFullYear());
   const mixedYears = recent.some((n) => !n.date.startsWith(thisYear));
@@ -464,8 +555,11 @@ function Home({ highlight } = {}) {
     </section>
     <section class="home-sec recent-sec">
       <div class="sec-head tall"><h3>최근 노트</h3><button class="more-link" data-act="notes">전체보기 ${chev(12)}</button></div>
-      ${recent.length ? '' : '<div class="recent-empty">설교를 기록하면 여기에 최근 노트가 보여요</div>'}
-      <div class="recent-grid">${recent.map((n) => {
+      ${loadingMine ? pullLine('recent-empty') : recent.length ? '' : '<div class="recent-empty">설교를 기록하면 여기에 최근 노트가 보여요</div>'}
+      ${nh ? `<div class="recent-grid nh">${recent.map((n) => `<button class="nh-card ${n.id === highlight ? 'new' : ''}" data-note="${n.id}">
+          <span class="nh-pv force-light"><span class="paper-scroll nh-ps"></span></span>
+          <span class="nh-meta"><span class="nh-ttl">${esc(n.title || '제목 없음')}</span><span class="nh-sub">${esc(shortRefs(n))}${shortRefs(n) ? '<i></i>' : ''}${mixedYears ? fmtShort(n.date) : fmtMD(n.date)}</span></span></button>`).join('')}</div>` : ''}
+      <div class="recent-grid"${nh ? ' hidden' : ''}>${recent.map((n) => {
         // 피그마 Note Card (12/5): 아래 줄 = [분류 배지] 날짜 · 설교자. '같은 본문 N'은 뺐어요
         return `<button class="recent-card ${n.id === highlight ? 'new' : ''}" data-note="${n.id}">
           <span class="ref">${esc(refList(n))}</span>
@@ -475,6 +569,7 @@ function Home({ highlight } = {}) {
     </section>
   </div></div>`;
   fitHome();
+  if (nh) nhThumbs();
   slideTabPill();
   setTimeout(fitHome, 300); // 앱에서는 상태 표시줄 높이(safe-area)가 조금 늦게 잡혀서 한 번 더
   window.addEventListener('resize', fitHome);
@@ -714,7 +809,7 @@ function NotesScreen() {
     const emptyMsg = all.length ? `'${esc(st.q.trim())}'에 맞는 노트가 없어요` : '설교를 기록하면 여기에 최근 노트가 보여요';
     return gs.length ? gs.map((g) => `<section class="nl-group">
         <h3 class="nl-gh">${esc(g.label)}<span>${g.notes.length}</span></h3>
-        <div class="nl-grid">${g.notes.map(card).join('')}</div></section>`).join('') : `<p class="nl-empty">${emptyMsg}</p>`;
+        <div class="nl-grid">${g.notes.map(card).join('')}</div></section>`).join('') : pulling() && !st.q.trim() ? pullLine('nl-empty') : `<p class="nl-empty">${emptyMsg}</p>`;
   }
   // ---------- 검색 (피그마 T8.노트 검색 · 처음 / 결과, 11/26): 공통 listSearch ----------
   function renderSearch() {
@@ -896,7 +991,7 @@ function NotesScreen() {
   }
 
   // 메뉴 밖을 누르면 정렬 메뉴를 닫아요
-  const off = C.on((w) => { if ((w === 'notes' || w === 'user') && curScreen === 'notes' && !st.selecting && !st.searching && !st.tsel) render(); });
+  const off = C.on((w) => { if ((w === 'notes' || w === 'user' || (w === 'pull' && !updatePullLine())) && curScreen === 'notes' && !st.selecting && !st.searching && !st.tsel) render(); });
   cleanup = () => { off?.(); };
   render();
 }
@@ -1218,6 +1313,33 @@ const versionLine = () => {
 const FREE_KEY = 'lumenib.freeLimitTest';
 const freeLimitTest = () => (IS_BETA || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && localStorage.getItem(FREE_KEY) === '1';
 const freeLimitOn = () => FREE_LIMIT_ENABLED || freeLimitTest();
+// 앱 밖 웹 막기 (12/11, 기준은 js/config.js WEB_BLOCK_ENABLED). 앱 안 · 내 컴퓨터 점검 환경은 늘 열려요
+// 새 홈 미리보기 (12/12 민정님): 최근 노트 카드에 실제 노트 첫 부분을 작게 보여 주는 새 홈 시안을, 실제 노트로 시험해요. 베타·이 기기에서만
+const NEWHOME_KEY = 'lumenib.newHomeTest';
+const newHomeTest = () => (IS_BETA || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && localStorage.getItem(NEWHOME_KEY) === '1';
+const WEB_BLOCK_KEY = 'lumenib.webBlockTest';
+const devHost = () => /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const webBlockTest = () => IS_BETA && localStorage.getItem(WEB_BLOCK_KEY) === '1';
+// 앱 안인지: Capacitor 표시 + (옛 빌드 대비) Capacitor가 앱 웹 화면에 늘 다는 통로 'bridge'. 사파리·크롬엔 없어요 (12/12 실제 올리기 전 점검)
+const inAppWeb = () => C.isNativeApp() || !!window.webkit?.messageHandlers?.bridge;
+const webBlocked = () => !inAppWeb() && !devHost() && (WEB_BLOCK_ENABLED || webBlockTest());
+function WebBlockScreen() {
+  curScreen = 'webblock';
+  const user = C.currentUser(), n = S.userNoteCount();
+  const keep = !user && n > 0
+    ? `<p class="wb-note">이 브라우저에 노트 ${n}편이 있어요. 로그인해서 보관하면 iPad 앱에서 같은 계정으로 로그인했을 때 그대로 보여요.</p><button class="btn btn-l btn-primary" data-a="login">로그인해서 보관하기</button>`
+    : user ? `<p class="wb-note">이 계정의 노트는 iPad 앱에서 같은 계정으로 로그인하면 그대로 볼 수 있어요.</p>` : '';
+  app.innerHTML = `<div class="ob ob-webblock"><div class="ob-mid">
+    <h1>루메닙은 iPad 앱에서 쓸 수 있어요</h1>
+    <p>Apple Pencil로 성경 본문 위에 설교 노트를 쓰는 iPad 앱이에요.</p>
+    ${APP_STORE_URL ? `<a class="btn btn-l ${keep ? '' : 'btn-primary'}" href="${APP_STORE_URL}" target="_blank" rel="noopener">App Store에서 받기</a>` : '<p class="wb-note">App Store 출시를 준비하고 있어요.</p>'}
+    ${keep}
+    ${webBlockTest() ? '<button class="btn btn-l" data-a="test-off">막기 시험 끄기 (베타)</button>' : ''}
+  </div><nav class="wb-links"><a href="terms.html">이용약관</a><a href="privacy.html">개인정보 처리방침</a><a href="support.html">문의</a></nav></div>`;
+  app.querySelector('[data-a="login"]')?.addEventListener('click', () => openLogin());
+  app.querySelector('[data-a="test-off"]')?.addEventListener('click', () => { localStorage.removeItem(WEB_BLOCK_KEY); location.reload(); });
+}
+window.__lumenibWebBlock = { blocked: () => webBlocked(), screen: () => WebBlockScreen() }; // 회귀 점검용
 // 테스터 무료 (12/9 민정님): 출시 기준일 전에 쓴, 지우지 않은 노트가 TESTER_MIN_NOTES(4)개 이상인 사람은 무료 기간(출시 + 1년)이 끝날 때까지 제한 없이 써요.
 // 로그인한 사람: 서버가 판단해서 testers 표에 적어요(계정도 출시 전에 만든 것 · 노트 시각도 서버 기록). 앱은 읽기만 해서 스스로 바꿀 수 없어요.
 // 로그인 안 한 사람: 이 기기에서 출시 뒤 처음 볼 때 한 번 판단해서 기기에 기억해요(나중에 노트를 지워도 그대로).
@@ -1255,7 +1377,9 @@ function testerInfo() {
   }
   return { until, soon: until - Date.now() < 30 * DAY };
 }
-const freeLimited = () => freeLimitOn() && !M.isMember() && !testerInfo();
+// 베타 '무료 노트 3개 제한 시험'(12/11 민정님): 켜면 이 기기를 그냥 무료 사용자로 봐요. 멤버십(구매 시험)·서버 테스터 기록은 무시.
+// '테스터 상태 시험'을 고르면 그 상태를 따라요
+const freeLimited = () => freeLimitOn() && (freeLimitTest() && !testerTest() && localStorage.getItem('lumenib.freeLimitReal') !== '1' ? true : !M.isMember() && !testerInfo()); // freeLimitReal: 회귀 점검이 실제 규칙(멤버십·테스터)을 볼 때
 // 무료 기간이 한 달 안에 끝나면 한 번 알려 드려요 (기기마다 한 번)
 function testerEndingNotice() {
   if (!freeLimitOn() || M.isMember()) return;
@@ -1341,9 +1465,8 @@ function openMembershipJoin(onDone, head) {
         const sub = y ? (MEMBERSHIP.yearly.sub || '') + (p?.perMonth ? `<br>한 달에 ${esc(p.perMonth)}꼴` : '') : '매달 결제';
         return `<button class="ms-plan${plan === k ? ' on' : ''}" data-plan="${k}" role="radio" aria-checked="${plan === k}"><span class="ms-pl"><b>${y ? '1년 멤버십' : '1개월 멤버십'}</b><small>${sub}</small></span><span class="ms-pr">${price}</span></button>`;
       };
-      m.innerHTML = `<h3>${head ? esc(head.title) : '루메닙 멤버십'}</h3><p class="sub">${head ? esc(head.sub) : '노트를 마음껏 쓰고 정리하세요.'}</p>
-        <div class="ms-perks"><div><i>✓</i><span><b>노트를 개수 제한 없이 써요</b><small>무료로는 노트 3개까지 쓸 수 있어요</small></span></div>
-          <div><i>✓</i><span><b>다 쓴 노트를 지울 수 있어요</b><small>필요 없는 노트를 정리해요</small></span></div></div>
+      m.innerHTML = `<h3>${head ? esc(head.title) : '루메닙 멤버십'}</h3><p class="sub">${head ? esc(head.sub) : '노트를 개수 제한 없이 쓰세요.'}</p>
+        <div class="ms-perks"><div><i>✓</i><span><b>노트를 개수 제한 없이 써요</b><small>무료로는 노트 3개까지 쓸 수 있어요</small></span></div></div>
         <div class="ms-plans" role="radiogroup">${card('yearly')}${card('monthly')}</div>
         ${M.productsFailed() && !ok ? '<p class="ms-err">가격을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.</p>' : ''}
         <p class="ms-fine">결제하면 ${planWord(plan)}마다 자동으로 갱신돼요. 갱신 24시간 전까지 App Store에서 해지할 수 있어요. 결제는 Apple 계정으로 청구돼요.</p>
@@ -1436,7 +1559,9 @@ function SettingsScreen(arg = {}) {
               stRow({ title: '모인 기록', sub: penLogN ? `${penLogN}획 모였어요. 아래에서 파일로 보내 주세요.` : '아직 모인 획이 없어요. 노트에 써 보세요.', btn: '지우기', btnAct: 'pen-log-clear' }),
               stRow({ act: 'pen-log-share', title: '파일로 보내기', chev: true })] : []),
           ] : []),
-          ...(!FREE_LIMIT_ENABLED ? [stRow({ act: 'free-test', title: `무료 노트 ${FREE_NOTES}개 제한 시험`, sub: '이 기기에서만 켜져요. 출시 전까지 다른 사람에게는 꺼져 있어요.', toggle: freeLimitTest() })] : []),
+          ...(!WEB_BLOCK_ENABLED && !C.isNativeApp() ? [stRow({ act: 'web-block-test', title: '앱 밖 웹 막기 시험', sub: '이 브라우저에서만 켜져요. 켜면 바로 막는 화면이 떠요(거기서 끌 수 있어요).', toggle: webBlockTest() })] : []),
+          stRow({ act: 'newhome-test', title: '새 홈 미리보기 (최근 노트 카드)', sub: '이 기기에서만 켜져요. 홈 최근 노트를 노트 첫 부분이 보이는 카드 5개로 바꿔요 (피그마 12/12 시안).', toggle: newHomeTest() }),
+          ...(!FREE_LIMIT_ENABLED ? [stRow({ act: 'free-test', title: `무료 노트 ${FREE_NOTES}개 제한 시험`, sub: '이 기기에서만 켜져요. 켜면 멤버십·테스터 기록과 상관없이 무료 사용자로 봐요.' + (M.isMember() || C.testerUntil() > Date.now() ? ` (지금 이 계정: ${[M.isMember() ? '멤버십 가입 상태' : '', C.testerUntil() > Date.now() ? '서버 테스터' : ''].filter(Boolean).join(' · ')})` : ''), toggle: freeLimitTest() })] : []),
           ...(!FREE_LIMIT_ENABLED || testerTest() ? [stRow({ act: 'tester-test', title: '테스터 상태 시험', sub: '제한 시험을 켠 채로 골라 보세요. 누를 때마다 바뀌어요.', value: TESTER_TEST.find((x) => x[0] === testerTest())?.[1] || '자동' })] : []),
           ...(M.canBuy() ? [stRow({ title: 'App Store 나라', sub: '결제 가격은 이 나라 스토어 기준으로 Apple이 정해요.', value: M.storeInfo() ? `${M.storeInfo().country || '?'} · ${M.storeInfo().currency || '?'}` : (M.productsLoaded() ? '앱 업데이트 필요' : '불러오는 중') })] : []),
         ]) : '')
@@ -1533,6 +1658,8 @@ function SettingsScreen(arg = {}) {
     on('pen-log-share', () => penLogAsk('share'));
     on('pen-log-clear', () => penLogAsk('clear'));
     on('tester-test', () => { const i = TESTER_TEST.findIndex((x) => x[0] === testerTest()); const next = TESTER_TEST[(i + 1) % TESTER_TEST.length][0]; if (next) localStorage.setItem(TESTER_KEY, next); else localStorage.removeItem(TESTER_KEY); render(); });
+    on('web-block-test', () => { localStorage.setItem(WEB_BLOCK_KEY, '1'); track('web_block_test_on'); go('home'); });
+    on('newhome-test', () => { if (newHomeTest()) localStorage.removeItem(NEWHOME_KEY); else localStorage.setItem(NEWHOME_KEY, '1'); track('newhome_test_' + (newHomeTest() ? 'on' : 'off')); render(); });
     on('free-test', () => { if (freeLimitTest()) localStorage.removeItem(FREE_KEY); else localStorage.setItem(FREE_KEY, '1'); track('free_limit_test_' + (freeLimitTest() ? 'on' : 'off')); render(); });
     on('go-membership', () => goPage('membership'));
     on('ms-manage', () => { track('membership_manage'); M.manage(); });
@@ -1668,9 +1795,9 @@ function OnboardingScreen(arg = {}) {
       const L = C.loginOptions, native = C.isNativeApp();
       const google = L.google && (!native || C.hasNativeOAuth());
       app.innerHTML = `<div class="ob ob-login"><div class="ob-mid">
-        <h1>내 노트를 안전하게 보관할까요?</h1><p>로그인하면 노트를 계정에 보관해서, iPad를 바꿔도 그대로 남아요.<br>지금 안 해도 나중에 설정에서 할 수 있어요.</p>
+        <h1>내 노트를 안전하게 보관할까요?</h1><p>로그인하면 노트를 계정에 보관해서, ${HERE_SWAP()} 그대로 남아요.<br>지금 안 해도 나중에 설정에서 할 수 있어요.</p>
         <ul class="ob-points"><li>손글씨, 제목, 설교자, 본문, 날짜를 보관해요.</li><li>나만 열 수 있어요. 운영자는 노트 수와 용량만 봐요.</li><li>로그인 전에 이 기기에서 쓴 노트도 함께 옮겨요.</li></ul>
-        <label class="agree"><input type="checkbox" class="cbx" data-a="agree"><span>위 내용을 확인했고 <a data-a="privacy">개인정보 처리방침</a>에 동의해요</span></label>
+        <label class="agree"><input type="checkbox" class="cbx" data-a="agree"><span>만 14세 이상이며, 위 내용을 확인했고 <a data-a="privacy">개인정보 처리방침</a>에 동의해요</span></label>
         <div class="ob-logins">
           ${google ? '<button class="btn btn-l ob-lg google" data-p="google" disabled><span class="lg lg-google" aria-hidden="true"></span>구글로 계속하기</button>' : ''}
           ${L.kakao ? '<button class="btn btn-l ob-lg kakao" data-p="kakao" disabled><span class="lg lg-kakao" aria-hidden="true"></span>카카오로 계속하기</button>' : ''}
@@ -2140,6 +2267,7 @@ function consentHTML(localCount) {
     <li>노트는 내 계정으로만 열려요. 운영자는 노트 수와 용량만 확인해요.</li>
     <li>설정에서 언제든 모두 지울 수 있어요.</li>
     <li>로그인에는 이메일, 이름, 프로필 사진만 써요.</li>
+    <li>로그인은 만 14세 이상만 할 수 있어요. 만 14세 미만은 로그인 없이 쓸 수 있어요.</li>
     ${localCount ? `<li>이 기기에서 이미 쓴 노트 ${localCount}편도 함께 보관돼요.</li>` : ''}
   </ul>`;
 }
@@ -2147,8 +2275,9 @@ function consentHTML(localCount) {
 function askConsentAfterLogin({ localCount }) {
   return new Promise((resolve) => {
     modal(`<div class="modal content"><h3>노트 보관 안내</h3><p class="sub">계속 쓰려면 아래 내용에 동의해 주세요</p>${consentHTML(localCount)}
-      <div class="modal-col"><button class="btn btn-l btn-primary" data-a="yes">동의하고 보관</button><button class="btn btn-l btn-text" data-a="no">동의 안 함</button></div></div>`, (d, close) => {
-      d.addEventListener('click', (e) => { if (e.target === d) resolve(false); });
+      <div class="modal-col"><button class="btn btn-l btn-primary" data-a="yes">만 14세 이상이에요 · 동의하고 보관</button><button class="btn btn-l btn-text" data-a="no">동의 안 함</button></div></div>`, (d, close) => {
+      // 바깥을 눌러도 로그아웃되지 않게 (12/11: 동의 버전이 바뀌어 다시 묻는 경우가 있어요). 버튼으로만 정해요
+      d.addEventListener('click', (e) => { if (e.target === d) e.stopImmediatePropagation(); }, true);
       d.querySelector('[data-a="no"]').addEventListener('click', () => { close(); resolve(false); });
       d.querySelector('[data-a="yes"]').addEventListener('click', () => { close(); resolve(true); });
     });
@@ -2164,9 +2293,9 @@ function openLogin() {
   const email = L.email && !(linkMode && (native || C.isStandalone()));
   modal(`<div class="modal content login">
     <h3>내 노트를 보관할까요?</h3>
-    <p class="sub">로그인하면 iPad를 바꾸거나 앱을 지워도 노트가 남아요</p>
+    <p class="sub">로그인하면 ${HERE_GONE()} 노트가 남아요</p>
     ${consentHTML(S.unownedCount())}
-    <label class="agree"><input type="checkbox" class="cbx" data-a="agree"><span>위 내용을 확인했고 동의해요</span></label>
+    <label class="agree"><input type="checkbox" class="cbx" data-a="agree"><span>만 14세 이상이며, 위 내용을 확인했고 동의해요</span></label>
     <div class="login-btns">
       ${google ? `<button class="btn btn-l btn-outline" data-p="google" disabled><span class="lg lg-google" aria-hidden="true"></span>구글로 계속하기</button>` : ''}
       ${L.kakao ? `<button class="btn btn-l btn-outline" data-p="kakao" disabled><span class="lg lg-kakao" aria-hidden="true"></span>카카오로 계속하기</button>` : ''}
@@ -2357,10 +2486,27 @@ function paperMenu(anchor, cur, onPick) {
 
 // 로그인 안 한 사람: 노트가 이 iPad에만 있다는 안내 (12/7 민정님)
 const localNoteCount = () => S.allNotes().filter((n) => !n.seed).length;
-const localNotesSub = () => { const n = localNoteCount(); return (n ? `지금 노트 ${n}편이 이 iPad에만 있어요.` : '노트는 이 iPad에만 저장돼요.') + ' 로그인하면 iPad를 바꾸거나 앱을 지워도 남아요.'; };
+// 계정 노트를 받아 오는 중 (12/11 민정님: 로그인 뒤 노트가 하나씩 생겨 일부가 사라진 것 같았어요). 다 받으면 한꺼번에 보여요
+function pullLine(cls = '') {
+  const p = C.currentUser() && C.pullState();
+  return p ? `<div class="pull-line ${cls}" role="status"><span class="pull-spin" aria-hidden="true"></span><span class="pull-txt">${pullText(p)}</span></div>` : '';
+}
+const pulling = () => !!(C.currentUser() && C.pullState()); // 홈은 안에 C(원 둘레)라는 이름이 따로 있어서 이걸 써요
+const pullText = (p) => `노트를 불러오고 있어요${p.total ? ` · ${p.done}/${p.total}` : '…'}`;
+// 줄이 이미 있으면 글자만 바꿔요 (true). 줄이 생기거나 없어져야 하면 false → 화면을 다시 그려요
+function updatePullLine() {
+  const el = app.querySelector('.pull-line .pull-txt'), p = C.currentUser() && C.pullState();
+  if (!el || !p) return false;
+  el.textContent = pullText(p); return true;
+}
+// 노트가 있는 곳 (12/11 민정님): 앱은 'iPad', 웹은 '브라우저'
+const HERE = () => (C.isNativeApp() ? '이 iPad' : '이 브라우저');
+const HERE_GONE = () => (C.isNativeApp() ? 'iPad를 바꾸거나 앱을 지워도' : '기기를 바꾸거나 브라우저 기록을 지워도');
+const HERE_SWAP = () => (C.isNativeApp() ? 'iPad를 바꿔도' : '기기를 바꿔도');
+const localNotesSub = () => { const n = localNoteCount(); return (n ? `지금 노트 ${n}편이 ${HERE()}에만 있어요.` : `노트는 ${HERE()}에만 저장돼요.`) + ` 로그인하면 ${HERE_GONE()} 남아요.`; };
 function localNotesLine() {
   const n = localNoteCount();
-  return n ? `노트 ${n}편 · 이 iPad에만 있어요` : '노트는 이 iPad에만 저장돼요';
+  return n ? `노트 ${n}편 · ${HERE()}에만 있어요` : `노트는 ${HERE()}에만 저장돼요`;
 }
 // 로그인 안 했으면 노트 화면에서 나온 직후에만 띄워요 (쓰는 중엔 방해돼서, 12/7 민정님)
 // 노트가 처음 3편 · 10편 · 30편이 됐을 때 한 번씩, 그 밖에는 마지막 안내에서 14일 지나면 한 번. 하루 두 번은 안 띄워요
@@ -2380,7 +2526,7 @@ function localNotesNudge(now = Date.now()) {
     localStorage.setItem(NUDGE_KEY, JSON.stringify({ at: now, step: Math.max(step, st.step) }));
   } catch { return; }
   track('local_notes_nudge');
-  setTimeout(() => toastAction('노트가 이 iPad에만 있어요. 로그인하면 안전하게 보관돼요', '로그인', () => openLogin(), 6000), 500); // 다음 화면이 그려진 뒤에
+  setTimeout(() => toastAction(`노트가 ${HERE()}에만 있어요. 로그인하면 안전하게 보관돼요`, '로그인', () => openLogin(), 6000), 500); // 다음 화면이 그려진 뒤에
 }
 
 // 설교 정보 (날짜 · 제목 · 설교자 · 분류)
@@ -2644,12 +2790,14 @@ function catPopover(anchor, row, cat, done) {
 // T4 노트 쓰기 (+ T5 인용 · T6 이 장 노트 · T7 예전 노트 탭)
 // =========================================================
 async function NoteScreen({ noteId, start, openOld, from, back }) {
+  // 노트에 들어오면 늘 펜으로 (마지막에 쓴 펜 종류·굵기·색 그대로, 12/12 민정님). 지우개·올가미·형광펜으로 남아 있지 않게
+  tool.type = 'pen';
   // 예배 중 화면이 꺼지지 않게 (설정 > 화면과 입력, 11/26)
   let wake = null;
   const keepAwake = async () => { if (S.settings.keepAwake === false || document.visibilityState !== 'visible') return; try { wake = await navigator.wakeLock?.request('screen'); } catch {} };
   keepAwake();
   window.webkit?.messageHandlers?.lumenibNative?.postMessage({ action: 'keepAwake', value: S.settings.keepAwake !== false });
-  const onVis = () => { if (document.visibilityState === 'visible' && !wake) keepAwake(); };
+  const onVis = () => { if (document.visibilityState !== 'visible') saveTool(); else if (!wake) keepAwake(); }; // 앱이 꺼져도 마지막 색·굵기가 남게
   document.addEventListener('visibilitychange', onVis);
   const releaseWake = () => { document.removeEventListener('visibilitychange', onVis); wake?.release?.().catch(() => {}); wake = null; window.webkit?.messageHandlers?.lumenibNative?.postMessage({ action: 'keepAwake', value: false }); };
   // 나갈 곳: 노트 목록·성경 탭에서 열었거나, 성경 탭 "노트 쓰기"로 새로 썼으면 그 화면으로 (11/26 민정님)
@@ -2805,13 +2953,13 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
       const key = t === 'pen' ? 'penColor' : 'hlColor';
       const i = +b.dataset.color;
       if (tool[key] === i) return openPalette(i); // 고른 색을 한 번 더 누르면 색 바꾸기
-      tool[key] = i; renderToolbar();
+      tool[key] = i; saveTool(); renderToolbar();
     }));
     slot.querySelectorAll('[data-em]').forEach((b) => b.addEventListener('pointerdown', () => { tool.eraserMode = b.dataset.em; renderToolbar(); }));
     slot.querySelectorAll('[data-size]').forEach((b) => b.addEventListener('pointerdown', () => {
       const key = t === 'pen' ? 'penSize' : t === 'hl' ? 'hlSize' : 'eraserSize';
       if (tool[key] === +b.dataset.size) return openSizeSlider(t, +b.dataset.size); // 고른 굵기를 한 번 더 누르면 세밀하게 (펜 · 형광펜 · 지우개)
-      tool[key] = +b.dataset.size; renderToolbar(); showSizePreview(t);
+      tool[key] = +b.dataset.size; saveTool(); renderToolbar(); showSizePreview(t);
     }));
     slot.querySelector('[data-act="undo"]').addEventListener('click', () => ns.paper.undo());
     slot.querySelector('[data-act="redo"]').addEventListener('click', () => ns.paper.redo());
@@ -3439,6 +3587,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
   let prevTool = tool.type === 'pen' ? 'eraser' : 'pen';
   function setTool(t) {
     if (t !== tool.type) { prevTool = tool.type; tool.type = t; }
+    saveTool();
     ns.paper?.clearSelection();
     toolbarEl?.querySelector('.tb-menu')?.remove();
     renderToolbar();
@@ -3733,7 +3882,7 @@ async function NoteScreen({ noteId, start, openOld, from, back }) {
     });
   }
 
-  cleanup = () => { releaseWake(); clearInterval(timer); ns.paper?.destroy(); clearTimeout(savedT); tbRO.disconnect(); ns.offInk?.(); document.removeEventListener('pointerdown', closeMenusOutside, true); window.removeEventListener('pointerup', tbRelease, true); window.removeEventListener('pointercancel', tbRelease, true); document.removeEventListener('pointerdown', tbOutside, true); clearTimeout(tbTimer); };
+  cleanup = () => { saveTool(); releaseWake(); clearInterval(timer); ns.paper?.destroy(); clearTimeout(savedT); tbRO.disconnect(); ns.offInk?.(); document.removeEventListener('pointerdown', closeMenusOutside, true); window.removeEventListener('pointerup', tbRelease, true); window.removeEventListener('pointercancel', tbRelease, true); document.removeEventListener('pointerdown', tbOutside, true); clearTimeout(tbTimer); };
 
   renderTabs();
   renderInfo();
@@ -3755,7 +3904,7 @@ async function main() {
     if (saveWarned) return;
     saveWarned = true;
     track('note_save_failed');
-    if (C.currentUser()) toast('기기에 저장하지 못했어요. iPad 저장 공간을 확인해 주세요', 4000);
+    if (C.currentUser()) toast(`기기에 저장하지 못했어요. ${C.isNativeApp() ? 'iPad' : '기기'} 저장 공간을 확인해 주세요`, 4000);
     else toastAction('저장하지 못했어요. 로그인하면 안전하게 보관돼요', '로그인', () => openLogin(), 6000);
   };
   S.initReading(B.books()); // 읽기 기록 (성경 탭 "다 읽었어요")
@@ -3765,10 +3914,12 @@ async function main() {
   let homeDirty = false, homeT = 0;
   const redrawHome = () => {
     clearTimeout(homeT);
-    homeT = setTimeout(() => { if (!homeDirty || C.syncStatus().status === 'syncing') return; homeDirty = false; if (curScreen === 'home' && !overlay.querySelector('.dim')) go('home'); }, 150);
+    homeT = setTimeout(() => { if (!homeDirty || C.pullState() || C.syncStatus().status === 'syncing') return; /* 서버 맞추기가 다 끝난 뒤 한 번 (12/6) */ homeDirty = false; if (curScreen === 'home' && !overlay.querySelector('.dim')) go('home'); }, 150);
   };
   C.on((what) => {
+    if (curScreen === 'webblock' && (what === 'user' || what === 'notes')) WebBlockScreen();
     if ((what === 'notes' || what === 'user' || what === 'bible') && curScreen === 'home') { homeDirty = true; redrawHome(); }
+    if (what === 'pull' && curScreen === 'home' && !updatePullLine()) { homeDirty = true; if (C.pullState()) setTimeout(() => { if (curScreen === 'home' && !updatePullLine() && !overlay.querySelector('.dim')) go('home'); }, 0); else redrawHome(); } // 알림 안에서 바로 다시 그리지 않아요 (12/11)
     if (what === 'status' && homeDirty) redrawHome();
     if (what === 'bible' && curScreen === 'bible' && !overlay.querySelector('.dim') && !app.querySelector('.bt-v.sel')) go('bible'); // 다른 기기에서 읽은 기록이 들어오면
   });

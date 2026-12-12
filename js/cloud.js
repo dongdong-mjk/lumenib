@@ -58,6 +58,16 @@ export function restoreOwnerFast() {
   } catch {}
 }
 const CONSENT_OK = (uid) => 'lumenib.consentOk.' + uid;
+// 동의 확인: 로그인 직전에 이번 버전으로 동의했거나, 이 기기·서버에 이번 버전 동의가 있으면 통과. 아니면 물어봐요 (앱을 열 때마다 한 번 확인)
+// 동의 버전이 바뀌면(config.js CONSENT.VERSION) 로그인해 있던 사람도 다음에 앱을 열 때 한 번 물어봐요
+async function checkConsent(u) {
+  if (localStorage.getItem(PENDING_CONSENT) === CONSENT.VERSION) return true;
+  if (localStorage.getItem(CONSENT_OK(u.id)) === CONSENT.VERSION) return true; // 이 기기에서 이미 확인한 동의는 서버에 다시 묻지 않아요
+  const { data } = await sb.from('consents').select('version').eq('user_id', u.id).maybeSingle();
+  if (data?.version === CONSENT.VERSION) return true;
+  return ui.askConsent({ afterLogin: true, localCount: S.unownedCount() });
+}
+export const __checkConsent = (fakeSb, u) => { const o = sb; sb = fakeSb; return checkConsent(u).finally(() => { sb = o; }); }; // 회귀 점검용
 
 export async function init() {
   if (!enabled) return;
@@ -95,15 +105,7 @@ async function afterLogin(u) {
   try { const p = localStorage.getItem('lumenib.loginWith'); if (p) { localStorage.setItem('lumenib.provider.' + u.id, p); localStorage.removeItem('lumenib.loginWith'); } } catch {}
   try {
     // 1) 보관 동의 확인 (로그인 전에 동의했으면 그걸 저장, 아니면 지금 물어봄)
-    let agreed = false;
-    const pending = localStorage.getItem(PENDING_CONSENT);
-    if (pending === CONSENT.VERSION) agreed = true;
-    else if (localStorage.getItem(CONSENT_OK(u.id)) === CONSENT.VERSION) agreed = true; // 이 기기에서 이미 확인한 동의는 서버에 다시 묻지 않아요
-    else {
-      const { data } = await sb.from('consents').select('version').eq('user_id', u.id).maybeSingle();
-      agreed = data?.version === CONSENT.VERSION;
-      if (!agreed) agreed = await ui.askConsent({ afterLogin: true, localCount: S.unownedCount() });
-    }
+    const agreed = await checkConsent(u);
     if (!agreed) { await sb.auth.signOut({ scope: 'local' }); ui.toast('보관에 동의하지 않아 로그아웃했어요'); return; }
     if (localStorage.getItem(CONSENT_OK(u.id)) !== CONSENT.VERSION) {
       const { error } = await sb.from('consents').upsert({ user_id: u.id, version: CONSENT.VERSION, agreed_at: new Date().toISOString() });
@@ -113,6 +115,7 @@ async function afterLogin(u) {
     // 2) 이 기기에서 로그인 전에 쓴 노트를 내 계정으로
     user = u;
     S.setOwner(u.id);
+    if (!S.ownedBy(u.id).length) pulling = { done: 0, total: 0 }; // 이 기기에 이 계정 노트가 아직 없으면 받기 전부터 '불러오고 있어요' (12/11)
     const moved = S.adoptUnowned(u.id);
     emit('user');
     refreshTester(); // 테스터 무료: 서버에 물어봐요 (기다리지 않아요)
@@ -453,6 +456,7 @@ export function sync(opts = {}) {
   if (syncing) { if (listed) syncAgain = { ...(syncAgain || {}), ...opts }; return syncing; } // 목록을 읽기 전이면 지금 도는 게 최신을 봐요
   if (!opts.force && Date.now() - lastPull < SYNC_GAP) return Promise.resolve(0);
   syncing = (async () => {
+    await null; // syncing 이 먼저 정해진 뒤에 시작해요 (12/11: 시작하자마자 알린 '불러오는 중'에 화면이 또 sync를 불러 끝없이 겹쳤어요)
     let total = 0, o = opts;
     try {
       for (let i = 0; i < 2 && o; i++) { // 처음 한 번 + 도는 중에 다시 불렸으면 한 번 더
@@ -468,12 +472,21 @@ export function sync(opts = {}) {
 }
 export const __syncReset = () => { lastPull = 0; }; // 회귀 점검용
 export const __syncIdle = () => syncing || Promise.resolve(); // 회귀 점검용: 도는 동기화가 끝날 때까지
+// 계정 노트를 처음 받아 오는 중(이 기기에 그 계정 노트가 아직 없을 때)이면 { done, total }. 화면이 '노트를 불러오고 있어요'를 보여요 (12/11)
+let pulling = null;
+// 동시에 받는 수 (12/11: 6개는 손글씨가 많은 계정에서 받다가 멈췄어요. 크게 늘리지 않아요)
+const PULL_PARALLEL = 2, PULL_TIMEOUT = 45000;
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+export const pullState = () => pulling;
+function setPull(v) { pulling = v; emit('pull'); }
 async function syncOnce({ skipId } = {}) {
   if (!user) return 0;
   if (running) await running;
   setStatus('syncing');
+  if (!S.ownedBy(user.id).length) setPull({ done: 0, total: 0 }); // 목록을 받기 전부터 (빈 화면 대신)
   let changed = 0;
   try { if (await syncCats()) changed++; } catch (e) { console.warn('[cloud] categories', e); }
+  let bibleDone = false;
   try {
     const { data: rows, error } = await sb.from('notes').select('id, updated_ms, deleted');
     if (error) throw error;
@@ -481,28 +494,56 @@ async function syncOnce({ skipId } = {}) {
     const local = new Map(S.ownedBy(user.id).map((n) => [n.id, n]));
     // 열려 있는 노트는 어떤 경우에도 서버 것으로 바꾸지 않아요 (쓰는 중에 바뀌면 획이 사라져요, 12/6 민정님). 닫은 뒤 다음 동기화 때 맞춰요
     const busy = new Set([skipId, ...(ui.openNoteIds?.() || [])].filter(Boolean));
+    const need = [];
     for (const r of rows) {
       if (busy.has(r.id)) continue;
       const l = local.get(r.id);
       const lMs = l ? Number(l.updatedAt) || 0 : -1;
       if (r.updated_ms <= lMs) continue; // 기기 쪽이 같거나 더 새것
       if (r.deleted) { if (l) { S.removeLocal(user.id, r.id); changed++; } continue; }
-      const note = await download(r.id);
-      note.updatedAt = String(r.updated_ms);
-      S.putRemote(user.id, note);
-      changed++;
+      need.push(r);
     }
+    // 받아 오기 (12/11 민정님: 로그인 뒤 노트가 하나씩 생겨서 일부가 사라진 것 같았어요)
+    // 예전: 하나씩 차례로 받으면서 받는 대로 목록에 넣음 → 이제: 동시에 6개씩 받고, 다 받은 뒤 한꺼번에 넣어요. 받는 동안은 '불러오고 있어요' 표시
+    // 읽기 기록·북마크는 작은 파일 하나라서 노트보다 먼저 받아요 (12/11: 노트를 받는 동안 홈 '성경 읽기 현황'이 0%로 보였어요)
+    try { await syncBible(); } catch (e) { console.warn('[cloud] bible', e); }
+    bibleDone = true;
+    if (need.length) {
+      if (pulling || need.length >= 3) setPull({ done: 0, total: need.length });
+      let next = 0, done = 0, failed = 0;
+      const put = (r, note) => {
+        if ((ui.openNoteIds?.() || []).includes(r.id)) return; // 받는 사이에 연 노트는 건드리지 않아요
+        note.updatedAt = String(r.updated_ms);
+        S.putRemote(user.id, note);
+        changed++;
+      };
+      const batch = []; // 다 받은 뒤 한꺼번에 넣어요 (받는 중엔 '불러오고 있어요'만)
+      const worker = async () => {
+        while (next < need.length && user) {
+          const r = need[next++];
+          try { batch.push([r, await withTimeout(download(r.id), PULL_TIMEOUT)]); }
+          catch (e) { failed++; console.warn('[cloud] note', r.id, e?.message || e); } // 하나가 안 와도 멈추지 않아요. 다음 동기화 때 다시 받아요
+          done++; if (pulling) setPull({ done, total: need.length });
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(PULL_PARALLEL, need.length) }, worker));
+      if (!user) return 0;
+      batch.forEach(([r, note]) => put(r, note));
+      if (failed) { ui.toast?.(`노트 ${failed}개를 받지 못했어요. 잠시 뒤 다시 받아요`, 3000); setTimeout(() => sync({ force: true }).catch(() => {}), 15000); }
+    }
+    if (pulling) { setPull(null); if (changed) { emit('notes'); changed = 0; S.saveNotes(true); } }
     // 서버에 없는 노트는 올릴 목록에
     const remote = new Set(rows.map((r) => r.id));
     S.ownedBy(user.id).forEach((n) => { if (!remote.has(n.id) && !n.deleted) n._dirty = 1; });
     S.saveNotes(true);
-    try { await syncBible(); } catch (e) { console.warn('[cloud] bible', e); } // 읽기 기록·북마크
+    if (!bibleDone) { try { await syncBible(); } catch (e) { console.warn('[cloud] bible', e); } } // 읽기 기록·북마크
     lastSync = Date.now();
     setStatus('ok');
   } catch (e) {
     console.warn('[cloud] pull', e);
     setStatus(navigator.onLine === false ? 'offline' : 'error');
   }
+  if (pulling) setPull(null);
   await pushNow();
   if (changed) emit('notes');
   return changed;

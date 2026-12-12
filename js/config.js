@@ -12,7 +12,8 @@ export const EMAIL_MODE = 'link';
 
 // 첫 로그인 때 보여 주는 보관 안내 (바꾸면 VERSION도 올려요 → 다음 로그인 때 다시 동의 받아요)
 export const CONSENT = {
-  VERSION: '2026-12-01', // 11/26: 테스트용 보관 기간 문구를 출시용(탈퇴할 때까지)으로 바꿈 → 다음 로그인 때 한 번 다시 동의
+  VERSION: '2026-12-11', // 12/11: 만 14세 이상 확인 추가 (로그인한 사람은 다음에 앱을 열 때 한 번 다시 동의)
+  // 이전: '2026-12-01' // 11/26: 테스트용 보관 기간 문구를 출시용(탈퇴할 때까지)으로 바꿈 → 다음 로그인 때 한 번 다시 동의
   KEEP_UNTIL: '탈퇴할 때까지예요. 탈퇴하면 바로 지워요.',
 };
 
@@ -33,6 +34,12 @@ export const LATEST_APP_BUILD = 132;
 // 꺼져 있어도 베타 주소에서는 설정 맨 아래 '베타 점검'에서 이 기기만 켜 볼 수 있어요.
 export const FREE_LIMIT_ENABLED = false;
 export const FREE_NOTES = 3;
+// 앱 밖 웹 막기 (12/11 민정님: 출시는 iPad 앱만). true면 Safari·크롬 등 앱 밖에서 연 사이트(실제·베타 주소)는 'iPad 앱에서 쓸 수 있어요' 화면만.
+// 약관·개인정보·문의 페이지(terms.html 등)는 그대로 열려요. 내 컴퓨터 점검 환경(localhost)도 열려요.
+// 꺼져 있어도 베타 주소에서는 설정 맨 아래 '베타 점검'에서 이 브라우저만 켜 볼 수 있어요.
+export const WEB_BLOCK_ENABLED = true; // 12/11 민정님: 지금 바로 켜기 (테스터는 모두 TestFlight)
+// 출시 뒤 App Store 주소를 넣으면 막는 화면에 'App Store에서 받기' 단추가 생겨요
+export const APP_STORE_URL = '';
 // 테스터 무료 (12/9 민정님): 출시 기준일 전에 노트를 TESTER_MIN_NOTES개 이상 쓴 테스터는
 // 무료 기간이 끝날 때까지 노트 제한 없이 써요. 날짜는 'YYYY-MM-DD'(한국 시간 0시). 출시일을 정하면 채워요.
 // TESTER_FREE_UNTIL을 비워 두면 출시 기준일 + 1년이에요 (이 날 0시에 끝나요).
